@@ -278,13 +278,70 @@ function Get-PxRootDocumentTargets {
     return @($targets)
 }
 
+function Get-PxIdentityManifestPath {
+    param([Parameter(Mandatory)][string]$StageDir)
+    return (Join-Path (Split-Path -Parent ([IO.Path]::GetFullPath($StageDir))) 'build-identity.json')
+}
+
+# Reads build-identity.json: stage-relative path (lower-case) -> SHA-256.
+function Read-PxBuildIdentity {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Build identity record not found: $Path" }
+    $record = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
+    if ($record.schemaVersion -ne 1 -or $null -eq $record.files) { throw "Build identity record is not schema 1: $Path" }
+    $map = @{}
+    foreach ($file in $record.files) {
+        if ($file.sha256 -notmatch '^[0-9a-f]{64}$') { throw "Build identity record has an invalid hash for $($file.path)." }
+        $map[$file.path.ToLowerInvariant()] = $file.sha256
+    }
+    if ($map.Count -eq 0) { throw "Build identity record is empty: $Path" }
+    return $map
+}
+
+# True when a non-PE file embeds a Windows executable image (DOS stub text).
+function Test-PxEmbeddedExecutable {
+    param([Parameter(Mandatory)][string]$Path)
+    $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($Path))
+    return $text.Contains('This program cannot be run in DOS mode', [StringComparison]::Ordinal)
+}
+
+# Installer AppId as used for the Windows uninstall registration key ({GUID}).
+function Get-PxInstallerAppId {
+    param([Parameter(Mandatory)][string]$RepoRoot)
+    $iss = Get-Content -LiteralPath (Join-Path $RepoRoot 'installer\ParallaxStudio.iss') -Raw
+    if ($iss -notmatch 'AppId=\{\{([0-9A-Fa-f-]{36})\}') { throw 'AppId was not found in installer\ParallaxStudio.iss.' }
+    return "{$($Matches[1])}"
+}
+
+# Existing installations registered under this installer's AppId (per-user or machine-wide).
+function Get-PxExistingInstallation {
+    param([Parameter(Mandatory)][string]$RepoRoot)
+    $key = "$(Get-PxInstallerAppId -RepoRoot $RepoRoot)_is1"
+    foreach ($root in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+                      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+                      'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall') {
+        $path = Join-Path $root $key
+        if (Test-Path -LiteralPath $path) {
+            $props = Get-ItemProperty -LiteralPath $path
+            [pscustomobject]@{
+                Key             = $path
+                DisplayVersion  = $(if ($props.PSObject.Properties['DisplayVersion']) { $props.DisplayVersion } else { $null })
+                InstallLocation = $(if ($props.PSObject.Properties['InstallLocation']) { $props.InstallLocation } else { $null })
+            }
+        }
+    }
+}
+
 # Full gate. Returns a list of violations; an empty list means the stage is approved.
 function Test-PxPublicStage {
     param(
         [Parameter(Mandatory)][string]$StageDir,
         [Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)]$Policy,
-        [hashtable]$KnownProviderHashes
+        [hashtable]$KnownProviderHashes,
+        # Build-identity record written by Publish-ParallaxStudio.ps1. Defaults to
+        # build-identity.json beside the stage directory.
+        [string]$IdentityManifestPath
     )
 
     $violations = [Collections.Generic.List[object]]::new()
@@ -298,6 +355,10 @@ function Test-PxPublicStage {
     }
     $StageDir = (Resolve-Path -LiteralPath $StageDir).Path
     if ($null -eq $KnownProviderHashes) { $KnownProviderHashes = Get-PxKnownProviderHashes -RepoRoot $RepoRoot -Policy $Policy }
+    if (-not $IdentityManifestPath) { $IdentityManifestPath = Get-PxIdentityManifestPath -StageDir $StageDir }
+    $identity = @{}
+    try { $identity = Read-PxBuildIdentity -Path $IdentityManifestPath }
+    catch { Add-Violation 'IdentityManifestMissing' $IdentityManifestPath $_.Exception.Message }
 
     # Build the expected file map (relative path -> reason) from the stage's own deps files.
     $expected = @{}
@@ -309,12 +370,21 @@ function Test-PxPublicStage {
             $rel = if ($component.stagePath) { "$($component.stagePath)/$($entry.Key)" } else { $entry.Key }
             $expected[$rel.ToLowerInvariant()] = [pscustomobject]@{
                 Path = $rel; Reason = $entry.Value.Reason; ExpectedSha256 = $entry.Value.ExpectedSha256
+                IdentitySource = $(if ($entry.Value.ExpectedSha256) { 'runtime-pack' } else { $null })
                 Optional = $entry.Value.Optional; Component = $component.id
             }
         }
     }
     foreach ($doc in Get-PxRootDocumentTargets -Policy $Policy -RepoRoot $RepoRoot) {
-        $expected[$doc.ToLowerInvariant()] = [pscustomobject]@{ Path = $doc; Reason = 'document'; ExpectedSha256 = $null; Optional = $false; Component = 'root' }
+        $expected[$doc.ToLowerInvariant()] = [pscustomobject]@{ Path = $doc; Reason = 'document'; ExpectedSha256 = $null; IdentitySource = $null; Optional = $false; Component = 'root' }
+    }
+    # Every Parallax-built file, document and notice must match the identity recorded from the
+    # controlled publish output and approved sources; kind checks alone are not identity.
+    foreach ($entry in $expected.Values) {
+        if (-not $entry.ExpectedSha256 -and $identity.ContainsKey($entry.Path.ToLowerInvariant())) {
+            $entry.ExpectedSha256 = $identity[$entry.Path.ToLowerInvariant()]
+            $entry.IdentitySource = 'build-identity'
+        }
     }
 
     $pinned = @{}
@@ -359,8 +429,18 @@ function Test-PxPublicStage {
             }
             continue
         }
-        if ($null -ne $entry -and $entry.ExpectedSha256 -and $hash -ne $entry.ExpectedSha256) {
-            Add-Violation 'RuntimePackHashMismatch' $rel "Expected the runtime-pack file SHA-256 $($entry.ExpectedSha256), found $hash."
+        if ($null -ne $entry) {
+            if (-not $entry.ExpectedSha256) {
+                Add-Violation 'UnpinnedFile' $rel "No recorded identity for this $($entry.Reason) file; it cannot be proven to be the expected file."
+            }
+            elseif ($hash -ne $entry.ExpectedSha256) {
+                if ($entry.IdentitySource -eq 'build-identity') {
+                    Add-Violation 'IdentityMismatch' $rel "Expected the recorded build identity SHA-256 $($entry.ExpectedSha256), found $hash."
+                }
+                else {
+                    Add-Violation 'RuntimePackHashMismatch' $rel "Expected the runtime-pack file SHA-256 $($entry.ExpectedSha256), found $hash."
+                }
+            }
         }
         if ($null -ne $entry -and $entry.Reason -in 'runtime', 'runtimepack-runtime', 'runtimepack-resources', 'resources' -and $kind -ne 'Managed') {
             Add-Violation 'RuntimeAssemblyNotManaged' $rel "deps.json declares a managed runtime assembly but the file is $kind."
@@ -369,8 +449,13 @@ function Test-PxPublicStage {
             $hits = @(Find-PxContentMarkers -Path $item.FullName -Markers $markers)
             if ($hits.Count -gt 0) { Add-Violation 'ProviderContentMarker' $rel "Native binary contains provider marker(s): $($hits -join ', ')." }
         }
-        elseif ($kind -eq 'NotPE' -and $null -ne $entry -and $entry.Reason -notin 'document', 'host-config') {
-            Add-Violation 'NotPortableExecutable' $rel "Declared as $($entry.Reason) but the file is not a PE image."
+        else {
+            if ($kind -eq 'NotPE' -and (Test-PxEmbeddedExecutable -Path $item.FullName)) {
+                Add-Violation 'EmbeddedExecutable' $rel 'A non-executable file contains an embedded Windows executable image.'
+            }
+            if ($kind -eq 'NotPE' -and $null -ne $entry -and $entry.Reason -notin 'document', 'host-config') {
+                Add-Violation 'NotPortableExecutable' $rel "Declared as $($entry.Reason) but the file is not a PE image."
+            }
         }
     }
 
@@ -394,9 +479,10 @@ function Assert-PxPublicStage {
         [Parameter(Mandatory)][string]$RepoRoot,
         [Parameter(Mandatory)]$Policy,
         [hashtable]$KnownProviderHashes,
+        [string]$IdentityManifestPath,
         [string]$ReportPath
     )
-    $violations = @(Test-PxPublicStage -StageDir $StageDir -RepoRoot $RepoRoot -Policy $Policy -KnownProviderHashes $KnownProviderHashes)
+    $violations = @(Test-PxPublicStage -StageDir $StageDir -RepoRoot $RepoRoot -Policy $Policy -KnownProviderHashes $KnownProviderHashes -IdentityManifestPath $IdentityManifestPath)
     if ($ReportPath) {
         [ordered]@{ stage = $StageDir; approved = ($violations.Count -eq 0); violations = $violations } |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $ReportPath -Encoding utf8
@@ -467,7 +553,8 @@ function Write-PxChecksumFile {
     return $hash
 }
 
-Export-ModuleMember -Function Get-PxRepoRoot, Get-PxPolicy, Get-PxSha256, ConvertTo-PxRelativePath, Get-PxVersionInfo,
+Export-ModuleMember -Function Get-PxIdentityManifestPath, Read-PxBuildIdentity, Test-PxEmbeddedExecutable,
+    Get-PxInstallerAppId, Get-PxExistingInstallation, Get-PxRepoRoot, Get-PxPolicy, Get-PxSha256, ConvertTo-PxRelativePath, Get-PxVersionInfo,
     Get-PxPeKind, Find-PxContentMarkers, Get-PxKnownProviderHashes, Get-PxDepsFiles, Get-PxComponentAllowlist,
     Get-PxRootDocumentTargets, Test-PxPublicStage, Assert-PxPublicStage, Get-PxStageManifest, Compare-PxTreeToManifest,
     Get-PxReleaseNames, Write-PxChecksumFile

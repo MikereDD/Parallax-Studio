@@ -28,6 +28,13 @@ $version = (Get-PxVersionInfo -RepoRoot $root).Version
 $names = Get-PxReleaseNames -Policy $policy -Version $version
 $releaseDir = Join-Path $root "artifacts\release\$version"
 
+if ($InstallerRoundTrip) {
+    $existing = @(Get-PxExistingInstallation -RepoRoot $root)
+    if ($existing.Count -gt 0) {
+        throw "Installer round trip REFUSED before any build or install: an installation with this installer's AppId is already registered ($(($existing | ForEach-Object { "$($_.Key) -> $($_.InstallLocation)" }) -join '; ')). The round trip shares that AppId and would take over and then remove the registration. Nothing was changed. Uninstall it yourself first, or run without -InstallerRoundTrip."
+    }
+}
+
 if ((Test-Path -LiteralPath $releaseDir) -and @(Get-ChildItem -LiteralPath $releaseDir -File).Count -gt 0) {
     if (-not $Force) { throw "Release folder already contains artifacts: $releaseDir (pass -Force to rebuild them)." }
     Get-ChildItem -LiteralPath $releaseDir -File | Remove-Item -Force

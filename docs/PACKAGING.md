@@ -98,6 +98,10 @@ LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, relea
 | `ProviderContentMarker` | A native binary (other than the pinned libmpv) contains `libmmbd`, `MakeMKV`, `makemkv`, `GuinpinSoft`, `dvdcss_open`, `aacs_open` or `bdplus_init` (ASCII or UTF-16) |
 | `PinnedHashMismatch` | A bundled native library does not match its pinned SHA-256 |
 | `RuntimePackHashMismatch` | A runtime file differs from the Microsoft runtime pack |
+| `IdentityMismatch` | A Parallax-built file (assembly, launcher, `deps.json`, `runtimeconfig.json`), document, license/notice or the release manifest differs from the identity recorded in `build-identity.json` |
+| `UnpinnedFile` | A declared file has no recorded identity, so it cannot be proven to be the expected file |
+| `IdentityManifestMissing` | `build-identity.json` is missing or unreadable |
+| `EmbeddedExecutable` | A non-executable file (document, JSON) contains an embedded Windows executable image |
 | `Unexplained` | A file is not declared by any component or by the policy, so its identity cannot be established |
 | `RuntimeAssemblyNotManaged` / `NotPortableExecutable` | A declared assembly is not the kind of file it claims to be |
 | `MissingDeclaredFile` / `RequiredFileMissing` | The stage is incomplete |
@@ -110,6 +114,8 @@ The **known provider content** reference set is rebuilt on every gate run from:
 - every `libmmbd.staged` marker and prohibited file in the development `bin` outputs;
 - the bootstrapped `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll`;
 - `native-dependencies.lock.json`.
+
+**Build identity.** When the stage is composed, `Publish-ParallaxStudio.ps1` writes `artifacts\package\<version>\build-identity.json`. It records the SHA-256 of every Parallax-built file, taken from the controlled publish output, and of every document, license and notice, taken from its approved source, plus the generated release manifest. Each staged copy is checked to be byte-identical to its source when the record is written. The gate then requires every non-runtime-pack, non-libmpv file to match this record. Together with the runtime-pack and pinned-libmpv checks, every staged file is proven to be the expected file, not just the right kind of file. This detects changes made to the stage after publishing; it does not defend against tampering with the build record itself.
 
 The gate runs when the stage is created and again inside the ZIP and installer builders. A stage altered after publishing is therefore refused at packaging time. If a file's identity cannot be established, the package build fails rather than including it.
 
@@ -151,7 +157,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 8. license and notice files are present;
 9. version metadata is correct (VERSION, `AppIdentity`, executables and DLLs, installer version resource, artifact names) and the source is clean;
 10. the portable ZIP is byte-identical to the stage;
-11. the installer was compiled from this stage. With `-InstallerRoundTrip`, a silent install into a disposable folder is compared byte-for-byte with the stage, then uninstalled. Run it before a normal installation exists, because the round trip shares the installer's AppId;
+11. the installer was compiled from this stage. With `-InstallerRoundTrip`, a silent install into a disposable folder is compared byte-for-byte with the stage, then uninstalled. The round trip uses the real AppId, so it is **refused before any change** when an installation with that AppId is already registered (per-user or machine-wide). `New-Release.ps1 -InstallerRoundTrip` refuses before building, and check 11 fails with the diagnostic. The existing installation is never uninstalled or altered;
 12. the `.sha256` files and `SHA256SUMS.txt` match the artifacts, and the release folder contains nothing else.
 
 `Test-PublicStageGate.ps1` copies the stage into a disposable fixture and contaminates it one case at a time. Each case must be refused with the expected rule, and the clean control must pass before and after.

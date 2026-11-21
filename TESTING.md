@@ -11,7 +11,7 @@ Run the automated suites first, then build the public artifacts from a clean, co
 This builds the verified stage, the portable ZIP, the installer and `SHA256SUMS.txt`. It then runs:
 
 - `packaging\Test-PublicStageGate.ps1`: contamination fixtures, where each case must be refused, plus end-to-end refusal by both artifact builders;
-- `packaging\Test-ReleaseArtifacts.ps1`: 12 artifact checks, including a silent install into a disposable folder that is compared byte-for-byte with the stage and then uninstalled. Run this before installing normally, because the round trip shares the installer's AppId.
+- `packaging\Test-ReleaseArtifacts.ps1`: 12 artifact checks, including a silent install into a disposable folder that is compared byte-for-byte with the stage and then uninstalled. The round trip shares the installer's AppId, so it is refused before any change while Parallax Studio is installed.
 
 Ledgers are written to `artifacts\package\<version>\gate-fixtures.json` and `release-verification.json`.
 

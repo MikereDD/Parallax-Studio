@@ -33,7 +33,9 @@ $fixture = Join-Path $FixtureRoot 'stage'
 $scratch = Join-Path $FixtureRoot 'out'
 
 $known = Get-PxKnownProviderHashes -RepoRoot $root -Policy $policy
-$baseline = @(Test-PxPublicStage -StageDir $StageDir -RepoRoot $root -Policy $policy -KnownProviderHashes $known)
+$identityPath = Get-PxIdentityManifestPath -StageDir $StageDir
+if (-not (Test-Path -LiteralPath $identityPath -PathType Leaf)) { throw "Build identity record not found for the stage: $identityPath" }
+$baseline = @(Test-PxPublicStage -StageDir $StageDir -RepoRoot $root -Policy $policy -KnownProviderHashes $known -IdentityManifestPath $identityPath)
 if ($baseline.Count -gt 0) { throw "The source stage is not clean ($($baseline.Count) violations); build a verified stage first." }
 $stageManifest = @(Get-PxStageManifest -StageDir $StageDir)
 $stageDigest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(
@@ -60,6 +62,9 @@ $bytes[0] = 0x4D; $bytes[1] = 0x5A; [BitConverter]::GetBytes([int]128).CopyTo($b
 [IO.File]::WriteAllBytes($synthetic, $bytes)
 $providerBytes = if ($libMmbd) { $libMmbd } else { $synthetic }
 $providerSource = if ($libMmbd) { "local MakeMKV ($libMmbd)" } else { 'synthetic marker PE' }
+# A packaged document with provider bytes appended (text stays first, so it is not a PE file).
+$readmeWithProvider = Join-Path $FixtureRoot 'readme-with-provider.bin'
+[IO.File]::WriteAllBytes($readmeWithProvider, [byte[]]([IO.File]::ReadAllBytes((Join-Path $StageDir 'README.md')) + [IO.File]::ReadAllBytes($providerBytes)))
 
 # Each case: Name, Action (scriptblock receiving fixture path), ExpectRules (any of).
 $replaceTarget = 'dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'
@@ -78,12 +83,16 @@ $cases = @(
     @{ Name = 'Unknown native binary of uncertain identity'; Add = 'helper-native.dll'; From = $synthetic; Expect = 'Unexplained' },
     @{ Name = 'Unexplained non-binary file'; Add = 'licenses/notes.txt'; From = $null; Text = 'extra'; Expect = 'Unexplained' },
     @{ Name = 'Debug symbols'; Add = 'ParallaxStudio.App.pdb'; From = $null; Text = 'pdb'; Expect = 'ProhibitedNamePattern' },
+    @{ Name = 'Parallax-owned managed DLL replaced by another managed DLL'; Replace = 'ParallaxStudio.Core.dll'; From = (Join-Path $StageDir 'System.Xml.dll'); Expect = 'IdentityMismatch' },
+    @{ Name = 'DVD host launcher replaced by the DVD probe launcher'; Replace = 'dvd-host/ParallaxStudio.DvdPlaybackHost.exe'; From = (Join-Path $StageDir 'dvd-probe/ParallaxStudio.DvdProbe.exe'); Expect = 'IdentityMismatch' },
+    @{ Name = 'Provider bytes appended to a packaged document'; Replace = 'README.md'; From = $readmeWithProvider; Expect = 'EmbeddedExecutable' },
+    @{ Name = 'Packaged license text substituted'; Replace = 'licenses/mpv/LICENSE.GPL.txt'; From = (Join-Path $StageDir 'licenses/mpv/LICENSE.LGPL.txt'); Expect = 'IdentityMismatch' },
     @{ Name = 'Required DVD probe removed'; Remove = 'dvd-probe/ParallaxStudio.DvdProbe.exe'; From = $null; Expect = 'RequiredFileMissing' }
 )
 
 $ledger = [Collections.Generic.List[object]]::new()
-function Get-Rules([string]$Dir) {
-    return @(Test-PxPublicStage -StageDir $Dir -RepoRoot $root -Policy $policy -KnownProviderHashes $known)
+function Get-Rules([string]$Dir, [string]$Identity = $identityPath) {
+    return @(Test-PxPublicStage -StageDir $Dir -RepoRoot $root -Policy $policy -KnownProviderHashes $known -IdentityManifestPath $Identity)
 }
 
 $clean = @(Get-Rules $fixture)
@@ -122,6 +131,12 @@ foreach ($case in $cases) {
     }
 }
 
+$missingIdentity = @(Get-Rules $fixture (Join-Path $FixtureRoot 'no-such-build-identity.json'))
+$missingRules = @($missingIdentity | ForEach-Object Rule | Sort-Object -Unique)
+$passedMissing = $missingRules -contains 'IdentityManifestMissing'
+$ledger.Add([pscustomobject]@{ case = 'Build identity record missing'; target = 'build-identity.json'; expected = 'IdentityManifestMissing'; passed = $passedMissing; rules = $missingRules; source = 'none' })
+Write-Host ("{0}  Build identity record missing -> refused with {1}" -f $(if ($passedMissing) { 'PASS' } else { 'FAIL' }), ($missingRules -join ', ')) -ForegroundColor $(if ($passedMissing) { 'Green' } else { 'Red' })
+
 $after = @(Get-Rules $fixture)
 $ledger.Add([pscustomobject]@{ case = 'clean fixture (control, after restore)'; expected = 'no violations'; passed = ($after.Count -eq 0); rules = @($after | ForEach-Object Rule | Sort-Object -Unique) })
 
@@ -135,7 +150,7 @@ try {
         $out = Join-Path $scratch $builder.Replace('.ps1', '')
         New-Item -ItemType Directory -Path $out -Force | Out-Null
         $message = $null
-        try { & (Join-Path $PSScriptRoot $builder) -StageDir $fixture -OutputDir $out | Out-Null }
+        try { & (Join-Path $PSScriptRoot $builder) -StageDir $fixture -IdentityManifest $identityPath -OutputDir $out | Out-Null }
         catch { $message = $_.Exception.Message }
         $produced = @(Get-ChildItem -LiteralPath $out -File)
         $passed = $message -and $message -like 'Public stage REFUSED*' -and $produced.Count -eq 0

@@ -118,7 +118,7 @@ Parallax Studio deliberately keeps third-party native runtime handling explicit.
 | `libaacs.dll` | Standard AACS fallback | Optional pinned bootstrap dependency |
 | `libbdplus.dll` | Standard BD+ fallback | Optional pinned bootstrap dependency |
 | `libdvdcss-2.dll` | CSS-protected DVD support | Pinned libdvdcss 1.5.0 package |
-| MakeMKV `libmmbd64.dll` | Current protected Blu-ray compatibility provider | Detected from the user's local MakeMKV installation |
+| MakeMKV `libmmbd64.dll` | Protected Blu-ray compatibility provider (**development builds only**) | `build.ps1` stages it from the user's local MakeMKV installation; never bundled or activated by the public installer/portable package |
 | MakeMKV CLI (`makemkvcon64.exe` / `makemkvcon.exe`) | Blu-ray/DVD title discovery metadata | Detected from the user's local MakeMKV installation |
 
 ### MakeMKV / LibMMBD integration
@@ -144,7 +144,7 @@ See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md), [native/README.md](native/RE
 
 ### Blu-ray
 
-Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. When MakeMKV LibMMBD is available, Parallax uses the locally installed provider for the protected-disc compatibility path. Standard `libaacs`/`libbdplus` remain available as a fallback path.
+Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. In **development builds**, `build.ps1` stages the user's locally installed MakeMKV LibMMBD under the provider names libbluray expects, which enables the protected-disc path. The **public 1.0-dev.5.6 installer and portable package** do not bundle or activate that provider, nor libaacs/libbdplus. Parallax still detects an installed MakeMKV and uses it for title discovery, but AACS-protected Blu-ray playback fails there. This is a documented limitation of the current public package (see [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md)).
 
 ### DVD
 

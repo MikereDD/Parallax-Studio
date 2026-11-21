@@ -3,6 +3,8 @@
 param(
     # Verified public stage produced by Publish-ParallaxStudio.ps1.
     [string]$StageDir,
+    # Build identity record for the stage (defaults to build-identity.json beside the stage).
+    [string]$IdentityManifest,
     [string]$OutputDir,
     # Replace an existing portable ZIP of the same version.
     [switch]$Force
@@ -25,7 +27,7 @@ $version = $versionInfo.Version
 if (-not $StageDir) { $StageDir = Join-Path $root "artifacts\package\$version\stage" }
 if (-not $OutputDir) { $OutputDir = Join-Path $root "artifacts\release\$version" }
 
-Assert-PxPublicStage -StageDir $StageDir -RepoRoot $root -Policy $policy
+Assert-PxPublicStage -StageDir $StageDir -RepoRoot $root -Policy $policy -IdentityManifestPath $IdentityManifest
 $StageDir = (Resolve-Path -LiteralPath $StageDir).Path
 $release = Get-Content -LiteralPath (Join-Path $StageDir 'release-manifest.json') -Raw | ConvertFrom-Json
 if ($release.version -ne $version) { throw "Stage version '$($release.version)' does not match VERSION '$version'." }

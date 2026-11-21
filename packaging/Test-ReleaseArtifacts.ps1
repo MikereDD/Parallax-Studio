@@ -6,8 +6,8 @@ param(
     # Accept a stage built from a dirty working tree (local iteration only).
     [switch]$AllowDirtySource,
     # Silently install the installer into a disposable folder, compare the installed files
-    # with the verified stage, then uninstall and confirm removal. Run this before a normal
-    # installation exists: it shares the installer's AppId and its uninstall removes that entry.
+    # with the verified stage, then uninstall and confirm removal. Refused (check 11 fails,
+    # nothing is changed) when an installation with the installer's AppId is registered.
     [switch]$InstallerRoundTrip,
     [string]$ReportPath
 )
@@ -191,6 +191,12 @@ Invoke-Check '11' 'Installer payload derives from the verified stage' {
     if ($build.sha256 -ne (Get-PxSha256 $installer)) { throw 'installer bytes differ from the recorded build' }
     if (-not $InstallerRoundTrip) { return "compiled from stage digest $($digestNow.Substring(0, 16))...; install round trip not requested" }
 
+    # Guard: the round trip uses the real AppId. Refuse before changing anything when an
+    # installation with that AppId is already registered for this user or machine.
+    $existing = @(Get-PxExistingInstallation -RepoRoot $root)
+    if ($existing.Count -gt 0) {
+        throw "install round trip REFUSED before any change: existing installation registered under this AppId ($(($existing | ForEach-Object { "$($_.Key) -> $($_.InstallLocation)" }) -join '; ')). Nothing was installed or modified."
+    }
     $target = Join-Path $packageDir 'roundtrip\install'
     $log = Join-Path $packageDir 'roundtrip\setup.log'
     if (Test-Path -LiteralPath (Split-Path -Parent $target)) { Remove-Item -LiteralPath (Split-Path -Parent $target) -Recurse -Force }
@@ -205,6 +211,7 @@ Invoke-Check '11' 'Installer payload derives from the verified stage' {
     if ($differences.Count -gt 0) { throw "installed tree differs from stage: $(($differences | Select-Object -First 10) -join '; ')" }
     if ($u.ExitCode -ne 0) { throw "silent uninstall exited $($u.ExitCode)" }
     if (Test-Path -LiteralPath $target) { throw "install folder still present after uninstall: $target" }
+    if (@(Get-PxExistingInstallation -RepoRoot $root).Count -gt 0) { throw 'round-trip uninstall left an AppId registration behind' }
     "per-user install byte-identical to stage ($($script:stageManifest.Count) files); uninstall removed $target"
 }
 
