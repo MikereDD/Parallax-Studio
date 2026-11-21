@@ -92,4 +92,10 @@ Useful messages include the detected disc-decryption provider, native library pa
 
 ## Distribution boundary
 
-The Parallax Studio source repository does not fetch MakeMKV. MakeMKV is an external user-installed application. Local development builds may copy files from that installation into their local build output. Release packaging must not assume those staged files may be redistributed; third-party licensing and distribution requirements must be reviewed before any public binary package includes them.
+The Parallax Studio source repository does not fetch MakeMKV. MakeMKV is an external application that the user installs. Local development builds may copy files from that installation into their local build output.
+
+Public packaging never uses that output. The public installer and portable ZIP bundle libmpv only. They exclude MakeMKV, LibMMBD, libaacs, libbdplus and libdvdcss, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)).
+
+The runtime behavior is unchanged in public builds. `MpvPlaybackService` still detects a user-installed MakeMKV `libmmbd64.dll`, or `PARALLAX_STUDIO_LIBMMBD`, and directs libbluray to it through `LIBAACS_PATH`/`LIBBDPLUS_PATH`.
+
+CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe`. Protected-disc playback was not re-validated as part of the packaging milestone.

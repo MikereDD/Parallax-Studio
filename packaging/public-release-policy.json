@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "product": "Parallax Studio",
+  "artifactPrefix": "ParallaxStudio",
+  "runtime": "win-x64",
+  "targetFramework": "net10.0-windows",
+  "components": [
+    {
+      "id": "app",
+      "project": "src/ParallaxStudio.App/ParallaxStudio.App.csproj",
+      "assembly": "ParallaxStudio.App",
+      "stagePath": "",
+      "executable": "ParallaxStudio.App.exe"
+    },
+    {
+      "id": "dvd-host",
+      "project": "src/ParallaxStudio.DvdPlaybackHost/ParallaxStudio.DvdPlaybackHost.csproj",
+      "assembly": "ParallaxStudio.DvdPlaybackHost",
+      "stagePath": "dvd-host",
+      "executable": "ParallaxStudio.DvdPlaybackHost.exe"
+    },
+    {
+      "id": "dvd-probe",
+      "project": "src/ParallaxStudio.DvdProbe/ParallaxStudio.DvdProbe.csproj",
+      "assembly": "ParallaxStudio.DvdProbe",
+      "stagePath": "dvd-probe",
+      "executable": "ParallaxStudio.DvdProbe.exe"
+    }
+  ],
+  "bundledNative": [
+    {
+      "id": "libmpv",
+      "file": "libmpv-2.dll",
+      "version": "20261021-git-e471496c56",
+      "upstream": "mpv v0.41.0-1227-ge471496c5 (mpv-player/mpv e471496c56f0f49c133bd88b50aed62b845f1909), built by shinchiro/mpv-winbuild-cmake release 20261021",
+      "archiveSha256": "e49e086c77085f850e20869feab7ab3ee6e514f8492f5495fb2adbabf42dc5d2",
+      "sha256": "9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4",
+      "components": [ "app", "dvd-host", "dvd-probe" ]
+    }
+  ],
+  "rootDocuments": [
+    { "source": "LICENSE", "target": "LICENSE.txt" },
+    { "source": "README.md", "target": "README.md" },
+    { "source": "RELEASE-NOTES.md", "target": "RELEASE-NOTES.md" },
+    { "source": "THIRD_PARTY.md", "target": "THIRD-PARTY-NOTICES.md" },
+    { "source": "VERSION", "target": "VERSION" }
+  ],
+  "licenseDirectories": [
+    { "source": "packaging/licenses/mpv", "target": "licenses/mpv" },
+    { "source": "packaging/licenses/dotnet-wpf", "target": "licenses/dotnet-wpf" }
+  ],
+  "runtimePackNotices": {
+    "package": "microsoft.netcore.app.runtime.win-x64",
+    "files": [ "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT" ],
+    "target": "licenses/dotnet-runtime"
+  },
+  "generatedRootFiles": [ "release-manifest.json" ],
+  "requiredFiles": [
+    "ParallaxStudio.App.exe",
+    "libmpv-2.dll",
+    "dvd-host/ParallaxStudio.DvdPlaybackHost.exe",
+    "dvd-host/libmpv-2.dll",
+    "dvd-probe/ParallaxStudio.DvdProbe.exe",
+    "dvd-probe/libmpv-2.dll",
+    "LICENSE.txt",
+    "THIRD-PARTY-NOTICES.md",
+    "VERSION",
+    "release-manifest.json",
+    "licenses/mpv/Copyright.txt",
+    "licenses/mpv/LICENSE.GPL.txt",
+    "licenses/mpv/LICENSE.LGPL.txt",
+    "licenses/dotnet-runtime/LICENSE.TXT",
+    "licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT",
+    "licenses/dotnet-wpf/LICENSE.TXT",
+    "licenses/dotnet-wpf/THIRD-PARTY-NOTICES.TXT"
+  ],
+  "prohibitedFileNames": [
+    "libmmbd.staged",
+    "libmmbd64.dll",
+    "libmmbd.dll",
+    "libaacs.dll",
+    "libaacs.standard.dll",
+    "libbdplus.dll",
+    "libbdplus.standard.dll",
+    "libdvdcss-2.dll",
+    "libdvdcss.dll",
+    "makemkv.exe",
+    "makemkv64.exe",
+    "makemkvcon.exe",
+    "makemkvcon64.exe",
+    "keydb.cfg"
+  ],
+  "prohibitedNamePatterns": [ "*mmbd*", "*makemkv*", "*dvdcss*", "*aacs*", "*bdplus*", "*.staged", "*.pdb" ],
+  "nativeContentMarkers": [ "libmmbd", "MakeMKV", "makemkv", "GuinpinSoft", "dvdcss_open", "aacs_open", "bdplus_init" ],
+  "makeMkvInstallFolders": [ "%ProgramFiles(x86)%\\MakeMKV", "%ProgramFiles%\\MakeMKV" ],
+  "userDataFolder": "%LOCALAPPDATA%\\ParallaxStudio"
+}

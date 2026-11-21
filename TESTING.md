@@ -1,4 +1,29 @@
-# Parallax Studio v1.0-dev.5.5.6 Test Guide
+# Parallax Studio v1.0-dev.5.6 Test Guide
+
+## Public packaging validation
+
+Run the automated suites first, then build the public artifacts from a clean, committed tree:
+
+```powershell
+.\packaging\New-Release.ps1 -InstallerRoundTrip
+```
+
+This builds the verified stage, the portable ZIP, the installer and `SHA256SUMS.txt`. It then runs:
+
+- `packaging\Test-PublicStageGate.ps1`: contamination fixtures, where each case must be refused, plus end-to-end refusal by both artifact builders;
+- `packaging\Test-ReleaseArtifacts.ps1`: 12 artifact checks, including a silent install into a disposable folder that is compared byte-for-byte with the stage and then uninstalled. Run this before installing normally, because the round trip shares the installer's AppId.
+
+Ledgers are written to `artifacts\package\<version>\gate-fixtures.json` and `release-verification.json`.
+
+Manual installer checks (per-user install, no UAC):
+
+1. Run the installer with defaults. Confirm no UAC prompt appears and the installation folder is `%LOCALAPPDATA%\Programs\Parallax Studio`. Confirm the publisher `Typezer∅`, the version and the icon in Apps & features.
+2. Launch Parallax Studio from the Start Menu shortcut. Confirm the window title shows the version, then open and play a local video file.
+3. Confirm `dvd-host\` and `dvd-probe\` exist in the installation folder. Confirm no `libmmbd*`, `libaacs*`, `libbdplus*` or `libdvdcss*` files are present.
+4. Uninstall from Apps & features. Confirm the installation folder and shortcuts are gone, and that `%LOCALAPPDATA%\ParallaxStudio` is unchanged.
+5. Reinstall. Confirm the previous settings and resume data are picked up.
+6. Extract the portable ZIP to a new folder and confirm it launches and plays a local file.
+
 
 ## Build/runtime sanity
 

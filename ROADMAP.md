@@ -2,7 +2,23 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current optical-media milestone — v1.0-dev.5.5.6
+## Current milestone — v1.0-dev.5.6 Installer and public release packaging
+
+- [x] Windows installer (Inno Setup): per-user `%LOCALAPPDATA%\Programs` install without administrator rights (Cadence convention), publisher `Typezer∅`, Start Menu/desktop shortcuts, Apps & features entry, in-place upgrade
+- [x] Uninstall removes application files and preserves `%LOCALAPPDATA%\ParallaxStudio`
+- [x] Self-contained win-x64 portable ZIP built deterministically from the same verified stage
+- [x] Verified public stage built from an isolated source snapshot, never from development `bin\` output
+- [x] Fail-closed contamination gate for MakeMKV/LibMMBD, libaacs, libbdplus and libdvdcss (by name, known hash and content marker), with runtime-pack hash provenance
+- [x] Contamination fixture suite, including end-to-end refusal by the ZIP and installer builders
+- [x] SHA-256 sidecars and `SHA256SUMS.txt`
+- [x] Release artifact verification (12 checks, optional installer round trip)
+- [x] Single `VERSION` source with consistency checks across `AppIdentity`, project files and installer metadata
+- [ ] Complete license inventory for the statically linked libraries in the bundled libmpv build and settle source-availability obligations (**required before publishing artifacts**)
+- [ ] Code signing for the installer and executables
+- [ ] Signed update manifest and in-app updater (Typezer∅ Windows release standard, as in Cadence Studio)
+- [ ] Share one runtime/libmpv between the app, DVD host and DVD probe to reduce package size
+
+## Optical-media milestone — v1.0-dev.5.5.x
 
 - [x] Protected Blu-ray playback through locally installed MakeMKV LibMMBD when available
 - [x] MakeMKV-backed Blu-ray title discovery and direct title switching
@@ -98,12 +114,13 @@ Parallax Studio uses its own version line. Development builds remain under the `
 ## v1.0-dev.8 — Screenshots, packaging, and hardening
 
 - [ ] Screenshot command and configurable save folder
-- [ ] Portable ZIP publish
-- [ ] Optional self-contained Windows x64 publish
+- [x] Portable ZIP publish (v1.0-dev.5.6)
+- [x] Self-contained Windows x64 publish (v1.0-dev.5.6)
+- [x] Windows installer (v1.0-dev.5.6)
 - [ ] Automated Core and Infrastructure tests
 - [ ] Long-playback, repeated-open, disc, resume, and fullscreen soak tests
 - [ ] Upgrade-safe settings schema and reproducible version stamping
-- [ ] Third-party redistribution/license review for packaged native components
+- [ ] Third-party redistribution/license review for packaged native components (exclusions enforced in v1.0-dev.5.6; libmpv static-library inventory still open)
 - [ ] Final README screenshots and user guide
 - [ ] Application updater using the Typezer∅ Windows release standard
 

@@ -1,4 +1,21 @@
-## Unreleased
+## 1.0-dev.5.6 — Installer and Public Release Packaging
+
+First packaged build. `1.0-dev.5.5.6` was used as the development label from `a04c063` onward and was never packaged; the changes accumulated under it are listed below.
+
+### Installer and packaging
+
+- adds a Windows installer (`installer/ParallaxStudio.iss`, Inno Setup). It installs per-user under `%LOCALAPPDATA%\Programs\Parallax Studio` with lowest privileges, following the Cadence Studio convention. Publisher is `Typezer∅`. It adds Start Menu and optional desktop shortcuts and an Apps & features entry, and upgrades in place through a stable AppId. Uninstall removes application files and preserves `%LOCALAPPDATA%\ParallaxStudio`
+- adds a deterministic self-contained `win-x64` portable ZIP built from the same verified stage as the installer
+- adds a verified public stage (`packaging/Publish-ParallaxStudio.ps1`). It publishes the app, DVD playback host and DVD probe from an isolated source snapshot instead of development `bin\` output. Its allowlist comes from each component's `deps.json`, with every runtime-pack file hash-verified against the Microsoft runtime pack
+- adds a fail-closed contamination gate (`packaging/ParallaxPackaging.psm1`) that refuses MakeMKV/LibMMBD, libaacs, libbdplus and libdvdcss material by file name, name pattern, known local hash and native content marker. It also refuses unexplained files, a libmpv that does not match its pinned SHA-256, and missing required files
+- adds `packaging/Test-PublicStageGate.ps1` contamination fixtures (each case must be refused, including end-to-end refusal by the ZIP and installer builders) and `packaging/Test-ReleaseArtifacts.ps1` with 12 artifact checks and an optional silent install round trip
+- adds SHA-256 sidecars and `SHA256SUMS.txt` for release artifacts
+- public artifacts bundle libmpv only. MakeMKV/LibMMBD, libaacs, libbdplus and libdvdcss are never bundled, downloaded or installed
+- ships Apache-2.0 `LICENSE.txt`, `THIRD-PARTY-NOTICES.md`, upstream mpv license texts from the exact bundled commit, and .NET runtime/WPF notices
+- adds `VERSION` as the packaging version source, with consistency checks against `AppIdentity` and the app/host/probe project versions
+- adds `RELEASE-NOTES.md` and `docs/PACKAGING.md`
+
+### Also included since 1.0-dev.5.5.5
 
 - fixes legacy TMDB poster-only caches never acquiring a plot: cached artwork is published before optional conservative metadata backfill, without replacing the poster or requiring manual cache clearing
 - adds a restrained, expandable Now Playing plot from the same confidently accepted TMDB result as its poster; local artwork stays preferred and appears without waiting for online metadata

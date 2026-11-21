@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.5.6-2d2d2d" alt="version 1.0-dev.5.5.6">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.6-2d2d2d" alt="version 1.0-dev.5.6">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -52,13 +52,27 @@ TMDB requires attribution. Parallax displays the notice `This product uses the T
 
 Embedded cover extraction from media containers is still outside this pass. Disc labels, title names, runtime, and stream details continue to depend on what the disc and playback backend expose; structural disc labels cannot supply authoritative episode names.
 
+## Install
+
+Windows builds are distributed in two forms, both self-contained (no separate .NET installation required):
+
+- **Installer** — `ParallaxStudio-<version>-win-x64-Setup.exe` installs per-user to `%LOCALAPPDATA%\Programs\Parallax Studio` without administrator rights. It adds Start Menu shortcuts and an Apps & features entry, and upgrades in place.
+- **Portable** — extract `ParallaxStudio-<version>-win-x64-self-contained-portable.zip` and run `ParallaxStudio.App.exe`; keep the `dvd-host` and `dvd-probe` folders beside it.
+
+Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
+
+Public builds bundle **libmpv only**. They do **not** include, download or install MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Local files and unencrypted discs need none of them. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
+
 ## Requirements
+
+To build from source:
+
 
 - Windows 10 or Windows 11, x64; the pinned libmpv package targets **x86-64-v3** CPUs
 - .NET 10 SDK
 - 7-Zip for native dependency bootstrap
 - a DVD/Blu-ray optical drive for disc playback
-- **MakeMKV installed locally** for the current protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery
+- optional: **MakeMKV installed locally** for the protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery (never bundled)
 
 Visual Studio with the **.NET desktop development** workload is optional; the `dotnet` CLI and included PowerShell build script are sufficient.
 
@@ -122,7 +136,7 @@ While the `libmmbd.staged` marker exists, a plain `dotnet build` leaves the stag
 
 Both `build.ps1` and the playback service honor `PARALLAX_STUDIO_LIBMMBD` first to point at a specific local `libmmbd64.dll` when the standard MakeMKV installation path is not appropriate. If the variable is set but the file does not exist, the build stops with a clear error instead of silently falling back to the standard locations.
 
-**Redistribution note:** the build output may contain files copied from the user's local MakeMKV installation. Do not treat those locally staged files as Parallax-owned redistributable dependencies. Packaging/public-release work must review the applicable third-party licenses and redistribution terms before including any such binary.
+**Redistribution note:** the development build output may contain files copied from the user's local MakeMKV installation, and the bootstrapped libaacs/libbdplus/libdvdcss. None of these are Parallax-owned redistributable dependencies. Public artifacts are therefore never built from `bin\`: `packaging\New-Release.ps1` publishes from an isolated source snapshot into an allowlisted stage, and a fail-closed gate refuses the package if any provider material is found, by name, by known hash or by content marker. See [docs/PACKAGING.md](docs/PACKAGING.md).
 
 See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md), [native/README.md](native/README.md), and [THIRD_PARTY.md](THIRD_PARTY.md) for the implementation and dependency boundaries.
 
@@ -179,8 +193,10 @@ The persistent log is the first place to inspect native playback, disc discovery
 
 ```text
 ParallaxStudio/
-├── docs/                                Optical-media and implementation notes
+├── docs/                                Optical-media, packaging and implementation notes
+├── installer/                           Inno Setup script for the Windows installer
 ├── native/                              Bootstrapped native runtime drop folder
+├── packaging/                           Public stage, contamination gate, ZIP/installer/checksum tooling
 ├── scripts/                             Native bootstrap/verification tooling
 ├── src/
 │   ├── ParallaxStudio.App/              WPF UI, ViewModels, themes, HWND video host
@@ -192,7 +208,9 @@ ParallaxStudio/
 ├── CHANGELOG.md
 ├── ROADMAP.md
 ├── TESTING.md
+├── RELEASE-NOTES.md
 ├── THIRD_PARTY.md
+├── VERSION
 ├── native-dependencies.json
 └── ParallaxStudio.sln
 ```
@@ -203,7 +221,7 @@ Parallax Studio is an independent Typezer∅ Studio application. It does not sha
 
 ## Development direction
 
-The current polish/intelligence pass improves Now Playing, local artwork, metadata presentation, and appearance controls while retaining the established native playback boundaries. Further work includes validating the DVD title map across more publishers/discs, persistent verified mappings, richer metadata where available, packaging, and release infrastructure.
+The current polish/intelligence pass improves Now Playing, local artwork, metadata presentation, and appearance controls while retaining the established native playback boundaries. Further work includes validating the DVD title map across more publishers/discs, persistent verified mappings, richer metadata where available, a signed update channel, and code signing.
 
 See [ROADMAP.md](ROADMAP.md) for the staged plan and [CHANGELOG.md](CHANGELOG.md) for development history.
 
