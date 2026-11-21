@@ -17,6 +17,7 @@ Parallax Studio uses its own version line. Development builds remain under the `
 - [ ] Code signing for the installer and executables
 - [ ] Signed update manifest and in-app updater (Typezer∅ Windows release standard, as in Cadence Studio)
 - [ ] Share one runtime/libmpv between the app, DVD host and DVD probe to reduce package size
+- [ ] Restore protected Blu-ray playback in public builds: libbluray does not load a user-installed LibMMBD through `LIBAACS_PATH`/`LIBBDPLUS_PATH`, so only development builds with staged aliases play AACS discs (found during installer validation)
 
 ## Optical-media milestone — v1.0-dev.5.5.x
 

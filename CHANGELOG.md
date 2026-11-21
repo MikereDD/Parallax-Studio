@@ -14,6 +14,7 @@ First packaged build. `1.0-dev.5.5.6` was used as the development label from `a0
 - ships Apache-2.0 `LICENSE.txt`, `THIRD-PARTY-NOTICES.md`, upstream mpv license texts from the exact bundled commit, and .NET runtime/WPF notices
 - adds `VERSION` as the packaging version source, with consistency checks against `AppIdentity` and the app/host/probe project versions
 - adds `RELEASE-NOTES.md` and `docs/PACKAGING.md`
+- known limitation: protected Blu-ray playback does not work in the public package. libbluray does not load a user-installed LibMMBD without the development-only staged aliases. Title discovery, local files and unencrypted discs are unaffected. This is documented, and not changed in this milestone
 
 ### Also included since 1.0-dev.5.5.5
 

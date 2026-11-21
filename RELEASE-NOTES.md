@@ -37,7 +37,7 @@ Parallax Studio does **not** include, download or install any of the following:
 
 Protected discs may require components that you obtain and install yourself:
 
-- **Protected Blu-ray:** if MakeMKV is installed in its standard location (`C:\Program Files (x86)\MakeMKV` or `C:\Program Files\MakeMKV`), or the `PARALLAX_STUDIO_LIBMMBD` environment variable points to `libmmbd64.dll`, Parallax Studio looks for it when a protected disc is opened and points the Blu-ray decoder at it. MakeMKV is also used for disc title discovery when it is present.
+- **Protected Blu-ray: not working in this build.** Parallax Studio detects an installed MakeMKV (`C:\Program Files (x86)\MakeMKV` or `C:\Program Files\MakeMKV`, or `PARALLAX_STUDIO_LIBMMBD`) and uses it for disc title discovery. However, the bundled Blu-ray decoder does not load MakeMKV's LibMMBD from that location, so AACS-protected discs fail to open ("AACS encryption detected but cannot find libaacs"). Protected Blu-ray playback currently works only in development builds made with `build.ps1`. This is a known limitation of the public package.
 - **CSS-protected DVD:** requires a user-supplied `libdvdcss-2.dll` placed beside the DVD host (`dvd-host\libdvdcss-2.dll`). Without it, unencrypted DVDs still play.
 
 The suitability of these components and the right to use them are your responsibility.

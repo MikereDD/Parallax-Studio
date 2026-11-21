@@ -170,7 +170,7 @@ It then runs `New-PortableRelease.ps1` and `New-Installer.ps1` against a contami
 
 | Component | Notes |
 | --- | --- |
-| MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD` |
+| MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD`. Title discovery works; protected Blu-ray playback does **not** currently work in public builds, because libbluray does not load LibMMBD without the development-only staged aliases (see `OPTICAL_MEDIA.md`). |
 | libaacs, libbdplus | Not used by the public build |
 | libdvdcss | CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe` |
 
