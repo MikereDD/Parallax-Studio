@@ -1,11 +1,11 @@
-# Parallax Studio 1.0-dev.5.6 — Release Notes
+# Parallax Studio 1.0-dev.5.7 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.6-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.6-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.7-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.7-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation.
 
@@ -38,6 +38,8 @@ Parallax Studio does **not** include, download or install any of the following:
 Protected discs may require components that you obtain and install yourself:
 
 - **Protected Blu-ray: not working in this build.** Parallax Studio detects an installed MakeMKV (`C:\Program Files (x86)\MakeMKV` or `C:\Program Files\MakeMKV`, or `PARALLAX_STUDIO_LIBMMBD`) and uses it for disc title discovery. However, the bundled Blu-ray decoder does not load MakeMKV's LibMMBD from that location, so AACS-protected discs fail to open ("AACS encryption detected but cannot find libaacs"). Protected Blu-ray playback currently works only in development builds made with `build.ps1`. This is a known limitation of the public package.
+  When you open a Blu-ray that looks protected, or whose protection cannot be determined, Parallax Studio still tries to play it and shows a dismissible notice, **Blu-ray playback may be limited**, once per disc. The notice says whether a LibMMBD provider was not detected, was found but cannot be used, or was found but cannot be activated by this build, and offers a link to the official MakeMKV website. Nothing is opened, downloaded or installed unless you click the link.
+- **Unprotected Blu-ray:** plays without MakeMKV and without an AACS `KEYDB.cfg`. No notice is shown.
 - **CSS-protected DVD:** requires a user-supplied `libdvdcss-2.dll` placed beside the DVD host (`dvd-host\libdvdcss-2.dll`). Without it, unencrypted DVDs still play.
 
 The suitability of these components and the right to use them are your responsibility.
@@ -46,6 +48,8 @@ The suitability of these components and the right to use them are your responsib
 
 See `CHANGELOG.md` in the source repository for the full history. Highlights:
 
+- Nonblocking protected-Blu-ray notice with static LibMMBD provider checks; unprotected Blu-rays no longer require `KEYDB.cfg`
+- Uninstall removes only installed files, and installing into the user-data folder is refused
 - First Windows installer and portable ZIP
 - Verified public packaging that excludes optional optical-provider components
 - TMDB plot overview in Now Playing

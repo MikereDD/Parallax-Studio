@@ -39,7 +39,9 @@ public partial class App : Application
             IPlaybackService playback = new MpvPlaybackService(_logger);
             var filePicker = new FilePickerService();
 
-            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker);
+            IBluRayProtectionService bluRayProtection = new BluRayProtectionService();
+
+            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection);
             var window = new MainWindow(_mainViewModel);
             MainWindow = window;
 

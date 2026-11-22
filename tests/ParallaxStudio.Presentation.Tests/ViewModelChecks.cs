@@ -16,7 +16,7 @@ using ParallaxStudio.Core.Events;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Core.Services;
 
-internal static class ViewModelChecks
+internal static partial class ViewModelChecks
 {
     public static async Task<int> RunAsync(string[] args)
     {
@@ -29,7 +29,7 @@ internal static class ViewModelChecks
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
         var settings = new SettingsDouble();
-        var vm = new MainViewModel(playback, settings, new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, settings, new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         try
         {
             await vm.InitializeViewAsync();
@@ -266,7 +266,7 @@ internal static class ViewModelChecks
         var search = new TaskCompletionSource<System.Net.Http.HttpResponseMessage>();
         using var handler = new MetadataHandler(search.Task);
         using var http = new System.Net.Http.HttpClient(handler);
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(vm, new TmdbArtworkService(http, "test-token", fixture.DirectoryPath));
         try
@@ -301,7 +301,7 @@ internal static class ViewModelChecks
         using var http = new System.Net.Http.HttpClient(handler);
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         var field = typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!;
         field.SetValue(vm, new TmdbArtworkService(http, "test-token", fixture.DirectoryPath));
         try
@@ -349,7 +349,7 @@ internal static class ViewModelChecks
         check(!File.Exists(metadataPath), "Legacy regression must start with a poster and no metadata sidecar");
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         var field = typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!;
         field.SetValue(vm, service);
         try
@@ -595,6 +595,9 @@ public class PlaybackDouble : DispatchProxy
     public int DiscoveryCalls { get; private set; }
     public IReadOnlyList<BluRayTitle> TitlesToReturn { get; set; } = [];
     public bool LibMmbdAvailable { get; set; }
+    public int BluRayOpens { get; private set; }
+    public int BluRayTitleOpens { get; private set; }
+    public int DvdOpens { get; private set; }
     public void Publish(PlaybackSnapshot snapshot) { Snapshot = snapshot; _changed?.Invoke(this, new(snapshot)); }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -617,6 +620,9 @@ public class PlaybackDouble : DispatchProxy
             case "GetBluRayTitlesAsync": case "GetDvdTitlesAsync":
                 DiscoveryCalls++; return Task.FromResult(TitlesToReturn);
             case "OpenFileAsync": return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenBluRayAsync": BluRayOpens++; return Task.CompletedTask;
+            case "OpenBluRayTitleAsync": BluRayTitleOpens++; return Task.CompletedTask;
+            case "OpenDvdAsync": DvdOpens++; return Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;
             default:
                 if (method.ReturnType == typeof(Task)) return Task.CompletedTask;

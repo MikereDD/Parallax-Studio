@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Collections.ObjectModel;
 using System.Windows;
@@ -19,6 +20,12 @@ public sealed class MainViewModel : ObservableObject
     private readonly ISettingsService _settingsService;
     private readonly IResumeStore _resumeStore;
     private readonly IDiscService _discService;
+    private readonly IBluRayProtectionService _bluRayProtection;
+    private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
+    private string? _providerNoticeDiscKey;
+    private bool _isProviderNoticeVisible;
+    private string _providerNoticeMessage = string.Empty;
+    private string _providerNoticeDetail = string.Empty;
     private readonly IAppLogger _logger;
     private readonly FilePickerService _filePicker;
     private readonly AppSettings _settings = new();
@@ -93,8 +100,10 @@ public sealed class MainViewModel : ObservableObject
         IResumeStore resumeStore,
         IDiscService discService,
         IAppLogger logger,
-        FilePickerService filePicker)
+        FilePickerService filePicker,
+        IBluRayProtectionService bluRayProtection)
     {
+        _bluRayProtection = bluRayProtection;
         _playback = playback;
         _settingsService = settingsService;
         _resumeStore = resumeStore;
@@ -109,6 +118,8 @@ public sealed class MainViewModel : ObservableObject
             () => IsBluRayTitleDiscoveryBusy);
 
         OpenCommand = new AsyncRelayCommand(OpenAsync);
+        DismissProviderNoticeCommand = new RelayCommand(HideProviderNotice);
+        OpenMakeMkvWebsiteCommand = new RelayCommand(OpenMakeMkvWebsite);
         ScanDiscsCommand = new AsyncRelayCommand(ScanDiscsAsync);
         PlayDiscCommand = new AsyncRelayCommand<DiscSource>(PlayDiscAsync, disc => disc is { IsReady: true } && (disc.Kind == DiscKind.BluRay || disc.Kind == DiscKind.Dvd));
         BrowseDiscTitlesCommand = new AsyncRelayCommand<DiscSource>(BrowseDiscTitlesAsync, disc => disc is { IsReady: true } && (disc.Kind == DiscKind.BluRay || disc.Kind == DiscKind.Dvd));
@@ -207,6 +218,8 @@ public sealed class MainViewModel : ObservableObject
     public string SeekForwardToolTip => $"Forward {SeekStepSeconds} seconds (→)";
 
     public ICommand OpenCommand { get; }
+    public ICommand DismissProviderNoticeCommand { get; }
+    public ICommand OpenMakeMkvWebsiteCommand { get; }
     public ICommand ScanDiscsCommand { get; }
     public ICommand PlayDiscCommand { get; }
     public ICommand BrowseDiscTitlesCommand { get; }
@@ -686,6 +699,7 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             CancelBluRayTitleDiscovery();
+            HideProviderNotice();
             _activeDisc = null;
             IsBluRayPanelOpen = false;
             BluRayTitles.Clear();
@@ -923,13 +937,13 @@ public sealed class MainViewModel : ObservableObject
 
             if (disc.Kind == DiscKind.BluRay)
             {
-                if (!EnsureAacsConfigurationReady())
-                    return;
+                await EvaluateBluRayProtectionAsync(disc);
                 await _playback.OpenBluRayAsync(disc);
                 StatusText = "Blu-ray main feature is loading...";
             }
             else if (disc.Kind == DiscKind.Dvd)
             {
+                HideProviderNotice();
                 await _playback.OpenDvdAsync(disc);
                 StatusText = "DVD longest title is loading...";
             }
@@ -982,8 +996,10 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        if (disc.Kind == DiscKind.BluRay && !EnsureAacsConfigurationReady())
-            return;
+        if (disc.Kind == DiscKind.BluRay)
+            await EvaluateBluRayProtectionAsync(disc);
+        else
+            HideProviderNotice();
 
         var discPlaybackActive = (_playback.Snapshot.Source?.StartsWith("Blu-ray disc", StringComparison.OrdinalIgnoreCase) == true ||
                                   _playback.Snapshot.Source?.StartsWith("DVD disc", StringComparison.OrdinalIgnoreCase) == true) &&
@@ -1102,41 +1118,108 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private bool EnsureAacsConfigurationReady()
+    public const string MakeMkvWebsiteUrl = "https://www.makemkv.com/";
+    private const string ProviderNoticeTitleText = "Blu-ray playback may be limited";
+    private const string ProviderNoticeAvailability = "Protected Blu-ray discs may not play. Unprotected Blu-rays and other supported media remain available.";
+
+    public string ProviderNoticeTitle => ProviderNoticeTitleText;
+    public string MakeMkvWebsite => MakeMkvWebsiteUrl;
+
+    public bool IsProviderNoticeVisible
     {
-        if (_playback.IsMakeMkvLibMmbdAvailable())
-        {
-            StatusText = $"Protected Blu-ray provider ready: {_playback.DiscDecryptionProvider}.";
-            return true;
-        }
-
-        var keyDb = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "aacs",
-            "KEYDB.cfg");
-
-        string? message = null;
-        if (!File.Exists(keyDb))
-        {
-            message = $"KEYDB.cfg was not found.\n\nExpected location:\n{keyDb}\n\nAdd valid AACS configuration for a Blu-ray you own, then try again.";
-            StatusText = $"Protected Blu-ray requires AACS configuration. KEYDB.cfg was not found at {keyDb}.";
-        }
-        else if (new FileInfo(keyDb).Length == 0)
-        {
-            message = $"KEYDB.cfg was found, but it is empty.\n\nLocation:\n{keyDb}\n\nAdd valid AACS configuration for a Blu-ray you own, then try again.";
-            StatusText = "KEYDB.cfg was found, but it is empty. This protected Blu-ray needs matching AACS configuration.";
-        }
-
-        if (message is null)
-            return true;
-
-        MessageBox.Show(
-            message,
-            "Protected Blu-ray cannot be opened",
-            MessageBoxButton.OK,
-            MessageBoxImage.Warning);
-        return false;
+        get => _isProviderNoticeVisible;
+        private set => SetProperty(ref _isProviderNoticeVisible, value);
     }
+
+    public string ProviderNoticeMessage
+    {
+        get => _providerNoticeMessage;
+        private set => SetProperty(ref _providerNoticeMessage, value);
+    }
+
+    public string ProviderNoticeDetail
+    {
+        get => _providerNoticeDetail;
+        private set => SetProperty(ref _providerNoticeDetail, value);
+    }
+
+    /// <summary>Number of times the notice has been raised in this session (test seam).</summary>
+    internal int ProviderNoticeShowCount { get; private set; }
+
+    /// <summary>Opens a URL in the user's browser. Only ever invoked from an explicit click.</summary>
+    internal Action<Uri> ExternalLinkLauncher { get; set; } =
+        uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+
+    /// <summary>
+    /// Decides, without blocking, whether a Blu-ray attempt needs the protected-disc notice.
+    /// Playback and title browsing are always attempted afterwards: KEYDB.cfg and LibMMBD are
+    /// optional, unprotected discs need neither, and failures are reported by normal playback
+    /// error handling. The notice is raised at most once per physical disc per session.
+    /// </summary>
+    private async Task EvaluateBluRayProtectionAsync(DiscSource disc)
+    {
+        BluRayProtectionReport protection;
+        LibMmbdProviderReport provider;
+        try
+        {
+            protection = _bluRayProtection.ClassifyDisc(disc);
+            provider = _bluRayProtection.InspectProvider();
+        }
+        catch (Exception ex)
+        {
+            HideProviderNotice();
+            await _logger.WarningAsync($"Blu-ray protection check failed; continuing without it: {ex.Message}");
+            return;
+        }
+
+        await _logger.InfoAsync($"Blu-ray protection: {protection.Protection} ({protection.Reason}). Provider: {provider.State}: {provider.Summary}.");
+
+        if (provider.IsActive)
+        {
+            HideProviderNotice();
+            if (protection.Protection != BluRayProtection.Unprotected)
+                StatusText = "Protected Blu-ray provider active (development staging). Opening disc...";
+            return;
+        }
+
+        if (protection.Protection == BluRayProtection.Unprotected)
+        {
+            HideProviderNotice();
+            return;
+        }
+
+        var key = protection.DiscIdentityKey ?? GetDiscIdentity(disc);
+        if (!_providerNoticeDiscs.Add(key))
+        {
+            // Already raised for this disc in this session (title changes, browser reopen).
+            if (!string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
+                HideProviderNotice();
+            return;
+        }
+
+        ProviderNoticeMessage = provider.State switch
+        {
+            LibMmbdProviderState.PresentButUnusable =>
+                $"A LibMMBD provider was found but cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}). {ProviderNoticeAvailability}",
+            LibMmbdProviderState.StaticallyCompatible =>
+                $"A LibMMBD provider was found and passes static checks, but this Parallax Studio build cannot activate it. {ProviderNoticeAvailability}",
+            _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
+        };
+        ProviderNoticeDetail = protection.Protection == BluRayProtection.Protected
+            ? "This disc has an AACS directory, so it is likely protected."
+            : $"This disc's protection could not be determined ({protection.Reason}).";
+        _providerNoticeDiscKey = key;
+        ProviderNoticeShowCount++;
+        IsProviderNoticeVisible = true;
+    }
+
+    private void HideProviderNotice()
+    {
+        _providerNoticeDiscKey = null;
+        IsProviderNoticeVisible = false;
+    }
+
+    private void OpenMakeMkvWebsite() => ExternalLinkLauncher(new Uri(MakeMkvWebsiteUrl));
 
     private static string FormatBluRayFailure(string? error)
     {

@@ -214,6 +214,7 @@ internal static class Program
         });
 
         await tests.RunGroupAsync("Playback presentation races and UI checks", () => ViewModelChecks.RunAsync(args));
+        await tests.RunGroupAsync("Blu-ray provider notice checks", ViewModelChecks.RunProviderNoticeAsync);
         return tests.Finish();
     }
 

@@ -32,7 +32,7 @@ function ConvertTo-PxRelativePath {
 }
 
 # Reads VERSION and verifies that every version-bearing source location agrees with it.
-# Development versions map to a numeric file version: 1.0-dev.5.6 -> 1.0.0.5600.
+# Development versions map to a numeric file version: 1.0-dev.5.7 -> 1.0.0.5700.
 function Get-PxVersionInfo {
     param([Parameter(Mandatory)][string]$RepoRoot)
 

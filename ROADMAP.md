@@ -2,10 +2,21 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.6 Installer and public release packaging
+## Current milestone — v1.0-dev.5.7 Interim LibMMBD detection and protected Blu-ray notice
+
+- [x] Static LibMMBD provider inspection with Missing / Present but unusable / Statically compatible / Active states; no vendor code loaded or executed
+- [x] Provider re-evaluated on each Blu-ray attempt, without a restart
+- [x] Blu-ray protection classification (Protected / Unprotected / Unknown) as a routing signal
+- [x] Unprotected Blu-rays never blocked by a missing `KEYDB.cfg`
+- [x] Nonblocking, dismissible protected-Blu-ray notice, once per disc per session, with an optional MakeMKV link
+- [ ] Protected Blu-ray playback in public builds without redistributing LibMMBD (Parallax Disc Engine, separate project)
+
+## v1.0-dev.5.6 Installer and public release packaging
+
 
 - [x] Windows installer (Inno Setup): per-user `%LOCALAPPDATA%\Programs` install without administrator rights (Cadence convention), publisher `Typezer∅`, Start Menu/desktop shortcuts, Apps & features entry, in-place upgrade
 - [x] Uninstall removes application files and preserves `%LOCALAPPDATA%\ParallaxStudio`
+- [x] Uninstall removes only installer-owned files; destinations overlapping user data are refused (PX-A01)
 - [x] Self-contained win-x64 portable ZIP built deterministically from the same verified stage
 - [x] Verified public stage built from an isolated source snapshot, never from development `bin\` output
 - [x] Fail-closed contamination gate for MakeMKV/LibMMBD, libaacs, libbdplus and libdvdcss (by name, known hash and content marker), with runtime-pack hash provenance

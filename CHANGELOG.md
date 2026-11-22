@@ -1,4 +1,17 @@
-## 1.0-dev.5.6 — Installer and Public Release Packaging
+## 1.0-dev.5.7 — Interim LibMMBD Detection and Protected Blu-ray Notice
+
+### Blu-ray
+- adds static LibMMBD provider inspection (`LibMmbdProviderInspector`) with four explicit states: Missing, Present but unusable (with the specific reason), Statically compatible (static checks only, not proof of protected-disc playback) and Active (development-staged aliases). It reads PE headers and export names as data and never loads the provider, starts MakeMKV or touches a disc. `makemkvcon64.exe` is the required x64 backend signal; supporting DLLs are diagnostics only
+- re-inspects the provider at the start of each Blu-ray attempt, so installing, reconfiguring or removing MakeMKV no longer needs a restart. `LIBAACS_PATH`/`LIBBDPLUS_PATH` are set only for a statically compatible provider and restored otherwise
+- fixes a public build reporting "Protected Blu-ray provider ready" for an installed but inactive LibMMBD; `IsMakeMkvLibMmbdAvailable` is now true only for an active provider
+- adds Blu-ray protection classification from the disc structure (`AACS` directory: Protected; complete `BDMV` without it: Unprotected; otherwise Unknown) as a playback-routing signal, not cryptographic proof
+- replaces the blocking `KEYDB.cfg` dialog that refused Blu-ray playback and title browsing. Unprotected Blu-rays now always open, and `KEYDB.cfg` stays optional for user-supplied libaacs
+- adds a dismissible in-window notice, **Blu-ray playback may be limited**, for protected or unknown discs without an active provider, shown at most once per physical disc per session, with an optional link to <https://www.makemkv.com/>
+- public packages still do not bundle or activate MakeMKV/LibMMBD; protected Blu-ray playback in public builds remains a documented limitation
+
+### Installer
+- fixes uninstall deleting unrelated files (independent review PX-A01): uninstall now removes only installer-owned files, and destinations overlapping `%LOCALAPPDATA%\ParallaxStudio` are refused (see 1.0-dev.5.6 below for the regression test)
+
 
 First packaged build. `1.0-dev.5.5.6` was used as the development label from `a04c063` onward and was never packaged; the changes accumulated under it are listed below.
 

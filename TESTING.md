@@ -1,4 +1,4 @@
-# Parallax Studio v1.0-dev.5.6 Test Guide
+# Parallax Studio v1.0-dev.5.7 Test Guide
 
 ## Public packaging validation
 
@@ -40,9 +40,17 @@ Manual installer checks (per-user install, no UAC):
 3. When MakeMKV is installed, confirm the build reports `MakeMKV LibMMBD staged for protected Blu-ray playback` and the app log reports `MakeMKV LibMMBD active`.
 4. Confirm `%LOCALAPPDATA%\ParallaxStudio\logs\parallax-studio.log` is being written.
 
+## Protected-Blu-ray provider and notice (automated)
+
+`.\scripts\Test-Infrastructure.ps1` includes `provider:` and `protection:` checks. They use synthetic PE headers and synthetic disc folders only: no MakeMKV binary is copied, loaded or executed, and no disc is read. They cover the Missing, Present but unusable (non-PE, truncated, malformed, x86, missing exports, not a DLL, missing or 32-bit backend), Statically compatible and Active states, configured-path precedence, supporting-file diagnostics, refresh after install/change/removal, and the Protected, Unprotected and Unknown disc classifications.
+
+`.\scripts\Test-Presentation.ps1` includes the notice checks. An unprotected Blu-ray is opened and browsed without a provider or `KEYDB.cfg`, and with no notice. DVDs and local files raise no notice. A protected or unknown disc is attempted and raises one nonblocking notice with state-specific wording. Title changes and reopening the browser do not repeat the notice, dismissal holds for the disc, another disc raises a new notice, and a restart resets suppression. A statically compatible provider is never described as ready, an active provider raises no notice, and the MakeMKV link opens only from its command.
+
+Manual public-package check (owner-run, with your own discs): open an unprotected Blu-ray and confirm it plays with no notice. Open a protected Blu-ray and confirm the notice appears once, playback is attempted, the failure is reported in the status bar, **Dismiss** hides the notice, and **Learn about MakeMKV** opens <https://www.makemkv.com/> only when clicked.
+
 ## Blu-ray regression
 
-1. Insert a known protected Blu-ray.
+1. Insert a known protected Blu-ray (development build with staged LibMMBD).
 2. Confirm the disc is detected automatically.
 3. Play the main feature and confirm video/audio load without an AACS failure.
 4. Reopen an already populated title browser and confirm cached metadata appears immediately. For a fresh uncached scan, confirm Parallax stops optical playback first to avoid drive contention, then discovers titles without starting one automatically.

@@ -169,6 +169,7 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
@@ -188,7 +189,37 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Grid.Row="1" Background="Black">
+                    <!-- Nonblocking protected-Blu-ray notice. A row of its own: WPF cannot overlay the HWND video. -->
+                    <Border Grid.Row="1" Margin="8,8,8,0" Padding="16,12" CornerRadius="6" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" AutomationProperties.Name="Blu-ray playback notice">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProviderNoticeVisible}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,12,0" AutomationProperties.Name="Warning" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{Binding ProviderNoticeTitle}" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ProviderNoticeMessage}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="Medium" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding ProviderNoticeDetail}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="Medium" TextWrapping="Wrap" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
+                                <Button Content="Learn about MakeMKV" Style="{StaticResource CommandButton}" Command="{Binding OpenMakeMkvWebsiteCommand}" ToolTip="{Binding MakeMkvWebsite}" Margin="0,0,8,0" AutomationProperties.Name="Open the official MakeMKV website" />
+                                <Button Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissProviderNoticeCommand}" ToolTip="Hide this notice for this disc" AutomationProperties.Name="Dismiss Blu-ray notice" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Row="2" Background="Black">
                         <Border.Style>
                             <Style TargetType="Border">
                                 <Setter Property="Margin" Value="8,8,8,0" />
@@ -275,7 +306,7 @@
                             </Border>
                         </Grid>
                     </Border>
-                    <Border Grid.Row="2" Style="{StaticResource CinemaChrome}" Padding="18,12">
+                    <Border Grid.Row="3" Style="{StaticResource CinemaChrome}" Padding="18,12">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

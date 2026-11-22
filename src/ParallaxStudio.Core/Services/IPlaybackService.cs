@@ -11,6 +11,8 @@ public interface IPlaybackService : IAsyncDisposable
     bool IsInitialized { get; }
     string BackendDescription { get; }
     string? LastPlaybackError { get; }
+    /// <summary>True only when this build has activated a MakeMKV LibMMBD provider
+    /// (development staging). A provider that is merely installed is not available.</summary>
     bool IsMakeMkvLibMmbdAvailable();
     string DiscDecryptionProvider { get; }
 

@@ -28,6 +28,23 @@ The staging step verifies that the alias files match the local `libmmbd64.dll` b
 
 If MakeMKV is unavailable, Parallax falls back to the standard bootstrapped `libaacs`/`libbdplus` path. Protected-disc success then depends on that provider's normal configuration and the specific disc.
 
+### Provider states and the protected-Blu-ray notice
+
+Since 1.0-dev.5.7 the provider is inspected statically at the start of every Blu-ray attempt (never during playback), so installing, reconfiguring or removing MakeMKV is recognized without restarting Parallax. Inspection reads file bytes only. It never loads `libmmbd64.dll`, never starts `makemkvcon` or any other MakeMKV program, and never touches a disc.
+
+| State | Meaning |
+| --- | --- |
+| **Missing** | No `libmmbd64.dll` candidate exists. The candidates checked are logged. |
+| **Present but unusable** | A candidate exists but is not a valid PE file, is not an x64 DLL, lacks the libaacs/libbdplus/LibMMBD entry points libbluray uses, or no MakeMKV x64 backend (`makemkvcon64.exe`) is found beside it or in a standard MakeMKV installation. The specific reason is logged and shown. |
+| **Statically compatible** | Every static check passes. This is static compatibility only, not proof that protected discs will play, and the build has not activated the provider. This is the state of a public package on a machine with MakeMKV installed. |
+| **Active** | Statically compatible and staged for this build: `libaacs.dll` and `libbdplus.dll` beside the executable are byte-identical to the provider (development builds made with `build.ps1`). Only this state is reported as an active protected-Blu-ray provider. |
+
+`libmakemkv64.dll` and `libdriveio64.dll` beside the backend are reported as diagnostics only. `LIBAACS_PATH`/`LIBBDPLUS_PATH` are set only for a statically compatible or active provider, and are restored to their previous values when a later attempt finds none.
+
+Blu-ray protection is classified from the disc's top-level directory structure: an `AACS` directory means **Protected**, a readable `BDMV` with `BDMV\index.bdmv` and no `AACS` directory means **Unprotected**, and anything unreadable, incomplete or ambiguous (for example `BDSVM` without `AACS`) means **Unknown**. This is a playback-routing signal, not cryptographic proof.
+
+Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a user-supplied libaacs may still use it, but Parallax no longer refuses a Blu-ray when it is missing. For a Protected or Unknown disc without an active provider, Parallax shows a dismissible notice in the main window, at most once per physical disc (by its optical identity) per session. Title changes and reopening the title browser do not raise it again; restarting Parallax resets it. A **Learn about MakeMKV** button opens <https://www.makemkv.com/> only when clicked. Failures are still reported by the normal playback status messages.
+
 ## DVD path
 
 DVD playback uses libmpv/libdvdnav and the pinned x64 `libdvdcss-2.dll` package for CSS-protected discs.
@@ -96,8 +113,8 @@ The Parallax Studio source repository does not fetch MakeMKV. MakeMKV is an exte
 
 Public packaging never uses that output. The public installer and portable ZIP bundle libmpv only. They exclude MakeMKV, LibMMBD, libaacs, libbdplus and libdvdcss, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)).
 
-The runtime code is unchanged in public builds. `MpvPlaybackService` still detects a user-installed MakeMKV `libmmbd64.dll`, or `PARALLAX_STUDIO_LIBMMBD`, and sets `LIBAACS_PATH`/`LIBBDPLUS_PATH` to it.
+Public builds run the same provider inspection. `MpvPlaybackService` detects a user-installed MakeMKV `libmmbd64.dll`, or `PARALLAX_STUDIO_LIBMMBD`, and sets `LIBAACS_PATH`/`LIBBDPLUS_PATH` to it when it is statically compatible.
 
-**Known limitation (observed in v1.0-dev.5.6 installer validation):** the libbluray inside the bundled libmpv does not load the provider from those variables. Without the development-only `libaacs.dll`/`libbdplus.dll` aliases that `build.ps1` stages, an AACS-protected Blu-ray fails with `AACS encryption detected but cannot find libaacs`, and the log reports `MakeMKV LibMMBD detected but runtime aliases are not staged`. Protected Blu-ray playback therefore works only in development builds. Restoring it for public builds requires a provider-loading change that does not redistribute LibMMBD; this is tracked in `ROADMAP.md` and was outside the packaging milestone.
+**Known limitation (observed in v1.0-dev.5.6 installer validation, unchanged in 1.0-dev.5.7):** the libbluray inside the bundled libmpv does not load the provider from those variables. Without the development-only `libaacs.dll`/`libbdplus.dll` aliases that `build.ps1` stages, an AACS-protected Blu-ray fails with `AACS encryption detected but cannot find libaacs`, and the log reports the provider as statically compatible but not activated by this build (1.0-dev.5.6 logged `MakeMKV LibMMBD detected but runtime aliases are not staged`). The protected-Blu-ray notice tells the user this in the application. Protected Blu-ray playback therefore works only in development builds. Restoring it for public builds requires a provider-loading change that does not redistribute LibMMBD; this is tracked in `ROADMAP.md` and was outside the packaging milestone.
 
 CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe`. Protected-disc playback was not re-validated as part of the packaging milestone.

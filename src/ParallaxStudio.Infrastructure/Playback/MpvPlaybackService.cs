@@ -6,6 +6,7 @@ using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Events;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Core.Services;
+using ParallaxStudio.Infrastructure.Discs;
 
 namespace ParallaxStudio.Infrastructure.Playback;
 
@@ -192,6 +193,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            RefreshDiscDecryptionProvider();
             var device = Path.GetPathRoot(disc.DriveRoot) ?? disc.DriveRoot;
             _activeBluRayDevice = device;
             _loadedBluRayCacheKey = EstablishDiscIdentity(disc);
@@ -1753,66 +1755,42 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     }
 
 
+    // Values present before Parallax touched them (for example a user-supplied libaacs), so a
+    // later refresh that finds no usable provider restores them instead of clearing them.
+    private readonly string? _originalLibAacsPath = Environment.GetEnvironmentVariable("LIBAACS_PATH");
+    private readonly string? _originalLibBdPlusPath = Environment.GetEnvironmentVariable("LIBBDPLUS_PATH");
+    private LibMmbdProviderReport? _providerReport;
+
     private void ConfigureDiscDecryptionProvider()
     {
-        if (!string.IsNullOrWhiteSpace(_discDecryptionProvider))
-            return;
-
-        var candidates = new List<string>();
-        var configured = Environment.GetEnvironmentVariable("PARALLAX_STUDIO_LIBMMBD");
-        if (!string.IsNullOrWhiteSpace(configured))
-            candidates.Add(configured);
-
-        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        if (!string.IsNullOrWhiteSpace(programFilesX86))
-            candidates.Add(Path.Combine(programFilesX86, "MakeMKV", "libmmbd64.dll"));
-
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (!string.IsNullOrWhiteSpace(programFiles))
-            candidates.Add(Path.Combine(programFiles, "MakeMKV", "libmmbd64.dll"));
-
-        var libMmbd = candidates
-            .Select(Path.GetFullPath)
-            .FirstOrDefault(File.Exists);
-
-        if (libMmbd is null)
-        {
-            _discDecryptionProvider = "plain libaacs/libbdplus fallback";
-            return;
-        }
-
-        Environment.SetEnvironmentVariable("LIBAACS_PATH", libMmbd, EnvironmentVariableTarget.Process);
-        Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", libMmbd, EnvironmentVariableTarget.Process);
-
-        var runtimeDirectory = AppContext.BaseDirectory;
-        var runtimeAacs = Path.Combine(runtimeDirectory, "libaacs.dll");
-        var runtimeBdPlus = Path.Combine(runtimeDirectory, "libbdplus.dll");
-        var aliasesStaged = FilesMatch(libMmbd, runtimeAacs) && FilesMatch(libMmbd, runtimeBdPlus);
-        _discDecryptionProvider = aliasesStaged
-            ? $"MakeMKV LibMMBD active via staged libaacs.dll/libbdplus.dll ({libMmbd})"
-            : $"MakeMKV LibMMBD detected but runtime aliases are not staged ({libMmbd})";
+        if (_providerReport is null)
+            RefreshDiscDecryptionProvider();
     }
 
-    private static bool FilesMatch(string left, string right)
+    /// <summary>
+    /// Re-inspects the LibMMBD provider from static file evidence (never loading it or running
+    /// MakeMKV) and points libbluray at it only when it passes every static check. Called at the
+    /// start of each Blu-ray open so a provider installed, changed or removed while Parallax runs
+    /// is recognized without a restart; never called during ordinary playback.
+    /// </summary>
+    private void RefreshDiscDecryptionProvider()
     {
-        try
-        {
-            if (!File.Exists(left) || !File.Exists(right)) return false;
-            var leftInfo = new FileInfo(left);
-            var rightInfo = new FileInfo(right);
-            if (leftInfo.Length != rightInfo.Length) return false;
-            return File.ReadAllBytes(left).AsSpan().SequenceEqual(File.ReadAllBytes(right));
-        }
-        catch
-        {
-            return false;
-        }
+        var report = LibMmbdProviderInspector.Inspect(LibMmbdDiscoveryOptions.FromEnvironment());
+        var usable = report.State is LibMmbdProviderState.StaticallyCompatible or LibMmbdProviderState.Active;
+        Environment.SetEnvironmentVariable("LIBAACS_PATH", usable ? report.ProviderPath : _originalLibAacsPath, EnvironmentVariableTarget.Process);
+        Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", usable ? report.ProviderPath : _originalLibBdPlusPath, EnvironmentVariableTarget.Process);
+        _providerReport = report;
+        _discDecryptionProvider = report.State == LibMmbdProviderState.Missing
+            ? "plain libaacs/libbdplus fallback (no MakeMKV LibMMBD provider found)"
+            : report.Summary;
     }
 
+    /// <summary>True only when this build has activated the provider (development staging).
+    /// A statically compatible provider that this build cannot activate is not available.</summary>
     public bool IsMakeMkvLibMmbdAvailable()
     {
         ConfigureDiscDecryptionProvider();
-        return _discDecryptionProvider?.StartsWith("MakeMKV LibMMBD", StringComparison.Ordinal) == true;
+        return _providerReport?.IsActive == true;
     }
 
     public string DiscDecryptionProvider

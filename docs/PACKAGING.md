@@ -15,7 +15,7 @@ All artifacts are written to `artifacts\release\<version>\`:
 | `*.sha256` | One `sha256sum`-format line per artifact |
 | `SHA256SUMS.txt` | Combined checksum list for release publication |
 
-The naming follows the Cadence Studio convention. `<version>` comes from the repository `VERSION` file, for example `1.0-dev.5.6`.
+The naming follows the Cadence Studio convention. `<version>` comes from the repository `VERSION` file, for example `1.0-dev.5.7`.
 
 ## Building the release
 

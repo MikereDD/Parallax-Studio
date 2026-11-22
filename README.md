@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.6-2d2d2d" alt="version 1.0-dev.5.6">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.7-2d2d2d" alt="version 1.0-dev.5.7">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -72,7 +72,7 @@ To build from source:
 - .NET 10 SDK
 - 7-Zip for native dependency bootstrap
 - a DVD/Blu-ray optical drive for disc playback
-- optional: **MakeMKV installed locally** for the protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery (never bundled)
+- optional: **MakeMKV installed locally** for the development-build protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery (never bundled)
 
 Visual Studio with the **.NET desktop development** workload is optional; the `dotnet` CLI and included PowerShell build script are sufficient.
 
@@ -144,7 +144,9 @@ See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md), [native/README.md](native/RE
 
 ### Blu-ray
 
-Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. In **development builds**, `build.ps1` stages the user's locally installed MakeMKV LibMMBD under the provider names libbluray expects, which enables the protected-disc path. The **public 1.0-dev.5.6 installer and portable package** do not bundle or activate that provider, nor libaacs/libbdplus. Parallax still detects an installed MakeMKV and uses it for title discovery, but AACS-protected Blu-ray playback fails there. This is a documented limitation of the current public package (see [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md)).
+Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. In **development builds**, `build.ps1` stages the user's locally installed MakeMKV LibMMBD under the provider names libbluray expects, which enables the protected-disc path. The **public installer and portable package** do not bundle or activate that provider, nor libaacs/libbdplus, so AACS-protected Blu-ray playback does not work there. This is a documented limitation of the current public package (see [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md)). Parallax still detects an installed MakeMKV and uses it for title discovery.
+
+Unprotected Blu-rays play in every build and never require MakeMKV or `KEYDB.cfg`. When a Blu-ray that looks protected (it has an `AACS` directory), or whose protection cannot be determined, is opened without a provider that this build can use, Parallax still attempts playback and shows a dismissible in-app notice, **Blu-ray playback may be limited**, at most once per disc per session. The notice says whether a LibMMBD provider is missing, present but unusable, or statically compatible but not activatable by this build, and offers an optional link to the official MakeMKV website. Provider checks read files only; they never load LibMMBD or start MakeMKV. DVDs, local files and streams never show the notice.
 
 ### DVD
 
