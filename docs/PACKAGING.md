@@ -140,7 +140,8 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 | Shortcuts | Start Menu **Parallax Studio** and **Release Notes**; optional desktop shortcut (unchecked by default) |
 | Apps & features | Name, version, publisher and icon, with a working uninstaller |
 | Upgrade | A stable `AppId` makes newer installers upgrade in place |
-| Uninstall | Removes the installation folder; **keeps `%LOCALAPPDATA%\ParallaxStudio`** |
+| Uninstall | Removes only what Setup installed and recorded in its uninstall log, then the installation folder once it is empty. Files that Setup did not install survive, including files in a custom or shared destination. **Keeps `%LOCALAPPDATA%\ParallaxStudio`** |
+| Destination guard | A destination equal to, inside, or a parent of `%LOCALAPPDATA%\ParallaxStudio` is refused before anything is installed or registered, both in the wizard and for silent `/DIR=` installs |
 | Wizard | Inno Setup `modern dark` style, consistent with the suite's Dark Monochrome theme |
 
 ### 7. Verification
@@ -184,7 +185,7 @@ Local files and unencrypted discs need none of these. The optical playback archi
 
 ## User data
 
-Settings, resume positions, artwork/metadata cache and logs are stored in `%LOCALAPPDATA%\ParallaxStudio`. The installer never writes there, and the uninstaller never removes it.
+Settings, resume positions, artwork/metadata cache and logs are stored in `%LOCALAPPDATA%\ParallaxStudio`. The installer never writes there and refuses to install into it, and the uninstaller never removes it. There is no recursive cleanup of the installation folder: uninstall removes only installer-owned files (independent review finding PX-A01).
 
 The portable build uses the same folder. Delete it manually for a completely clean removal.
 

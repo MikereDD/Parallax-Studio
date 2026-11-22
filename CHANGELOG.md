@@ -16,6 +16,7 @@ First packaged build. `1.0-dev.5.5.6` was used as the development label from `a0
 - adds `RELEASE-NOTES.md` and `docs/PACKAGING.md`
 - hardens public-stage verification. A recorded build identity (`build-identity.json`) pins every Parallax-built assembly, launcher, host configuration file, document, license/notice and the release manifest. Swapped Parallax binaries, swapped launchers, altered documents and documents carrying embedded executables are refused
 - guards `-InstallerRoundTrip`: it is refused before any change when an installation with the installer's AppId is already registered
+- fixes uninstall deleting unrelated files (independent review PX-A01): the recursive `[UninstallDelete]` of the whole installation folder is removed, so uninstall deletes only installer-owned files and folders. Destinations overlapping `%LOCALAPPDATA%\ParallaxStudio` are refused. Adds `packaging/Test-InstallerUninstallSafety.ps1`, which reproduces the defect against the previous script and proves the fix with a test-only installer identity
 - known limitation: protected Blu-ray playback does not work in the public package. libbluray does not load a user-installed LibMMBD without the development-only staged aliases. Title discovery, local files and unencrypted discs are unaffected. This is documented, and not changed in this milestone
 
 ### Also included since 1.0-dev.5.5.5

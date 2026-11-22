@@ -15,6 +15,14 @@ This builds the verified stage, the portable ZIP, the installer and `SHA256SUMS.
 
 Ledgers are written to `artifacts\package\<version>\gate-fixtures.json` and `release-verification.json`.
 
+Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed:
+
+```powershell
+.\packaging\Test-InstallerUninstallSafety.ps1
+```
+
+It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in `artifacts\uninstall-safety`. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
+
 Manual installer checks (per-user install, no UAC):
 
 1. Run the installer with defaults. Confirm no UAC prompt appears and the installation folder is `%LOCALAPPDATA%\Programs\Parallax Studio`. Confirm the publisher `Typezer∅`, the version and the icon in Apps & features.

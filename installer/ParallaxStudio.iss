@@ -25,6 +25,8 @@
 #define MyAppPublisher "Typezer∅"
 #define MyAppExeName "ParallaxStudio.App.exe"
 #define MyAppURL "https://github.com/MikereDD/Parallax-Studio"
+; User data folder under %LOCALAPPDATA%. Never installed into, never removed by uninstall.
+#define MyProfileDirName "ParallaxStudio"
 
 [Setup]
 AppId={{4236F3B4-7D6C-45E1-9192-B0176B4B8667}
@@ -85,7 +87,57 @@ Name: "{autodesktop}\Parallax Studio"; Filename: "{app}\{#MyAppExeName}"; Tasks:
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch Parallax Studio"; Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; Intentionally do not remove %LOCALAPPDATA%\ParallaxStudio.
-; Settings, resume positions, artwork/metadata cache and logs survive upgrades and uninstall.
-Type: filesandordirs; Name: "{app}"
+; Uninstall removes only what Setup recorded in its uninstall log: the installed files, the
+; folders Setup created, and those folders once they are empty. There is intentionally no
+; [UninstallDelete] section. A recursive "{app}" delete would also remove unrelated files
+; in a custom or shared destination (independent review finding PX-A01). Parallax Studio
+; never writes into its installation folder at run time, so the log covers everything it owns.
+; %LOCALAPPDATA%\ParallaxStudio (settings, resume positions, artwork/metadata cache, logs)
+; survives upgrades and uninstall.
+
+[Code]
+function PxNormalizedDir(const Path: String): String;
+begin
+  Result := Lowercase(AddBackslash(ExpandFileName(Path)));
+end;
+
+function PxProfileDir(): String;
+begin
+  Result := ExpandConstant('{localappdata}\{#MyProfileDirName}');
+end;
+
+{ True when the destination is the user-data folder, inside it, or one of its parents. }
+function PxDestinationOverlapsProfile(const Destination: String): Boolean;
+var
+  Dest, Profile: String;
+begin
+  Dest := PxNormalizedDir(Destination);
+  Profile := PxNormalizedDir(PxProfileDir());
+  Result := (Pos(Profile, Dest) = 1) or (Pos(Dest, Profile) = 1);
+end;
+
+function PxOverlapMessage(const Destination: String): String;
+begin
+  Result := 'Parallax Studio cannot be installed into' + #13#10 + Destination + #13#10#13#10 +
+    'That folder overlaps the Parallax Studio user-data folder' + #13#10 + PxProfileDir() + #13#10#13#10 +
+    'Choose a separate folder, such as ' + ExpandConstant('{localappdata}\Programs\{#MyAppName}') + '.';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and PxDestinationOverlapsProfile(WizardDirValue()) then
+  begin
+    MsgBox(PxOverlapMessage(WizardDirValue()), mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+{ Also covers silent installs and /DIR=, which skip the directory page. Nothing has been
+  installed or registered yet when this runs. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if PxDestinationOverlapsProfile(ExpandConstant('{app}')) then
+    Result := PxOverlapMessage(ExpandConstant('{app}'));
+end;
