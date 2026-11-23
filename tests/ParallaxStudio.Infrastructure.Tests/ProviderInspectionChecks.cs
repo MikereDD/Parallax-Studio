@@ -34,6 +34,22 @@ internal static partial class Program
         ("provider: configured path is honored before install locations", Sync(ProviderConfiguredHonored)),
         ("provider: service re-evaluates install, change and removal", Sync(ProviderRefresh)),
         ("provider: inspection leaves the candidate unlocked and unchanged", Sync(ProviderNotLockedOrChanged)),
+        ("provider: PX-B01 complete export mapping control is statically compatible", Sync(ExportMappingControl)),
+        ("provider: PX-B01 required export with zero function RVA is unusable, never active", Sync(ExportZeroFunctionRva)),
+        ("provider: PX-B01 required export ordinal outside the function table is unusable", Sync(ExportOrdinalOutOfRange)),
+        ("provider: PX-B01 export names without a function table are unusable", Sync(ExportNoFunctionTable)),
+        ("provider: PX-B01 truncated export table is unusable", Sync(ExportTableTruncated)),
+        ("provider: PX-B01 required export mapped outside the image is unusable", Sync(ExportFunctionOutsideImage)),
+        ("provider: PX-B01 required export mapped to non-executable data is unusable", Sync(ExportFunctionNotExecutable)),
+        ("provider: PX-B01 required export forwarded to another module is unusable", Sync(ExportForwarded)),
+        ("provider: PX-B02 complete x64 backend control is statically compatible", Sync(BackendControl)),
+        ("provider: PX-B02 backend truncated to its headers is rejected, never active", Sync(BackendHeadersOnly)),
+        ("provider: PX-B02 backend raw-data pointer outside the file is rejected", Sync(BackendRawPointerOutside)),
+        ("provider: PX-B02 backend raw range beyond end of file is rejected", Sync(BackendRawRangeBeyondEof)),
+        ("provider: PX-B02 backend AMD64 machine with PE32 header is rejected", Sync(BackendAmd64Pe32)),
+        ("provider: PX-B02 backend with truncated optional header is rejected", Sync(BackendTruncatedOptionalHeader)),
+        ("provider: PX-B02 backend without an executable entry point is rejected", Sync(BackendNoEntryPoint)),
+        ("provider: PX-B02 provider AMD64 machine with PE32 header is unusable", Sync(ProviderAmd64Pe32)),
         ("protection: AACS directory classifies Protected", Sync(ProtectionProtected)),
         ("protection: BDMV without AACS classifies Unprotected", Sync(ProtectionUnprotected)),
         ("protection: unreadable root classifies Unknown", Sync(ProtectionUnreadable)),
@@ -259,6 +275,166 @@ internal static partial class Program
         Check(!File.Exists(fixture.ProviderPath) && !File.Exists(fixture.BackendPath), "Inspected files must not stay locked");
     }
 
+    // ---- PX-B01: a required export counts only when it maps to a real exported function -------
+
+    private static readonly string[] MappedExports = [.. LibMmbdProviderInspector.RequiredExports, "mmbd_close"];
+
+    private static byte[] MappedProvider() => SyntheticPe.Build(SyntheticPe.X64, dll: true, MappedExports);
+
+    private static void SetFunctionRva(byte[] image, string export, uint rva) =>
+        SyntheticPe.WriteU32(image, SyntheticPe.FunctionTable + 4 * SyntheticPe.IndexOf(MappedExports, export), rva);
+
+    private static void ExportMappingControl()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.WriteProvider(MappedProvider());
+        fixture.WriteBackend(X64Backend());
+        var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+        Check(report.State == LibMmbdProviderState.StaticallyCompatible, $"A coherent export table must be compatible, got {report.State}: {string.Join("; ", report.Problems)}");
+        StageAliases(fixture, File.ReadAllBytes(fixture.ProviderPath));
+        Check(LibMmbdProviderInspector.Inspect(fixture.Options()).State == LibMmbdProviderState.Active, "The coherent control with matching aliases must be active");
+    }
+
+    private static void ExportZeroFunctionRva()
+    {
+        var image = MappedProvider();
+        SetFunctionRva(image, "aacs_open2", 0);
+        ExpectInvalidProvider(image, "aacs_open2 (its function RVA is zero)");
+    }
+
+    private static void ExportOrdinalOutOfRange()
+    {
+        var image = MappedProvider();
+        SyntheticPe.WriteU16(image, SyntheticPe.OrdinalTable(MappedExports.Length) + 2 * SyntheticPe.IndexOf(MappedExports, "aacs_open2"), ushort.MaxValue);
+        ExpectInvalidProvider(image, "aacs_open2 (its ordinal 65535 is outside the export function table");
+    }
+
+    private static void ExportNoFunctionTable()
+    {
+        var image = MappedProvider();
+        SyntheticPe.WriteU32(image, SyntheticPe.ExportRaw + 20, 0); // NumberOfFunctions
+        SyntheticPe.WriteU32(image, SyntheticPe.ExportRaw + 28, 0); // AddressOfFunctions
+        ExpectInvalidProvider(image, "the export has no function table");
+    }
+
+    private static void ExportTableTruncated()
+    {
+        var image = MappedProvider();
+        // Keep the headers coherent with a shorter file: the export section now ends mid-table.
+        var truncated = image[..(SyntheticPe.FunctionTable + 8)];
+        var edata = SyntheticPe.SectionTable(SyntheticPe.X64) + 40;
+        SyntheticPe.WriteU32(truncated, edata + 16, (uint)(truncated.Length - SyntheticPe.ExportRaw));
+        ExpectInvalidProvider(truncated, "malformed PE");
+    }
+
+    private static void ExportFunctionOutsideImage()
+    {
+        var image = MappedProvider();
+        SetFunctionRva(image, "bdplus_fixup", 0x0009_0000);
+        ExpectInvalidProvider(image, "bdplus_fixup (its function RVA 0x00090000 is outside the file's section data)");
+    }
+
+    private static void ExportFunctionNotExecutable()
+    {
+        var image = MappedProvider();
+        // Inside .edata padding, past the export directory range: present data, but not code.
+        SetFunctionRva(image, "aacs_decrypt_unit", SyntheticPe.ExportRva + 0x1F0);
+        ExpectInvalidProvider(image, "aacs_decrypt_unit (its function RVA 0x000021f0 is not in an executable section)");
+    }
+
+    private static void ExportForwarded()
+    {
+        var image = MappedProvider();
+        // An RVA inside the export directory range is a forwarder string, not code in this image.
+        SetFunctionRva(image, "mmbd_open", SyntheticPe.ExportRva + 40);
+        ExpectInvalidProvider(image, "mmbd_open (it is forwarded to another module");
+    }
+
+    private static void ExpectInvalidProvider(byte[] image, string reason)
+    {
+        using var fixture = new ProviderFixture();
+        fixture.WriteProvider(image);
+        fixture.WriteBackend(X64Backend());
+        ExpectUnusable(fixture, reason);
+        StageAliases(fixture, image);
+        var staged = LibMmbdProviderInspector.Inspect(fixture.Options());
+        Check(staged.State == LibMmbdProviderState.PresentButUnusable, $"Matching aliases must not make a malformed provider active, got {staged.State}");
+    }
+
+    // ---- PX-B02: the backend must be a structurally complete x64 executable ---------------------
+
+    private static void BackendControl()
+    {
+        using var fixture = new ProviderFixture();
+        fixture.WriteProvider(MappedProvider());
+        fixture.WriteBackend(X64Backend());
+        var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+        Check(report.State == LibMmbdProviderState.StaticallyCompatible && report.BackendPath == fixture.BackendPath, $"A complete backend must be accepted, got {report.State}: {string.Join("; ", report.Problems)}");
+    }
+
+    private static void BackendHeadersOnly() => ExpectRejectedBackend(X64Backend()[..SyntheticPe.TextRaw], "extends beyond the end of the file");
+
+    private static void BackendRawPointerOutside()
+    {
+        var backend = X64Backend();
+        SyntheticPe.WriteU32(backend, SyntheticPe.TextHeader(SyntheticPe.X64) + 20, 0xFFFF_FFF0);
+        ExpectRejectedBackend(backend, "extends beyond the end of the file");
+    }
+
+    private static void BackendRawRangeBeyondEof() => ExpectRejectedBackend(X64Backend()[..(SyntheticPe.ExportRaw + 0x100)], "extends beyond the end of the file");
+
+    private static void BackendAmd64Pe32()
+    {
+        var backend = X64Backend();
+        SyntheticPe.WriteU16(backend, SyntheticPe.Optional, 0x10b);
+        ExpectRejectedBackend(backend, "requires a PE32+ optional header");
+    }
+
+    private static void BackendTruncatedOptionalHeader()
+    {
+        var backend = X64Backend();
+        SyntheticPe.WriteU16(backend, SyntheticPe.PeOffset + 20, 64); // SizeOfOptionalHeader
+        ExpectRejectedBackend(backend, "optional header is truncated");
+    }
+
+    private static void BackendNoEntryPoint()
+    {
+        var zero = X64Backend();
+        SyntheticPe.WriteU32(zero, SyntheticPe.Optional + 16, 0);
+        ExpectRejectedBackend(zero, "has no entry point inside executable section data");
+        var data = X64Backend();
+        SyntheticPe.WriteU32(data, SyntheticPe.Optional + 16, SyntheticPe.ExportRva);
+        ExpectRejectedBackend(data, "has no entry point inside executable section data");
+    }
+
+    private static void ProviderAmd64Pe32()
+    {
+        var image = MappedProvider();
+        SyntheticPe.WriteU16(image, SyntheticPe.Optional, 0x10b);
+        ExpectInvalidProvider(image, "requires a PE32+ optional header");
+    }
+
+    private static void ExpectRejectedBackend(byte[] backend, string reason)
+    {
+        using var fixture = new ProviderFixture();
+        var provider = MappedProvider();
+        fixture.WriteProvider(provider);
+        fixture.WriteBackend(backend);
+        var report = ExpectUnusable(fixture, "makemkvcon64.exe");
+        Check(report.BackendPath is null, "A malformed backend must not be reported as the backend");
+        Check(report.Diagnostics.Any(d => d.Contains("backend candidate rejected", StringComparison.Ordinal) && d.Contains(reason, StringComparison.Ordinal)),
+            $"Expected a backend rejection containing '{reason}', got: {string.Join("; ", report.Diagnostics)}");
+        StageAliases(fixture, provider);
+        var staged = LibMmbdProviderInspector.Inspect(fixture.Options());
+        Check(staged.State == LibMmbdProviderState.PresentButUnusable, $"A malformed backend must never contribute to Active, got {staged.State}");
+    }
+
+    private static void StageAliases(ProviderFixture fixture, byte[] bytes)
+    {
+        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), bytes);
+        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libbdplus.dll"), bytes);
+    }
+
     private static LibMmbdProviderReport ExpectUnusable(ProviderFixture fixture, string reason)
     {
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
@@ -380,65 +556,110 @@ internal static partial class Program
 }
 
 /// <summary>
-/// Builds minimal PE images as plain bytes: headers, one section and an export-name table.
-/// They contain no code and exist only to exercise static inspection.
+/// Builds small, structurally complete PE images as plain bytes: DOS and PE headers, an
+/// executable <c>.text</c> section holding one <c>ret</c> per exported function, and an
+/// <c>.edata</c> section with the export directory, function table, name table and ordinal table.
+/// They exist only to exercise static inspection and are never loaded or executed. The public
+/// offsets let tests corrupt exactly one structure.
 /// </summary>
 internal static class SyntheticPe
 {
     public const ushort X86 = 0x014c;
     public const ushort X64 = 0x8664;
+    public const int PeOffset = 0x80;
+    public const int Optional = PeOffset + 24;
+    public const int TextRaw = 0x400;
+    public const uint TextRva = 0x1000;
+    public const int TextSize = 0x200;
+    public const int ExportRaw = 0x600;
+    public const uint ExportRva = 0x2000;
+
+    public static int OptionalSize(ushort machine) => machine == X86 ? 224 : 240;
+    public static int SectionTable(ushort machine) => Optional + OptionalSize(machine);
+    public static int TextHeader(ushort machine) => SectionTable(machine);
+    public const int FunctionTable = ExportRaw + 40;
+    public static int OrdinalTable(int exportCount) => FunctionTable + 8 * exportCount;
 
     public static byte[] Build(ushort machine, bool dll, IReadOnlyList<string> exports)
     {
-        const int peOffset = 0x40;
-        const int sectionRaw = 0x200;
-        const uint sectionRva = 0x1000;
+        if (exports.Count > TextSize / 8) throw new ArgumentOutOfRangeException(nameof(exports));
         var pe32Plus = machine != X86;
-        var optionalSize = pe32Plus ? 240 : 224;
-
+        var optionalSize = OptionalSize(machine);
         var names = exports.Select(Encoding.ASCII.GetBytes).ToArray();
-        var nameTable = 40;
-        var strings = nameTable + 4 * names.Length;
-        var section = new byte[strings + names.Sum(n => n.Length + 1) + 8];
-        WriteU32(section, 24, (uint)names.Length);
-        WriteU32(section, 32, sectionRva + (uint)nameTable);
-        var cursor = strings;
-        for (var i = 0; i < names.Length; i++)
+        var count = names.Length;
+
+        // .edata: directory (40) | functions (4n) | name RVAs (4n) | ordinals (2n) | strings
+        var stringsOffset = 40 + 10 * count;
+        var exportLength = stringsOffset + names.Sum(n => n.Length + 1);
+        var exportRawSize = Math.Max(0x200, (exportLength + 0x1FF) & ~0x1FF);
+        var image = new byte[ExportRaw + exportRawSize];
+
+        image[0] = (byte)'M';
+        image[1] = (byte)'Z';
+        WriteU32(image, 0x3C, PeOffset);
+        WriteU32(image, PeOffset, 0x00004550);
+        WriteU16(image, PeOffset + 4, machine);
+        WriteU16(image, PeOffset + 6, 2);
+        WriteU16(image, PeOffset + 20, (ushort)optionalSize);
+        WriteU16(image, PeOffset + 22, (ushort)(0x0022 | (dll ? 0x2000 : 0)));
+
+        WriteU16(image, Optional, (ushort)(pe32Plus ? 0x20b : 0x10b));
+        WriteU32(image, Optional + 16, TextRva);                         // AddressOfEntryPoint
+        if (pe32Plus) BitConverter.GetBytes(0x180000000UL).CopyTo(image, Optional + 24);
+        else WriteU32(image, Optional + 28, 0x10000000);
+        WriteU32(image, Optional + 32, 0x1000);                          // SectionAlignment
+        WriteU32(image, Optional + 36, 0x200);                           // FileAlignment
+        WriteU32(image, Optional + 56, 0x3000);                          // SizeOfImage
+        WriteU32(image, Optional + 60, 0x400);                           // SizeOfHeaders
+        WriteU16(image, Optional + 68, 3);                               // Subsystem: console
+        WriteU32(image, Optional + (pe32Plus ? 108 : 92), 16);           // NumberOfRvaAndSizes
+        var directories = Optional + (pe32Plus ? 112 : 96);
+        if (count > 0)
         {
-            WriteU32(section, nameTable + 4 * i, sectionRva + (uint)cursor);
-            names[i].CopyTo(section, cursor);
+            WriteU32(image, directories, ExportRva);
+            WriteU32(image, directories + 4, (uint)exportLength);
+        }
+
+        var text = SectionTable(machine);
+        Encoding.ASCII.GetBytes(".text").CopyTo(image, text);
+        WriteU32(image, text + 8, TextSize);
+        WriteU32(image, text + 12, TextRva);
+        WriteU32(image, text + 16, TextSize);
+        WriteU32(image, text + 20, TextRaw);
+        WriteU32(image, text + 36, 0x60000020);                          // code | execute | read
+        var edata = text + 40;
+        Encoding.ASCII.GetBytes(".edata").CopyTo(image, edata);
+        WriteU32(image, edata + 8, (uint)exportLength);
+        WriteU32(image, edata + 12, ExportRva);
+        WriteU32(image, edata + 16, (uint)exportRawSize);
+        WriteU32(image, edata + 20, ExportRaw);
+        WriteU32(image, edata + 36, 0x40000040);                         // initialized data | read
+
+        for (var i = 0; i < TextSize / 8; i++) image[TextRaw + i * 8] = 0xC3;
+
+        WriteU32(image, ExportRaw + 16, 1);                              // Base
+        WriteU32(image, ExportRaw + 20, (uint)count);                    // NumberOfFunctions
+        WriteU32(image, ExportRaw + 24, (uint)count);                    // NumberOfNames
+        WriteU32(image, ExportRaw + 28, ExportRva + 40);                 // AddressOfFunctions
+        WriteU32(image, ExportRaw + 32, ExportRva + 40 + 4 * (uint)count);   // AddressOfNames
+        WriteU32(image, ExportRaw + 36, ExportRva + 40 + 8 * (uint)count);   // AddressOfNameOrdinals
+        var cursor = stringsOffset;
+        for (var i = 0; i < count; i++)
+        {
+            WriteU32(image, FunctionTable + 4 * i, TextRva + 8 * (uint)i);
+            WriteU32(image, FunctionTable + 4 * count + 4 * i, ExportRva + (uint)cursor);
+            WriteU16(image, OrdinalTable(count) + 2 * i, (ushort)i);
+            names[i].CopyTo(image, ExportRaw + cursor);
             cursor += names[i].Length + 1;
         }
 
-        var image = new byte[sectionRaw + section.Length];
-        image[0] = (byte)'M';
-        image[1] = (byte)'Z';
-        WriteU32(image, 0x3C, peOffset);
-        WriteU32(image, peOffset, 0x00004550);
-        WriteU16(image, peOffset + 4, machine);
-        WriteU16(image, peOffset + 6, 1);
-        WriteU16(image, peOffset + 20, (ushort)optionalSize);
-        WriteU16(image, peOffset + 22, (ushort)(0x0002 | (dll ? 0x2000 : 0)));
-        var optional = peOffset + 24;
-        WriteU16(image, optional, (ushort)(pe32Plus ? 0x20b : 0x10b));
-        WriteU32(image, optional + (pe32Plus ? 108 : 92), 16);
-        var directories = optional + (pe32Plus ? 112 : 96);
-        if (names.Length > 0)
-        {
-            WriteU32(image, directories, sectionRva);
-            WriteU32(image, directories + 4, (uint)section.Length);
-        }
-
-        var header = optional + optionalSize;
-        Encoding.ASCII.GetBytes(".edata").CopyTo(image, header);
-        WriteU32(image, header + 8, (uint)section.Length);
-        WriteU32(image, header + 12, sectionRva);
-        WriteU32(image, header + 16, (uint)section.Length);
-        WriteU32(image, header + 20, sectionRaw);
-        section.CopyTo(image, sectionRaw);
         return image;
     }
 
-    private static void WriteU16(byte[] buffer, int offset, ushort value) => BitConverter.GetBytes(value).CopyTo(buffer, offset);
-    private static void WriteU32(byte[] buffer, int offset, uint value) => BitConverter.GetBytes(value).CopyTo(buffer, offset);
+    /// <summary>Function-table index of a named export in an image built by <see cref="Build"/>.</summary>
+    public static int IndexOf(IReadOnlyList<string> exports, string name) =>
+        exports.Select((value, index) => (value, index)).Single(e => e.value == name).index;
+
+    public static void WriteU16(byte[] buffer, int offset, ushort value) => BitConverter.GetBytes(value).CopyTo(buffer, offset);
+    public static void WriteU32(byte[] buffer, int offset, uint value) => BitConverter.GetBytes(value).CopyTo(buffer, offset);
 }

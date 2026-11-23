@@ -97,9 +97,14 @@ public static class LibMmbdProviderInspector
                 problems.Add($"unsupported architecture (machine 0x{image.Machine:x4}); x64 is required");
             if (!image.IsDll)
                 problems.Add("not a DLL");
-            var missingExports = RequiredExports.Where(name => !image.Exports.Contains(name)).ToArray();
+            // A required name counts only when it resolves to a real exported function (PX-B01).
+            var missingExports = RequiredExports.Where(name => !image.Exports.Contains(name) && !image.InvalidExports.ContainsKey(name)).ToArray();
+            var invalidExports = RequiredExports.Where(name => !image.Exports.Contains(name) && image.InvalidExports.ContainsKey(name))
+                .Select(name => $"{name} ({image.InvalidExports[name]})").ToArray();
             if (missingExports.Length > 0)
                 problems.Add($"missing required exports: {string.Join(", ", missingExports)}");
+            if (invalidExports.Length > 0)
+                problems.Add($"required exports without a valid exported function: {string.Join("; ", invalidExports)}");
         }
 
         var backend = FindBackend(provider, options, diagnostics);
@@ -131,9 +136,11 @@ public static class LibMmbdProviderInspector
         {
             if (!File.Exists(candidate)) continue;
             var image = PortableExecutableInspector.Inspect(candidate);
+            // Structural checks only (PX-B02); the backend is never started.
             string? rejection = !image.IsValid ? image.Problem
-                : image.Machine != PortableExecutableInfo.MachineX64 ? "not an x64 executable"
+                : image.Machine != PortableExecutableInfo.MachineX64 || !image.IsPe32Plus ? "not an x64 (PE32+) executable"
                 : image.IsDll ? "is a DLL, not an executable"
+                : !image.HasValidEntryPoint ? "has no entry point inside executable section data"
                 : null;
             if (rejection is not null)
             {

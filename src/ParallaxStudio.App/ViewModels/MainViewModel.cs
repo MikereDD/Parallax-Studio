@@ -22,6 +22,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IDiscService _discService;
     private readonly IBluRayProtectionService _bluRayProtection;
     private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BluRayProtectionReport> _lastBluRayProtection = new(StringComparer.Ordinal);
     private string? _providerNoticeDiscKey;
     private bool _isProviderNoticeVisible;
     private string _providerNoticeMessage = string.Empty;
@@ -987,19 +988,22 @@ public sealed class MainViewModel : ObservableObject
             string.Equals(GetDiscIdentity(_activeDisc), GetDiscIdentity(disc), StringComparison.Ordinal);
 
         _activeDisc = disc;
+        var cachedBrowser = sameDisc && BluRayTitles.Count > 0;
+
+        // Provider capability is re-evaluated on every browse, including a cached reopen (PX-B03).
+        // The cached reopen reuses the disc's earlier classification, so it never touches the drive.
+        if (disc.Kind == DiscKind.BluRay)
+            await EvaluateBluRayProtectionAsync(disc, reuseClassification: cachedBrowser);
+        else
+            HideProviderNotice();
 
         // Reopening a completed browser is instant and never touches the physical drive.
-        if (sameDisc && BluRayTitles.Count > 0)
+        if (cachedBrowser)
         {
             StatusText = $"Using cached title metadata for {CleanDiscDisplayName(disc)}.";
             await RefreshBluRayTitlesAsync(cancellationToken: CancellationToken.None);
             return;
         }
-
-        if (disc.Kind == DiscKind.BluRay)
-            await EvaluateBluRayProtectionAsync(disc);
-        else
-            HideProviderNotice();
 
         var discPlaybackActive = (_playback.Snapshot.Source?.StartsWith("Blu-ray disc", StringComparison.OrdinalIgnoreCase) == true ||
                                   _playback.Snapshot.Source?.StartsWith("DVD disc", StringComparison.OrdinalIgnoreCase) == true) &&
@@ -1156,13 +1160,19 @@ public sealed class MainViewModel : ObservableObject
     /// optional, unprotected discs need neither, and failures are reported by normal playback
     /// error handling. The notice is raised at most once per physical disc per session.
     /// </summary>
-    private async Task EvaluateBluRayProtectionAsync(DiscSource disc)
+    private async Task EvaluateBluRayProtectionAsync(DiscSource disc, bool reuseClassification = false)
     {
         BluRayProtectionReport protection;
         LibMmbdProviderReport provider;
+        var discKey = GetDiscIdentity(disc);
         try
         {
-            protection = _bluRayProtection.ClassifyDisc(disc);
+            // A cached title-browser reopen must not touch the drive: it reuses this disc's earlier
+            // classification. Provider capability is always re-inspected (static file checks only).
+            protection = reuseClassification && _lastBluRayProtection.TryGetValue(discKey, out var cached)
+                ? cached
+                : _bluRayProtection.ClassifyDisc(disc);
+            _lastBluRayProtection[discKey] = protection;
             provider = _bluRayProtection.InspectProvider();
         }
         catch (Exception ex)
@@ -1188,16 +1198,8 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var key = protection.DiscIdentityKey ?? GetDiscIdentity(disc);
-        if (!_providerNoticeDiscs.Add(key))
-        {
-            // Already raised for this disc in this session (title changes, browser reopen).
-            if (!string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
-                HideProviderNotice();
-            return;
-        }
-
-        ProviderNoticeMessage = provider.State switch
+        var key = protection.DiscIdentityKey ?? discKey;
+        var message = provider.State switch
         {
             LibMmbdProviderState.PresentButUnusable =>
                 $"A LibMMBD provider was found but cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}). {ProviderNoticeAvailability}",
@@ -1205,9 +1207,29 @@ public sealed class MainViewModel : ObservableObject
                 $"A LibMMBD provider was found and passes static checks, but this Parallax Studio build cannot activate it. {ProviderNoticeAvailability}",
             _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
         };
-        ProviderNoticeDetail = protection.Protection == BluRayProtection.Protected
+        var detail = protection.Protection == BluRayProtection.Protected
             ? "This disc has an AACS directory, so it is likely protected."
             : $"This disc's protection could not be determined ({protection.Reason}).";
+
+        if (!_providerNoticeDiscs.Add(key))
+        {
+            // Already raised for this disc in this session (title changes, browser reopen, replay):
+            // never raise it again, but keep a still-visible notice truthful when the provider
+            // state has changed since it appeared (PX-B03). A dismissed notice stays dismissed.
+            if (IsProviderNoticeVisible && string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
+            {
+                ProviderNoticeMessage = message;
+                ProviderNoticeDetail = detail;
+            }
+            else if (!string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
+            {
+                HideProviderNotice();
+            }
+            return;
+        }
+
+        ProviderNoticeMessage = message;
+        ProviderNoticeDetail = detail;
         _providerNoticeDiscKey = key;
         ProviderNoticeShowCount++;
         IsProviderNoticeVisible = true;

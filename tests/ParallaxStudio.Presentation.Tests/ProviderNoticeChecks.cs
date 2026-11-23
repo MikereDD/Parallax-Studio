@@ -134,6 +134,100 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
+
+        // PX-B03: provider changes keep a visible notice truthful without raising it again;
+        // a cached title-browser reopen re-inspects the provider without touching the drive.
+        var launchedBeforeTransitions = launched.Count;
+        protection.State = LibMmbdProviderState.Missing;
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1 && vm.ProviderNoticeMessage.Contains("was not detected", StringComparison.Ordinal), "Missing raises the notice");
+
+            protection.State = LibMmbdProviderState.PresentButUnusable;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.StartsWith("A LibMMBD provider was found but cannot be used", StringComparison.Ordinal), "Missing -> PresentButUnusable must update the visible notice");
+            Check(vm.ProviderNoticeShowCount == 1, "An update is not a new notice");
+
+            protection.State = LibMmbdProviderState.StaticallyCompatible;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("passes static checks, but this Parallax Studio build cannot activate it", StringComparison.Ordinal), "PresentButUnusable -> StaticallyCompatible must update the visible notice");
+
+            protection.State = LibMmbdProviderState.Missing;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("was not detected", StringComparison.Ordinal), "A provider removed after earlier presence must update the visible notice");
+
+            protection.State = LibMmbdProviderState.StaticallyCompatible;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            protection.State = LibMmbdProviderState.Active;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(!vm.IsProviderNoticeVisible, "StaticallyCompatible -> Active must clear the obsolete notice");
+            Check(vm.ProviderNoticeShowCount == 1, "Updates and clearing never count as new notices");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        protection.State = LibMmbdProviderState.Missing;
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            protection.State = LibMmbdProviderState.Active;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "Missing -> Active must clear the obsolete notice");
+
+            protection.State = LibMmbdProviderState.PresentButUnusable;
+            await PlayDiscAsync(vm, backend, ProtectedDiscB);
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "A new disc raises its own notice");
+            protection.State = LibMmbdProviderState.Active;
+            await PlayDiscAsync(vm, backend, ProtectedDiscB);
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "PresentButUnusable -> Active must clear the obsolete notice");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // Cached title-browser reopen after a provider change.
+        protection.State = LibMmbdProviderState.Missing;
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await BrowseAsync(vm, backend, ProtectedDiscA, backend.DiscoveryCalls);
+            Check(vm.IsProviderNoticeVisible && vm.BluRayTitles.Count > 0, "The first browse discovers titles and raises the notice");
+            var discoveries = backend.DiscoveryCalls;
+            var classifications = protection.Classifications;
+            var inspections = protection.ProviderInspections;
+
+            protection.State = LibMmbdProviderState.StaticallyCompatible;
+            await BrowseAsync(vm, backend, ProtectedDiscA, discoveries);
+            Check(protection.ProviderInspections == inspections + 1, "A cached browser reopen must re-inspect the provider");
+            // Title metadata is refreshed through the playback service's per-disc cache (unchanged
+            // behaviour); the protection check must reuse the earlier classification, not reread the disc.
+            Check(protection.Classifications == classifications, "A cached browser reopen must not reclassify (touch) the disc");
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("passes static checks", StringComparison.Ordinal) && vm.ProviderNoticeShowCount == 1,
+                "A cached browser reopen must update the visible notice without raising it again");
+
+            protection.State = LibMmbdProviderState.Active;
+            await BrowseAsync(vm, backend, ProtectedDiscA, discoveries);
+            Check(!vm.IsProviderNoticeVisible && vm.BluRayTitles.Count > 0, "A cached browser reopen after the provider becomes active must clear the notice and keep the titles");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // A dismissed notice stays dismissed for that disc, whatever the provider does.
+        protection.State = LibMmbdProviderState.Missing;
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await BrowseAsync(vm, backend, ProtectedDiscA, backend.DiscoveryCalls);
+            vm.DismissProviderNoticeCommand.Execute(null);
+            protection.State = LibMmbdProviderState.StaticallyCompatible;
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            Check(!vm.IsProviderNoticeVisible, "A dismissed notice must not return after a provider change");
+            protection.State = LibMmbdProviderState.PresentButUnusable;
+            await BrowseAsync(vm, backend, ProtectedDiscA, backend.DiscoveryCalls);
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A dismissed notice must not return on a cached browser reopen");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        Check(launched.Count == launchedBeforeTransitions, "Provider transitions must never open the browser");
         Check(launched.Count == 1, "No other browser launch may occur");
         return passed;
     }
@@ -185,6 +279,7 @@ internal static partial class ViewModelChecks
         public LibMmbdProviderState State { get; set; } = LibMmbdProviderState.Missing;
         public Dictionary<string, BluRayProtectionReport> Discs { get; } = new(StringComparer.OrdinalIgnoreCase);
         public int ProviderInspections { get; private set; }
+        public int Classifications { get; private set; }
 
         public LibMmbdProviderReport InspectProvider()
         {
@@ -198,7 +293,10 @@ internal static partial class ViewModelChecks
             };
         }
 
-        public BluRayProtectionReport ClassifyDisc(DiscSource disc) =>
-            Discs.TryGetValue(disc.DriveRoot, out var report) ? report : new(BluRayProtection.Unknown, "test default", null);
+        public BluRayProtectionReport ClassifyDisc(DiscSource disc)
+        {
+            Classifications++;
+            return Discs.TryGetValue(disc.DriveRoot, out var report) ? report : new(BluRayProtection.Unknown, "test default", null);
+        }
     }
 }
