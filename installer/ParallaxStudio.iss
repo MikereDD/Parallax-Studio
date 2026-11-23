@@ -20,6 +20,9 @@
 #ifndef Architecture
   #define Architecture "win-x64"
 #endif
+#ifndef StageDirsInclude
+  #error StageDirsInclude must be supplied by New-Installer.ps1
+#endif
 
 #define MyAppName "Parallax Studio"
 #define MyAppPublisher "Typezer∅"
@@ -55,6 +58,12 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern dark
 CloseApplications=yes
+; Replace, rather than append to, an existing uninstall log of this application in the same
+; folder (independent review PX-A01-U1). Installers built before 5f74133 recorded a recursive
+; "{app}" deletion in that log; with the default append mode an in-place upgrade kept it, and a
+; later uninstall still deleted unrelated files. Every Parallax installer installs the complete
+; payload, so the new log records everything this version owns.
+UninstallLogMode=overwrite
 RestartApplications=no
 ChangesAssociations=no
 VersionInfoVersion={#MyFileVersion}
@@ -78,6 +87,10 @@ Source: "{#PublishDir}\*"; Excludes: "libmpv-2.dll"; DestDir: "{app}"; Flags: ig
 Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}\dvd-host"; Flags: ignoreversion
 Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}\dvd-probe"; Flags: ignoreversion
+
+; Installer-owned folders ("{app}" and every payload folder), generated from the verified stage.
+; Each is removed at uninstall only when empty, even if an earlier version created it (PX-A01-U1).
+#include StageDirsInclude
 
 [Icons]
 Name: "{group}\Parallax Studio"; Filename: "{app}\{#MyAppExeName}"
@@ -128,7 +141,8 @@ begin
   Result := True;
   if (CurPageID = wpSelectDir) and PxDestinationOverlapsProfile(WizardDirValue()) then
   begin
-    MsgBox(PxOverlapMessage(WizardDirValue()), mbError, MB_OK);
+    { Suppressible: a silent install with /SUPPRESSMSGBOXES must refuse, not wait for a click. }
+    SuppressibleMsgBox(PxOverlapMessage(WizardDirValue()), mbError, MB_OK, IDOK);
     Result := False;
   end;
 end;

@@ -1,24 +1,26 @@
 #Requires -Version 7.2
 <#
 .SYNOPSIS
-    Regression test for installer uninstall ownership (independent review finding PX-A01).
+    Regression test for installer uninstall ownership (independent review findings PX-A01 and
+    PX-A01-U1).
 
 .DESCRIPTION
-    Compiles a TEST-ONLY copy of installer\ParallaxStudio.iss with a synthetic payload, then
-    performs real silent per-user installs and uninstalls into disposable folders.
+    Compiles TEST-ONLY copies of installer scripts with a synthetic payload, then performs real
+    silent per-user installs, upgrades and uninstalls into disposable folders.
 
-    The test copy differs from the production script in exactly these lines, each of which must
-    match once, so the [Setup]/[Files]/[Code] logic under test is the production logic:
+    Each test copy differs from its source script in exactly these lines, each of which must match
+    once, so the [Setup]/[Files]/[Code] logic under test is the source script's logic:
       - AppId                 -> a fixed test-only AppId (never shipped)
       - MyAppName             -> "Parallax Studio Uninstall Safety Test"
       - DefaultGroupName      -> the test name (installs also pass /NOICONS)
       - DefaultDirName        -> a disposable folder
       - MyProfileDirName      -> a disposable profile under %LOCALAPPDATA%\PxUninstallSafetyTest
+                                 (absent from historical scripts, which had no overlap guard)
 
     The owner's real installation (production AppId registration, installed tree and Start Menu
     shortcuts) is fingerprinted before and after and must be unchanged.
 
-    Cases (fixed script):
+    Cases (current script):
       1. Unowned files in a populated custom destination survive uninstall, including files
          added after installation inside installer-created folders; every installed file, the
          uninstaller and the registration are removed.
@@ -26,13 +28,21 @@
       3. Destinations equal to, inside, or a parent of the user-data folder are refused before
          anything is installed or registered.
       4. The user-data folder is byte-identical after install and uninstall.
+      5. Legacy upgrade (PX-A01-U1): install the historical unsafe installer (default: a46004a,
+         recursive [UninstallDelete] of {app}), add unowned files, upgrade in place with the
+         current script, then uninstall. Unowned files must survive both the upgrade and the
+         uninstall; installer-owned files, folders and the registration must be removed.
 
     -ExpectUnsafe runs case 1 against an older script (for example the a46004a revision) and
     passes only when the PX-A01 data loss is reproduced. Use it to evidence the defect.
+    Running the regression mode with -IssPath set to the 5f74133 script reproduces PX-A01-U1:
+    case 5 fails there.
 #>
 [CmdletBinding()]
 param(
     [string]$IssPath,
+    [string]$LegacyIssPath,
+    [string]$LegacyCommit = 'a46004a2b88314eaf0906ab8822b9d8ec0084e6c',
     [string]$WorkDir,
     [string]$InnoCompilerPath,
     [switch]$ExpectUnsafe,
@@ -105,14 +115,32 @@ if (Test-Path -LiteralPath $WorkDir) { Remove-Item -LiteralPath $WorkDir -Recurs
 $null = New-Item -ItemType Directory -Path $WorkDir -Force
 $WorkDir = (Resolve-Path -LiteralPath $WorkDir).Path
 $productionBefore = Get-ProductionFingerprint
+$productionAppId = Get-PxInstallerAppId -RepoRoot $root
+$testScripts = [System.Collections.Generic.List[string]]::new()
 
-try {
-    # ---- Test-only script --------------------------------------------------------------------
-    $text = [IO.File]::ReadAllText($IssPath)
-    $productionAppId = Get-PxInstallerAppId -RepoRoot $root
+# ---- Synthetic payload ---------------------------------------------------------------------------
+$stage = Join-Path $WorkDir 'stage'
+$payload = [ordered]@{
+    'ParallaxStudio.App.exe'                           = 'synthetic app'
+    'libmpv-2.dll'                                     = 'synthetic libmpv'
+    'RELEASE-NOTES.md'                                 = '# synthetic'
+    'dvd-host\ParallaxStudio.DvdPlaybackHost.exe'      = 'synthetic host'
+    'dvd-probe\ParallaxStudio.DvdProbe.exe'            = 'synthetic probe'
+    'licenses\mpv\Copyright'                           = 'synthetic license'
+}
+foreach ($rel in $payload.Keys) {
+    $file = Join-Path $stage $rel
+    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force
+    [IO.File]::WriteAllText($file, $payload[$rel])
+}
+$installedRel = @($payload.Keys | Where-Object { $_ -ne 'libmpv-2.dll' }) + 'libmpv-2.dll', 'dvd-host\libmpv-2.dll', 'dvd-probe\libmpv-2.dll', 'unins000.exe', 'unins000.dat'
+$installedDirs = @('dvd-host', 'dvd-probe', 'licenses\mpv', 'licenses')
+
+# Compiles a test-only copy of $SourceIss. Historical scripts have no MyProfileDirName.
+function New-TestSetup([string]$SourceIss, [string]$Name, [string]$Version, [switch]$RequireProfileGuard) {
+    $text = [IO.File]::ReadAllText($SourceIss)
     $hasProfileGuard = $text -match '(?m)^#define MyProfileDirName "ParallaxStudio"\r?$'
-    if (-not $hasProfileGuard -and -not $ExpectUnsafe) { throw "$IssPath has no MyProfileDirName definition (profile-overlap guard missing)." }
-
+    if ($RequireProfileGuard -and -not $hasProfileGuard) { throw "$SourceIss has no MyProfileDirName definition (profile-overlap guard missing)." }
     $substitutions = [ordered]@{
         '(?m)^AppId=\{\{[0-9A-Fa-f-]+\}\r?$'                  = "AppId={$testAppId"
         '(?m)^#define MyAppName "Parallax Studio"\r?$'        = "#define MyAppName `"$testAppName`""
@@ -122,57 +150,71 @@ try {
     if ($hasProfileGuard) { $substitutions['(?m)^#define MyProfileDirName "ParallaxStudio"\r?$'] = "#define MyProfileDirName `"$testProfileRel`"" }
     foreach ($pattern in $substitutions.Keys) {
         $count = [regex]::Matches($text, $pattern).Count
-        if ($count -ne 1) { throw "Test-script substitution matched $count times (expected 1): $pattern" }
+        if ($count -ne 1) { throw "Test-script substitution matched $count times (expected 1) in ${Name}: $pattern" }
         $text = [regex]::Replace($text, $pattern, ($substitutions[$pattern] -replace '\$', '$$$$'))
     }
-    if ($text.Contains($productionAppId.Trim('{}'))) { throw 'Test script still contains the production AppId.' }
-    $testIss = Join-Path (Split-Path -Parent $IssPath) '.uninstall-safety-test.iss'   # same folder: relative includes keep working
+    if ($text.Contains($productionAppId.Trim('{}'))) { throw "Test script $Name still contains the production AppId." }
+    $testIss = Join-Path (Join-Path $root 'installer') ".uninstall-safety-$Name.iss"   # beside the real script: relative includes keep working
+    $testScripts.Add($testIss)
     [IO.File]::WriteAllText($testIss, $text, [Text.UTF8Encoding]::new($true))
-
-    # ---- Synthetic payload ---------------------------------------------------------------------
-    $stage = Join-Path $WorkDir 'stage'
-    $payload = [ordered]@{
-        'ParallaxStudio.App.exe'                           = 'synthetic app'
-        'libmpv-2.dll'                                     = 'synthetic libmpv'
-        'RELEASE-NOTES.md'                                 = '# synthetic'
-        'dvd-host\ParallaxStudio.DvdPlaybackHost.exe'      = 'synthetic host'
-        'dvd-probe\ParallaxStudio.DvdProbe.exe'            = 'synthetic probe'
-        'licenses\mpv\Copyright'                           = 'synthetic license'
-    }
-    foreach ($rel in $payload.Keys) {
-        $file = Join-Path $stage $rel
-        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force
-        [IO.File]::WriteAllText($file, $payload[$rel])
-    }
-    $installedRel = @($payload.Keys | Where-Object { $_ -ne 'libmpv-2.dll' }) + 'libmpv-2.dll', 'dvd-host\libmpv-2.dll', 'dvd-probe\libmpv-2.dll', 'unins000.exe', 'unins000.dat'
-
     $outDir = Join-Path $WorkDir 'out'
     $icon = Join-Path $root 'src\ParallaxStudio.App\Assets\parallax-studio.ico'
-    $isccLog = Join-Path $WorkDir 'iscc.log'
-    & $iscc '/Q' "/O$outDir" '/FUninstallSafetyTest-Setup' '/DMyAppVersion=0.0-uninstall-safety' '/DMyFileVersion=0.0.0.0' "/DPublishDir=$stage" "/DIconFile=$icon" "/DOutputDir=$outDir" $testIss *> $isccLog
-    if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE); see $isccLog" }
-    $setup = Join-Path $outDir 'UninstallSafetyTest-Setup.exe'
+    $isccLog = Join-Path $WorkDir "iscc-$Name.log"
+    $dirsInclude = Join-Path $WorkDir 'installer-dirs.iss'
+    $null = Write-PxInstallerDirsInclude -StageDir $stage -Path $dirsInclude
+    & $iscc '/Q' "/O$outDir" "/FUninstallSafety-$Name" "/DMyAppVersion=$Version" '/DMyFileVersion=0.0.0.0' "/DPublishDir=$stage" "/DIconFile=$icon" "/DOutputDir=$outDir" "/DStageDirsInclude=$dirsInclude" $testIss *> $isccLog
+    if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $Name ($LASTEXITCODE); see $isccLog" }
+    Join-Path $outDir "UninstallSafety-$Name.exe"
+}
 
-    function Invoke-Setup([string]$Destination, [string]$Name) {
-        $log = Join-Path $WorkDir "$Name-setup.log"
-        $p = Start-Process -FilePath $setup -Wait -PassThru -ArgumentList @(
-            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/LOG=`"$log`"", "/DIR=`"$Destination`"")
-        $p.ExitCode
+function Invoke-Setup([string]$Setup, [string]$Destination, [string]$Name) {
+    $log = Join-Path $WorkDir "$Name-setup.log"
+    $p = Start-Process -FilePath $Setup -PassThru -ArgumentList @(
+        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/LOG=`"$log`"", "/DIR=`"$Destination`"")
+    # A silent install must never wait for a click. If it does (for example an unsuppressible
+    # message box), stop only this test's setup processes and report it as a failure.
+    if (-not $p.WaitForExit(120000)) {
+        Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'UninstallSafety-*' } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Write-Warning "Silent setup for $Name did not finish within 120 s and was stopped (blocked on user interaction)."
+        return -999
     }
-    function Invoke-Uninstall([string]$Destination, [string]$Name) {
-        $u = Join-Path $Destination 'unins000.exe'
-        $p = Start-Process -FilePath $u -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$(Join-Path $WorkDir "$Name-uninstall.log")`""
-        # The uninstaller hands off to a temporary copy; wait for it to finish.
-        for ($i = 0; $i -lt 120 -and ((Test-Path -LiteralPath $u) -or (Test-Path -LiteralPath $uninstallKey)); $i++) { Start-Sleep -Milliseconds 250 }
-        $p.ExitCode
+    $p.ExitCode
+}
+function Invoke-Uninstall([string]$Destination, [string]$Name) {
+    $u = Join-Path $Destination 'unins000.exe'
+    $p = Start-Process -FilePath $u -Wait -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$(Join-Path $WorkDir "$Name-uninstall.log")`""
+    # The uninstaller hands off to a temporary copy; wait for it to finish.
+    for ($i = 0; $i -lt 120 -and ((Test-Path -LiteralPath $u) -or (Test-Path -LiteralPath $uninstallKey)); $i++) { Start-Sleep -Milliseconds 250 }
+    Start-Sleep -Milliseconds 500
+    $p.ExitCode
+}
+function New-Sentinels([string]$Base, [string[]]$Relative) {
+    foreach ($rel in $Relative) {
+        $f = Join-Path $Base $rel
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $f) -Force
+        [IO.File]::WriteAllText($f, "unowned sentinel: $rel $([guid]::NewGuid())")
     }
-    function New-Sentinels([string]$Base, [string[]]$Relative) {
-        foreach ($rel in $Relative) {
-            $f = Join-Path $Base $rel
-            $null = New-Item -ItemType Directory -Path (Split-Path -Parent $f) -Force
-            [IO.File]::WriteAllText($f, "unowned sentinel: $rel $([guid]::NewGuid())")
-        }
-    }
+}
+function Get-SentinelPrints([string]$Base, [string[]]$Relative) { @($Relative | ForEach-Object { Get-PxSha256 (Join-Path $Base $_) }) }
+function Get-IntactSentinels([string]$Base, [string[]]$Relative, [string[]]$Prints) {
+    @(for ($i = 0; $i -lt $Relative.Count; $i++) {
+        $f = Join-Path $Base $Relative[$i]
+        if ((Test-Path -LiteralPath $f) -and (Get-PxSha256 $f) -eq $Prints[$i]) { $Relative[$i] }
+    })
+}
+# Installer-owned files or folders still present (folders only count when they hold no sentinel).
+function Get-OwnedLeftovers([string]$Base, [string[]]$Sentinels) {
+    $files = @($installedRel | Where-Object { Test-Path -LiteralPath (Join-Path $Base $_) })
+    $dirs = @($installedDirs | Where-Object {
+        $dir = $_
+        (Test-Path -LiteralPath (Join-Path $Base $dir)) -and -not ($Sentinels | Where-Object { $_.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) })
+    })
+    @($files) + @($dirs | ForEach-Object { "$_\" })
+}
+
+try {
+    $currentSetup = New-TestSetup $IssPath 'current' '0.2-current' -RequireProfileGuard:(-not $ExpectUnsafe)
 
     # Test user-data folder with typical content.
     New-Sentinels $testProfileDir @('settings.json', 'resume.json', 'cache\artwork\poster.jpg', 'logs\parallax.log')
@@ -182,7 +224,7 @@ try {
     $dest1 = Join-Path $WorkDir 'shared-folder'
     $preExisting = @('unowned-before-install.txt', 'unowned-folder\keep.bin')
     New-Sentinels $dest1 $preExisting
-    $exit = Invoke-Setup $dest1 'case1'
+    $exit = Invoke-Setup $currentSetup $dest1 'case1'
     $missing = @($installedRel | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dest1 $_)) })
     if ($exit -ne 0 -or $missing.Count -gt 0 -or -not (Test-Path -LiteralPath $uninstallKey)) {
         throw "Case 1 install did not complete (exit $exit, missing: $($missing -join ', '))"
@@ -190,13 +232,10 @@ try {
     $postInstall = @('user-added-after-install.txt', 'dvd-host\user-added-inside-owned-folder.txt')
     New-Sentinels $dest1 $postInstall
     $sentinels = $preExisting + $postInstall
-    $sentinelPrints = @($sentinels | ForEach-Object { Get-PxSha256 (Join-Path $dest1 $_) })
+    $prints = @(Get-SentinelPrints $dest1 $sentinels)
     $exit = Invoke-Uninstall $dest1 'case1'
-    $survivors = @(for ($i = 0; $i -lt $sentinels.Count; $i++) {
-        $f = Join-Path $dest1 $sentinels[$i]
-        if ((Test-Path -LiteralPath $f) -and (Get-PxSha256 $f) -eq $sentinelPrints[$i]) { $sentinels[$i] }
-    })
-    $leftovers = @($installedRel | Where-Object { Test-Path -LiteralPath (Join-Path $dest1 $_) })
+    $survivors = @(Get-IntactSentinels $dest1 $sentinels $prints)
+    $leftovers = @(Get-OwnedLeftovers $dest1 $sentinels)
     $registered = Test-Path -LiteralPath $uninstallKey
 
     if ($ExpectUnsafe) {
@@ -205,11 +244,11 @@ try {
     }
     else {
         Add-Result 'Case 1: unowned files survive uninstall' ($exit -eq 0 -and $survivors.Count -eq $sentinels.Count) ("uninstall exit $exit; {0} of {1} unowned files intact" -f $survivors.Count, $sentinels.Count)
-        Add-Result 'Case 1: installer-owned files removed' ($leftovers.Count -eq 0 -and -not $registered) ("leftover owned files: {0}; registration present: {1}" -f $leftovers.Count, $registered)
+        Add-Result 'Case 1: installer-owned files removed' ($leftovers.Count -eq 0 -and -not $registered) ("leftover owned files/folders: {0}; registration present: {1}" -f ($(if ($leftovers.Count) { $leftovers -join ', ' } else { 0 })), $registered)
 
         # ---- Case 2: fresh destination removed completely -------------------------------------
         $dest2 = Join-Path $WorkDir 'fresh-folder'
-        $exit = Invoke-Setup $dest2 'case2'
+        $exit = Invoke-Setup $currentSetup $dest2 'case2'
         $installed = $exit -eq 0 -and (Test-Path -LiteralPath (Join-Path $dest2 'ParallaxStudio.App.exe'))
         $exit = Invoke-Uninstall $dest2 'case2'
         Add-Result 'Case 2: fresh install removed completely' ($installed -and $exit -eq 0 -and -not (Test-Path -LiteralPath $dest2) -and -not (Test-Path -LiteralPath $uninstallKey)) ("folder present after uninstall: {0}" -f (Test-Path -LiteralPath $dest2))
@@ -220,21 +259,52 @@ try {
                 @{ Name = 'inside'; Path = (Join-Path $testProfileDir 'App') },
                 @{ Name = 'parent'; Path = $testProfileParent })) {
             $before = Get-TreeFingerprint $testProfileParent
-            $exit = Invoke-Setup $target.Path "case3-$($target.Name)"
+            $exit = Invoke-Setup $currentSetup $target.Path "case3-$($target.Name)"
             $after = Get-TreeFingerprint $testProfileParent
             $unchanged = ($before -join "`n") -eq ($after -join "`n")
             $noPayload = -not (Test-Path -LiteralPath (Join-Path $target.Path 'ParallaxStudio.App.exe'))
             $refusedInLog = (Get-Content -Raw -LiteralPath (Join-Path $WorkDir "case3-$($target.Name)-setup.log")) -match 'overlaps the Parallax Studio user-data folder'
-            Add-Result "Case 3: refuse destination $($target.Name) to user data" ($exit -ne 0 -and $unchanged -and $noPayload -and $refusedInLog -and -not (Test-Path -LiteralPath $uninstallKey)) ("setup exit $exit; tree unchanged: $unchanged; diagnostic logged: $refusedInLog")
+            Add-Result "Case 3: refuse destination $($target.Name) to user data" ($exit -ne 0 -and $exit -ne -999 -and $unchanged -and $noPayload -and $refusedInLog -and -not (Test-Path -LiteralPath $uninstallKey)) ("setup exit $exit; tree unchanged: $unchanged; diagnostic logged: $refusedInLog")
         }
 
         # ---- Case 4: user data preserved -----------------------------------------------------------
         $profileAfter = Get-TreeFingerprint $testProfileDir
         Add-Result 'Case 4: user-data folder unchanged' (($profileBefore -join "`n") -eq ($profileAfter -join "`n")) ("{0} files compared by SHA-256" -f $profileBefore.Count)
+
+        # ---- Case 5: legacy unsafe install upgraded in place, then uninstalled (PX-A01-U1) ------
+        if (-not $LegacyIssPath) {
+            $LegacyIssPath = Join-Path $WorkDir "legacy-$($LegacyCommit.Substring(0, 7)).iss"
+            # cmd redirection keeps git's exact bytes (PowerShell would re-decode the UTF-8 BOM).
+            & cmd /c "git -C `"$root`" show ${LegacyCommit}:installer/ParallaxStudio.iss > `"$LegacyIssPath`""
+            if ($LASTEXITCODE -ne 0) { throw "Could not read the legacy installer script from $LegacyCommit." }
+        }
+        $legacyText = [IO.File]::ReadAllText($LegacyIssPath)
+        if ($legacyText -notmatch '(?m)^Type: filesandordirs; Name: "\{app\}"') { throw "The legacy script $LegacyIssPath does not contain the unsafe recursive {app} deletion." }
+        $legacySetup = New-TestSetup $LegacyIssPath 'legacy' '0.1-legacy'
+
+        $dest5 = Join-Path $WorkDir 'legacy-upgrade-folder'
+        $legacyPre = @('unowned-before-legacy-install.txt')
+        New-Sentinels $dest5 $legacyPre
+        $exit = Invoke-Setup $legacySetup $dest5 'case5-legacy'
+        if ($exit -ne 0 -or -not (Test-Path -LiteralPath $uninstallKey)) { throw "Case 5 legacy install did not complete (exit $exit)." }
+        $legacyPost = @('user-added-after-legacy-install.txt', 'dvd-host\user-file-in-owned-folder.txt', 'user-folder\notes.txt')
+        New-Sentinels $dest5 $legacyPost
+        $sentinels5 = $legacyPre + $legacyPost
+        $prints5 = @(Get-SentinelPrints $dest5 $sentinels5)
+        $exit = Invoke-Setup $currentSetup $dest5 'case5-upgrade'
+        $afterUpgrade = @(Get-IntactSentinels $dest5 $sentinels5 $prints5)
+        $upgraded = $exit -eq 0 -and (Test-Path -LiteralPath $uninstallKey) -and (Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -eq '0.2-current'
+        Add-Result 'Case 5: legacy upgrade keeps unowned files' ($upgraded -and $afterUpgrade.Count -eq $sentinels5.Count) ("upgrade exit $exit; registered version current: $upgraded; {0} of {1} unowned files intact" -f $afterUpgrade.Count, $sentinels5.Count)
+        $exit = Invoke-Uninstall $dest5 'case5'
+        $afterUninstall = @(Get-IntactSentinels $dest5 $sentinels5 $prints5)
+        Add-Result 'Case 5: uninstall after legacy upgrade keeps unowned files' ($exit -eq 0 -and $afterUninstall.Count -eq $sentinels5.Count) ("uninstall exit $exit; {0} of {1} unowned files intact; deleted: {2}" -f $afterUninstall.Count, $sentinels5.Count, (@($sentinels5 | Where-Object { $_ -notin $afterUninstall }) -join ', '))
+        $leftovers5 = @(Get-OwnedLeftovers $dest5 $sentinels5)
+        $registered5 = Test-Path -LiteralPath $uninstallKey
+        Add-Result 'Case 5: installer-owned files and registration removed after legacy upgrade' ($leftovers5.Count -eq 0 -and -not $registered5) ("leftover owned files/folders: {0}; registration present: {1}" -f ($(if ($leftovers5.Count) { $leftovers5 -join ', ' } else { 0 })), $registered5)
     }
 }
 finally {
-    if ($testIss -and (Test-Path -LiteralPath $testIss)) { Remove-Item -LiteralPath $testIss -Force }
+    foreach ($script in $testScripts) { if (Test-Path -LiteralPath $script) { Remove-Item -LiteralPath $script -Force } }
     if (Test-Path -LiteralPath $uninstallKey) {
         $loc = (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation
         Write-Warning "Test registration still present; removing test-only installation at $loc"
@@ -250,8 +320,8 @@ Add-Result 'Owner installation untouched' $prodUnchanged ("production registrati
 
 $failed = @($results | Where-Object { -not $_.passed })
 $report = [ordered]@{
-    script = $IssPath; mode = $(if ($ExpectUnsafe) { 'expect-unsafe' } else { 'regression' })
-    testAppId = $testAppId; productionAppId = (Get-PxInstallerAppId -RepoRoot $root)
+    script = $IssPath; legacyScript = $LegacyIssPath; mode = $(if ($ExpectUnsafe) { 'expect-unsafe' } else { 'regression' })
+    testAppId = $testAppId; productionAppId = $productionAppId
     passed = $results.Count - $failed.Count; failed = $failed.Count; results = $results
 }
 if ($ReportPath) { $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $ReportPath -Encoding utf8 }

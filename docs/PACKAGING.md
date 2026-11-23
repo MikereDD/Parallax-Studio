@@ -140,7 +140,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 | Shortcuts | Start Menu **Parallax Studio** and **Release Notes**; optional desktop shortcut (unchecked by default) |
 | Apps & features | Name, version, publisher and icon, with a working uninstaller |
 | Upgrade | A stable `AppId` makes newer installers upgrade in place |
-| Uninstall | Removes only what Setup installed and recorded in its uninstall log, then the installation folder once it is empty. Files that Setup did not install survive, including files in a custom or shared destination. **Keeps `%LOCALAPPDATA%\ParallaxStudio`** |
+| Uninstall | Removes only what Setup installed and recorded in its uninstall log, then each installer-owned folder (generated from the stage into a `[Dirs]` section) once it is empty. Upgrades replace the previous uninstall log (`UninstallLogMode=overwrite`), so the recursive folder deletion recorded by installers before `5f74133` does not survive an upgrade (PX-A01-U1). Files that Setup did not install survive, including files in a custom or shared destination. **Keeps `%LOCALAPPDATA%\ParallaxStudio`** |
 | Destination guard | A destination equal to, inside, or a parent of `%LOCALAPPDATA%\ParallaxStudio` is refused before anything is installed or registered, both in the wizard and for silent `/DIR=` installs |
 | Wizard | Inno Setup `modern dark` style, consistent with the suite's Dark Monochrome theme |
 

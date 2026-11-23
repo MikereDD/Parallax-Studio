@@ -61,6 +61,8 @@ $log = Join-Path $packageDir 'logs\iscc.log'
 New-Item -ItemType Directory -Path (Split-Path -Parent $log) -Force | Out-Null
 $icon = Join-Path $root 'src\ParallaxStudio.App\Assets\parallax-studio.ico'
 $iss = Join-Path $root 'installer\ParallaxStudio.iss'
+$dirsInclude = Join-Path $packageDir 'installer-dirs.iss'
+$null = Write-PxInstallerDirsInclude -StageDir $StageDir -Path $dirsInclude
 $arguments = @(
     "/DMyAppVersion=$version",
     "/DMyFileVersion=$($versionInfo.FileVersion)",
@@ -68,6 +70,7 @@ $arguments = @(
     "/DIconFile=$icon",
     "/DOutputDir=$OutputDir",
     "/DArchitecture=$($policy.runtime)",
+    "/DStageDirsInclude=$dirsInclude",
     $iss
 )
 & $iscc @arguments *> $log
