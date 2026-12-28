@@ -722,12 +722,29 @@ internal sealed partial class TestLogger : IAppLogger
         if (errors.Count > 0) throw new InvalidOperationException("Unexpected ERROR log entries:\n  " + string.Join("\n  ", errors));
     }
 
+    /// <summary>Holds the caller that logs the next message starting with <paramref name="prefix"/>
+    /// until it is released, so a test can act between two steps of the service.</summary>
+    public Block BlockOn(string prefix) => _block = new Block(prefix);
+
+    private volatile Block? _block;
+
+    internal sealed class Block(string prefix) : IDisposable
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task EnteredAsync() => _entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        public void Release() => _released.TrySetResult();
+        public void Dispose() => Release();
+        internal Task? Enter(string message) =>
+            message.StartsWith(prefix, StringComparison.Ordinal) && _entered.TrySetResult() ? _released.Task : null;
+    }
+
     private Task Add(string level, string message, Exception? exception)
     {
         _entries.Enqueue((level, exception is null ? message : $"{message} :: {exception.GetType().Name}: {exception.Message}"));
         if (Environment.GetEnvironmentVariable("PARALLAX_TEST_VERBOSE") == "1")
             Console.WriteLine($"      [{level}] {message}{(exception is null ? string.Empty : " :: " + exception.Message)}");
-        return Task.CompletedTask;
+        return _block?.Enter(message) ?? Task.CompletedTask;
     }
 
     // Client lifecycle logs name the pid synchronously ("(pid N)"); the stub's own

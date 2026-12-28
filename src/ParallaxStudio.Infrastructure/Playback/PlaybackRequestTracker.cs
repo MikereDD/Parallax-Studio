@@ -19,7 +19,8 @@ internal enum PlaybackEventOrigin
 /// carry the id. A file-loaded event carries none, but libmpv plays one file at a time and keeps
 /// event order, so it belongs to the file that started last. Log messages carry none either, and
 /// libmpv delivers them only after all queued events: in a drain that also crossed a file
-/// boundary they may describe either file. Not thread-safe; used under the playback gate.
+/// boundary they may describe either file. libmpv also logs some errors just after the end event
+/// of their file, so they can arrive one drain later. Not thread-safe; used under the playback gate.
 /// </summary>
 internal sealed class PlaybackRequestTracker
 {
@@ -27,6 +28,7 @@ internal sealed class PlaybackRequestTracker
     private long? _requestId;
     private long? _startedId;
     private long? _logFileId; // last file that started or ended: its log lines can follow its end
+    private long? _endedId; // file whose end closed the previous drain: a late line may still follow
     private bool _startedKnown = true;
 
     /// <summary>A file was requested. <paramref name="entryId"/> is the id libmpv returned for
@@ -47,7 +49,9 @@ internal sealed class PlaybackRequestTracker
     /// <summary>Attributes one complete drain (libmpv's queue was emptied).</summary>
     public List<MpvDiagnosticEvent> Attribute(IReadOnlyList<MpvDiagnosticEvent> drained)
     {
-        var otherFileInDrain = !_startedKnown || (_startedId is not null && _startedId != _requestId);
+        var otherFileInDrain = !_startedKnown || (_startedId is not null && _startedId != _requestId) ||
+            (_endedId is not null && _endedId != _requestId);
+        _endedId = null;
         var result = new List<MpvDiagnosticEvent>(drained.Count);
         foreach (var item in drained)
         {
@@ -57,13 +61,14 @@ internal sealed class PlaybackRequestTracker
                 case "start-file":
                     origin = OriginOf(item.EntryId);
                     _startedId = _logFileId = item.EntryId;
+                    _endedId = null;
                     _startedKnown = item.EntryId is not null;
                     otherFileInDrain |= origin != PlaybackEventOrigin.Current;
                     break;
                 case "end-file":
                     origin = OriginOf(item.EntryId);
                     _startedId = null;
-                    _logFileId = item.EntryId;
+                    _logFileId = _endedId = item.EntryId;
                     _startedKnown = item.EntryId is not null;
                     otherFileInDrain |= origin != PlaybackEventOrigin.Current;
                     break;

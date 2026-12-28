@@ -31,6 +31,7 @@ internal static partial class Program
         ("runtime: F3 lost history prevents confirmation and marks an earlier one", Sync(RuntimeHistoryLost)),
         ("runtime: F3 lost history while the disc is loading", Sync(RuntimeHistoryLostWhileLoading)),
         ("tracker: events are attributed by playlist entry id", Sync(TrackerAttribution)),
+        ("tracker: a log line can follow the end of its file by one drain", Sync(TrackerLateLine)),
         ("tracker: without entry ids nothing is attributed", Sync(TrackerWithoutIds)),
         ("runtime: a provider result for another load is ignored", Sync(RuntimeStaleProviderResult)),
         ("runtime: stop and reopen start from nothing", Sync(RuntimeStopAndReopen)),
@@ -366,6 +367,29 @@ internal static partial class Program
         Check(Origins(tracker, Native("start-file", 10), Native("file-loaded")) == "C,C", "An identified start ends the uncertainty");
         tracker.EndRequest();
         Check(Origins(tracker, Native("file-loaded"), Native("end-file", 10, "error"), log) == "E,E,E", "After stop everything is earlier");
+    }
+
+    private static void TrackerLateLine()
+    {
+        var log = Native("log");
+        var tracker = new PlaybackRequestTracker();
+        tracker.BeginRequest(1);
+        Origins(tracker, Native("start-file", 1), Native("end-file", 1, "error"));
+        Check(Origins(tracker, log) == "C", "The late line of the same request");
+
+        Origins(tracker, Native("start-file", 1), Native("end-file", 1, "error"));
+        tracker.BeginRequest(2);
+        Check(Origins(tracker, Native("start-file", 2), log) == "C,U", "The next drain can hold a line of either file");
+        Check(Origins(tracker, log) == "C", "After it the file is certain");
+
+        Origins(tracker, Native("end-file", 2));
+        tracker.BeginRequest(3);
+        Check(Origins(tracker) == "", "A drain without events");
+        Check(Origins(tracker, Native("start-file", 3), log) == "C,C", "Closes the window of the ended file");
+
+        tracker.BeginRequest(4);
+        Origins(tracker, Native("end-file", 3), Native("start-file", 4));
+        Check(Origins(tracker, log) == "C", "A file that started after the end also closes it");
     }
 
     private static void TrackerWithoutIds()

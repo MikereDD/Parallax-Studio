@@ -7,7 +7,7 @@ using ParallaxStudio.Infrastructure.Playback;
 namespace ParallaxStudio.Infrastructure.Tests;
 
 /// <summary>
-/// SUP-3 review findings F2 and F3. The real MpvPlaybackService, poll loop, event translation
+/// SUP-3 review findings F2, F3 and R1-D1. The real MpvPlaybackService, poll loop, event translation
 /// and runtime observer run against <see cref="FakeMpv"/>; only libmpv, the disc and the
 /// loaded-module result are synthetic.
 /// </summary>
@@ -30,7 +30,23 @@ internal static partial class Program
         ("wiring: F3 an overflow while the threshold check is pending prevents confirmation", OverflowDuringCheckAsync),
         ("wiring: F3 an overflow after confirmation keeps the observation and marks it", OverflowAfterAsync),
         ("wiring: a libmpv without entry ids still plays but confirms nothing", NoEntryIdsAsync),
-        ("wiring: F3 an overflow during loading does not stop playback from being shown", OverflowWhileLoadingAsync)
+        ("wiring: F3 an overflow during loading does not stop playback from being shown", OverflowWhileLoadingAsync),
+        ("wiring: R1-D1 an earlier error in the drain that crosses to another disc is not its cause", () => AmbiguousErrorThenPlaysAsync(sameDisc: false)),
+        ("wiring: R1-D1 the same holds when the same disc is reopened", () => AmbiguousErrorThenPlaysAsync(sameDisc: true)),
+        ("wiring: R1-D1 another disc that fails without a reason gets no earlier reason", () => AmbiguousErrorThenFailsAsync(sameDisc: false)),
+        ("wiring: R1-D1 the same holds for a same-disc retry", () => AmbiguousErrorThenFailsAsync(sameDisc: true)),
+        ("wiring: R1-D1 a replacement that fails with its own error reports exactly that", OwnErrorAfterEarlierFailureAsync),
+        ("wiring: R1-D1 a line logged after the end event of the earlier file is not blamed on the next", LineAfterEndEventAsync),
+        ("wiring: R1-D1 an error drained before a new open is not assigned after it", ErrorDrainedBeforeOpenAsync),
+        ("wiring: R1-D1 an error that arrives while a new open is being prepared is cleared by it", ErrorWhileOpeningAsync),
+        ("wiring: R1-D1 opening a file clears the error of the disc before", OpenFileClearsErrorAsync),
+        ("wiring: R1-D1 stop clears the error, and an immediate retry does not get it back", StopThenRetryAsync),
+        ("wiring: R1-D1 three rapid requests: only the last one's own error counts", RapidReplacementErrorsAsync),
+        ("wiring: R1-D1 lost history is never a cause and does not make an earlier error one", LostHistoryIsNoCauseAsync),
+        ("wiring: R1-D1 without entry ids a failure is shown without a specific cause", NoEntryIdsNoCauseAsync),
+        ("wiring: R1-D1 a request libmpv refuses does not inherit errors of the file before", RefusedRequestAsync),
+        ("wiring: a failed title verification keeps its own cause", TitleVerificationCauseAsync),
+        ("wiring: a new DVD open clears the error of the DVD host before", DvdOpenClearsErrorAsync)
     ];
 
     private static bool Incomplete(BluRayRuntimeObservation observation) => observation.EvidenceIncomplete;
@@ -43,7 +59,7 @@ internal static partial class Program
 
         private WiringRig()
         {
-            Service = new MpvPlaybackService(new TestLogger(), Mpv.Library, () =>
+            Service = new MpvPlaybackService(Log, Mpv.Library, () =>
             {
                 var number = Interlocked.Increment(ref _checks);
                 if (number == BlockCheck) { CheckEntered.Set(); Release.Wait(TimeSpan.FromSeconds(10)); }
@@ -55,6 +71,7 @@ internal static partial class Program
         }
 
         public FakeMpv Mpv { get; } = new();
+        public TestLogger Log { get; } = new();
         public MpvPlaybackService Service { get; }
         public string KeyA { get; }
         public string KeyB { get; }
@@ -75,6 +92,8 @@ internal static partial class Program
             await Service.OpenBluRayAsync(second ? _b.Disc : _a.Disc);
             return Mpv.LastEntry;
         }
+
+        public Task OpenTitleAsync(int index) => Service.OpenBluRayTitleAsync(_a.Disc, index);
 
         /// <summary>Opens, starts and loads normally, then waits for the provider observation.</summary>
         public async Task<long> LoadAsync(bool second = false)
@@ -335,5 +354,298 @@ internal static partial class Program
         await rig.UntilAsync(() => rig.Service.Snapshot.State == PlaybackState.Playing, "Playing");
         await rig.Mpv.DrainedAsync(3);
         Check(rig.Runtime.State == BluRayRuntimeState.NotObserved && Incomplete(rig.Runtime), $"The load cannot be identified reliably: {rig.Runtime}");
+    }
+
+    // ----- R1-D1: LastPlaybackError belongs to the current request or is null ------------
+
+    private const string AlphaReason = "alpha-only: no matching processing key";
+    private const string BetaReason = "beta-only: missing config file";
+    private const string EarlierMark = " [not from the current request]";
+    private const string UnattributedMark = " [unattributed: may belong to another request]";
+
+    private static void CheckLogged(WiringRig rig, string entry) =>
+        Check(rig.Log.Errors().Contains(entry), $"The log must hold exactly '{entry}', got:\n  {string.Join("\n  ", rig.Log.Errors())}");
+
+    private static void CheckCause(WiringRig rig, string? expected, string why) =>
+        Check(rig.Service.LastPlaybackError == expected, $"{why}: expected {expected ?? "<null>"}, got {rig.Service.LastPlaybackError ?? "<null>"}");
+
+    /// <summary>One drain holds the failure of the first load, its late error line and the start of the second.</summary>
+    private static async Task<long> CrossingDrainAsync(WiringRig rig, bool sameDisc)
+    {
+        rig.Mpv.Hold = true;
+        var first = await rig.OpenAsync();
+        rig.Mpv.Start(first);
+        rig.Mpv.EndFailed(first);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        var second = await rig.OpenAsync(second: !sameDisc);
+        rig.Mpv.Start(second);
+        return second;
+    }
+
+    private static async Task AmbiguousErrorThenPlaysAsync(bool sameDisc)
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await CrossingDrainAsync(rig, sameDisc);
+        rig.Mpv.Loaded();
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync(3);
+        Check(rig.Service.Snapshot.State == PlaybackState.Playing, $"The new load plays, got {rig.Service.Snapshot.State}");
+        CheckCause(rig, null, "An error that may belong to the earlier load");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{UnattributedMark}");
+    }
+
+    private static async Task AmbiguousErrorThenFailsAsync(bool sameDisc)
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var second = await CrossingDrainAsync(rig, sameDisc);
+        rig.Mpv.EndFailed(second);
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync(3);
+        Check(rig.Runtime.State == BluRayRuntimeState.LoadFailed && rig.Service.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped, $"The new load failed, got {rig.Runtime}");
+        CheckCause(rig, "Media ended. reason=4, error=-13 (error -13).", "Only the new load's own end event is its cause");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{UnattributedMark}");
+        Check(rig.Log.Errors().Count(entry => entry.StartsWith("mpv[player/error] Media ended.", StringComparison.Ordinal) && entry.EndsWith(EarlierMark, StringComparison.Ordinal)) == 1, "The failure of the earlier load is logged as earlier");
+    }
+
+    private static async Task OwnErrorAfterEarlierFailureAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var second = await CrossingDrainAsync(rig, sameDisc: false);
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "Before the new load has reported anything");
+        rig.Mpv.EndFailed(second);
+        rig.Mpv.Log("error", "bd", BetaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, BetaReason, "The new load's own error");
+        CheckLogged(rig, $"mpv[bd/error] {BetaReason}");
+    }
+
+    // Measured on the pinned libmpv: "Failed to recognize file format." is logged after the end
+    // event, so the drain that holds the end event can miss it and the next one brings it.
+    private static async Task LineAfterEndEventAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var first = await rig.OpenAsync();
+        using var drained = rig.Log.BlockOn("mpv[player/error] Media ended.");
+        rig.Mpv.Start(first);
+        rig.Mpv.EndFailed(first);
+        await drained.EnteredAsync();
+        var second = await rig.OpenAsync(second: true);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        rig.Mpv.Start(second);
+        rig.Mpv.Loaded();
+        drained.Release();
+        await rig.Mpv.DrainedAsync(3);
+        Check(rig.Service.Snapshot.State == PlaybackState.Playing, $"The new load plays, got {rig.Service.Snapshot.State}");
+        CheckCause(rig, null, "A line in the drain after the earlier file's end");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{UnattributedMark}");
+        rig.Mpv.Log("error", "bd", BetaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, BetaReason, "The next drain is unambiguous");
+    }
+
+    private static async Task ErrorDrainedBeforeOpenAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var first = await rig.OpenAsync();
+        // The poll loop has drained the failure as current and is writing its log lines.
+        using var logging = rig.Log.BlockOn("mpv[player/info] Starting media load.");
+        rig.Mpv.Start(first);
+        rig.Mpv.EndFailed(first);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await logging.EnteredAsync();
+        var whileLogging = rig.Service.LastPlaybackError;
+        var second = await rig.OpenAsync(second: true);
+        CheckCause(rig, null, "A new open starts without a cause");
+        logging.Release();
+        await rig.Mpv.DrainedAsync(3);
+        CheckCause(rig, null, "Logging an older drain must not assign its error to the new load");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{EarlierMark}");
+        rig.Mpv.Start(second);
+        rig.Mpv.Loaded();
+        await rig.UntilAsync(() => rig.Service.Snapshot.State == PlaybackState.Playing, "Playing");
+        CheckCause(rig, null, "The new load plays");
+        Check(whileLogging == AlphaReason, $"The cause must be known as soon as the failure is shown, not after logging, got {whileLogging ?? "<null>"}");
+    }
+
+    private static async Task ErrorWhileOpeningAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await rig.LoadAsync();
+        using var preparing = rig.Log.BlockOn("Blu-ray request: source=bd://longest");
+        var opening = rig.OpenAsync(second: true);
+        await preparing.EnteredAsync();
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, AlphaReason, "Until it is replaced, the error belongs to the first disc");
+        preparing.Release();
+        await opening;
+        CheckCause(rig, null, "The new request starts without a cause");
+    }
+
+    private static async Task FailWithCauseAsync(WiringRig rig)
+    {
+        var entry = await rig.OpenAsync();
+        rig.Mpv.Start(entry);
+        rig.Mpv.EndFailed(entry);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, AlphaReason, "A current failure keeps its exact message");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}");
+    }
+
+    private static async Task OpenFileClearsErrorAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await FailWithCauseAsync(rig);
+        await rig.Service.OpenFileAsync(typeof(Program).Assembly.Location);
+        CheckCause(rig, null, "A local file does not inherit the disc's error");
+        rig.Mpv.Start(rig.Mpv.LastEntry);
+        rig.Mpv.EndFailed(rig.Mpv.LastEntry);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, "Media ended. reason=4, error=-13 (error -13).", "The file's own failure");
+    }
+
+    private static async Task StopThenRetryAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await FailWithCauseAsync(rig);
+        await rig.Service.StopAsync();
+        CheckCause(rig, null, "Stop ends the request and its cause");
+        rig.Mpv.Log("error", "bd", "late line after stop");
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "A late line of stopped playback");
+        CheckLogged(rig, $"mpv[bd/error] late line after stop{EarlierMark}");
+
+        rig.Mpv.Hold = true;
+        var stopped = await rig.OpenAsync();
+        rig.Mpv.Start(stopped);
+        rig.Mpv.EndFailed(stopped);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await rig.Service.StopAsync();
+        var retry = await rig.OpenAsync();
+        rig.Mpv.Start(retry);
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "An immediate retry of the same disc");
+        rig.Mpv.EndFailed(retry);
+        rig.Mpv.Log("error", "bd", BetaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, BetaReason, "The retry's own error");
+    }
+
+    private static async Task RapidReplacementErrorsAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var second = await CrossingDrainAsync(rig, sameDisc: false);
+        rig.Mpv.EndFailed(second);
+        rig.Mpv.Log("error", "bd", BetaReason);
+        var third = await rig.OpenAsync();
+        rig.Mpv.Start(third);
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "Neither earlier error belongs to the third request");
+        Check(rig.Service.Snapshot.State == PlaybackState.Loading, $"The third request is still loading, got {rig.Service.Snapshot.State}");
+        rig.Mpv.EndFailed(third);
+        rig.Mpv.Log("error", "bd", "gamma-only reason");
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, "gamma-only reason", "The third request's own error");
+    }
+
+    private static async Task LostHistoryIsNoCauseAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await CrossingDrainAsync(rig, sameDisc: false);
+        rig.Mpv.Loaded();
+        rig.Mpv.Overflow();
+        rig.Mpv.Log("fatal", "overflow", "log message buffer overflow: 9 messages skipped");
+        rig.Mpv.Hold = false;
+        await rig.Mpv.DrainedAsync(3);
+        Check(rig.Service.Snapshot.State == PlaybackState.Playing && Incomplete(rig.Runtime), $"The new load plays with incomplete evidence, got {rig.Runtime}");
+        CheckCause(rig, null, "Lost history and an error of unknown origin");
+        rig.Mpv.Log("error", "bd", "after the loss");
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "After lost events the file is not certain");
+        CheckLogged(rig, $"mpv[bd/error] after the loss{UnattributedMark}");
+
+        var fresh = await rig.OpenAsync();
+        rig.Mpv.Start(fresh);
+        rig.Mpv.Loaded();
+        await rig.Mpv.DrainedAsync();
+        rig.Mpv.Log("fatal", "overflow", "log message buffer overflow: 9 messages skipped");
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "Dropped messages of the current load are not a cause either");
+        CheckLogged(rig, "mpv[overflow/fatal] log message buffer overflow: 9 messages skipped [log messages were lost, not a playback error]");
+        rig.Mpv.Log("error", "bd", BetaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, BetaReason, "A fresh, identified load reports its own error");
+    }
+
+    private static async Task NoEntryIdsNoCauseAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        rig.Mpv.ReportEntryIds = false;
+        var entry = await rig.OpenAsync();
+        rig.Mpv.Start(entry);
+        rig.Mpv.EndFailed(entry);
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await rig.UntilAsync(() => rig.Service.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped, "the failure");
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "Nothing proves which request failed");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{UnattributedMark}");
+    }
+
+    private static async Task RefusedRequestAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        await rig.LoadAsync();
+        rig.Mpv.RefuseLoads = true;
+        var refused = false;
+        try { await rig.OpenAsync(second: true); }
+        catch (InvalidOperationException) { refused = true; }
+        Check(refused, "libmpv must have refused the request");
+        rig.Mpv.Log("error", "bd", AlphaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, null, "The refused request is the newest one; the file before is not its cause");
+        CheckLogged(rig, $"mpv[bd/error] {AlphaReason}{EarlierMark}");
+    }
+
+    private static async Task TitleVerificationCauseAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        // MakeMKV and the edition probe are not run: their session caches are filled instead.
+        // The synthetic disc reports 2:04:19, the requested title one hour.
+        var hour = TimeSpan.FromHours(1);
+        Cache<IReadOnlyList<BluRayTitle>>("_bluRayTitleCache")[rig.KeyA] = [new BluRayTitle(0, false, hour)];
+        Cache<IReadOnlyList<BluRayEditionInfo>>("_bluRayEditionCache")[rig.KeyA] = [new BluRayEditionInfo(3, hour, null, "synthetic (01:00:00)")];
+        await FailWithCauseAsync(rig);
+        await rig.OpenTitleAsync(0);
+        CheckCause(rig, null, "A title request starts without the earlier cause");
+        var entry = rig.Mpv.LastEntry;
+        rig.Mpv.Start(entry);
+        rig.Mpv.Loaded();
+        await rig.UntilAsync(() => rig.Service.Snapshot.State == PlaybackState.Stopped, "the refusal");
+        rig.Mpv.EndStopped(entry);
+        rig.Mpv.Log("error", "bd", BetaReason);
+        await rig.Mpv.DrainedAsync();
+        CheckCause(rig, "The loaded Blu-ray content does not match the selected title. Playback was stopped.", "The verification result");
+        await rig.OpenAsync(second: true);
+        CheckCause(rig, null, "The next request starts without it");
+
+        Dictionary<string, T> Cache<T>(string name) => (Dictionary<string, T>)typeof(MpvPlaybackService)
+            .GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(rig.Service)!;
+    }
+
+    private static async Task DvdOpenClearsErrorAsync()
+    {
+        var log = new TestLogger();
+        await using var service = NewService(log);
+        UseStub("die-after", delayMs: 300);
+        await service.OpenDvdAsync(Disc);
+        await WaitUntilAsync(() => service.LastPlaybackError is not null, TimeSpan.FromSeconds(4), "the DVD host failure");
+        UseStub("normal");
+        await service.OpenDvdAsync(Disc);
+        Check(service.LastPlaybackError is null, $"A new DVD open starts without a cause, got {service.LastPlaybackError}");
     }
 }

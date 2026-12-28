@@ -393,6 +393,25 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
+        // R1-D1: a failure whose cause is not attributed gets the generic message, for the main
+        // feature and for a title; an attributed cause is still explained.
+        const string unknownCause = "Blu-ray loading failed. Open the Parallax Studio log for details.";
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            check(vm.StatusText == unknownCause, $"A failed disc without an attributed cause must point to the log, got: {vm.StatusText}");
+            await BrowseAsync(vm, backend, ProtectedDiscA, backend.DiscoveryCalls);
+            vm.PlayBluRayTitleCommand.Execute(vm.BluRayTitles[1]);
+            await WaitAsync(() => backend.BluRayTitleOpens == 1 && !vm.StatusText.StartsWith("Switching", StringComparison.Ordinal));
+            check(vm.StatusText == unknownCause, $"A failed title without an attributed cause must point to the log, got: {vm.StatusText}");
+            backend.LastPlaybackError = "no matching processing key";
+            vm.PlayDiscCommand.Execute(ProtectedDiscB);
+            await WaitAsync(() => vm.StatusText.Contains("KEYDB.cfg", StringComparison.Ordinal));
+            check(vm.StatusText == "Protected Blu-ray could not be opened: KEYDB.cfg has no matching processing key for this disc.", "An attributed cause must still be explained");
+        }
+        finally { await vm.ShutdownAsync(); }
+
         // Unprotected discs, and discs without a staged provider, never get the staged-failure notice.
         protection.StagedDiffers = false;
         (vm, backend) = NewNoticeViewModel(protection, launched);

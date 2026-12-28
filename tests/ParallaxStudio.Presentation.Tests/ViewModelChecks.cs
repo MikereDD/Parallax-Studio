@@ -592,6 +592,7 @@ public class PlaybackDouble : DispatchProxy
     public IReadOnlyList<MediaTrack> Tracks { get; set; } = [];
     public Task<IReadOnlyList<MediaTrack>>? NextTrackRead { get; set; }
     public Exception? OpenFailure { get; set; }
+    public string? LastPlaybackError { get; set; }
     public int DiscoveryCalls { get; private set; }
     public IReadOnlyList<BluRayTitle> TitlesToReturn { get; set; } = [];
     public bool LibMmbdAvailable { get; set; }
@@ -610,7 +611,7 @@ public class PlaybackDouble : DispatchProxy
             case "get_Snapshot": return Snapshot;
             case "get_IsInitialized": return true;
             case "get_BackendDescription": return "Presentation test double";
-            case "get_LastPlaybackError": return null;
+            case "get_LastPlaybackError": return LastPlaybackError;
             case "get_DiscDecryptionProvider": return "Test double";
             case "IsMakeMkvLibMmbdAvailable": return LibMmbdAvailable;
             case "ProbeAsync": return Task.FromResult(new PlaybackBackendStatus(false, "Presentation tests"));

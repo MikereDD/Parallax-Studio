@@ -71,6 +71,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     // Attributes libmpv events to playback requests, and collects runtime evidence for the
     // current Blu-ray load. Both are used only while holding _gate.
     private readonly PlaybackRequestTracker _requests = new();
+    private long _endedRequests; // changes whenever a request ends; read by the poll loop while logging
     private readonly BluRayRuntimeObserver _bluRayObserver = new();
     private BluRayRuntimeObservation _loggedBluRayRuntime = BluRayRuntimeObservation.None;
 
@@ -95,6 +96,8 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     public PlaybackSnapshot Snapshot { get; private set; } = PlaybackSnapshot.Disconnected();
     public bool IsInitialized => _context != nint.Zero;
     public string BackendDescription { get; private set; } = "libmpv not checked";
+    /// <summary>Cause of the current request's failure, or null when none is proven. Errors that
+    /// belong to an earlier request, or cannot be attributed, are only logged.</summary>
     public string? LastPlaybackError { get; private set; }
 
     public async Task<PlaybackBackendStatus> ProbeAsync(CancellationToken cancellationToken = default)
@@ -180,6 +183,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await StopDvdHostIfActiveAsync(cancellationToken).ConfigureAwait(false);
         await WithInitializedContextAsync(context =>
         {
+            EndPlaybackRequest();
             SetSnapshot(Snapshot with
             {
                 State = PlaybackState.Loading,
@@ -216,11 +220,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _activeBluRayTitleIndex = _bluRayTitleCache.TryGetValue(_loadedBluRayCacheKey, out var cachedBluRayTitles) && cachedBluRayTitles.Count > 0
                 ? cachedBluRayTitles.OrderByDescending(title => title.Duration).First().Index
                 : -1;
-            LastPlaybackError = null;
             await logger.InfoAsync($"Blu-ray request: source=bd://longest, device={device}, label={disc.DisplayName}.", cancellationToken).ConfigureAwait(false);
             await LogNativeDiscLibrariesAsync(cancellationToken).ConfigureAwait(false);
             await WithInitializedContextAsync(context =>
             {
+                EndPlaybackRequest();
                 SetSnapshot(Snapshot with
                 {
                     State = PlaybackState.Loading,
@@ -291,7 +295,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _activeBluRayEditionSelector = resolution.Selector;
             _bluRayVerificationPending = true;
             _bluRayVerificationSource = $"Blu-ray disc • {device} • title {titleIndex + 1}";
-            LastPlaybackError = null;
 
             await logger.InfoAsync(
                 $"Blu-ray title resolved: MakeMKV title {requested.DisplayNumber} ({DescribeBluRayTitle(requested)}) -> " +
@@ -300,6 +303,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
             await WithInitializedContextAsync(context =>
             {
+                EndPlaybackRequest();
                 SetSnapshot(Snapshot with
                 {
                     State = PlaybackState.Loading,
@@ -487,7 +491,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         var detail =
             $"requested MakeMKV title {requested.DisplayNumber} ({DescribeBluRayTitle(requested)}), but libbluray edition " +
             $"{selector} (title {selector + 1}) loaded runtime={FormatDuration(actualDuration)}, chapters={actualChapterCount}";
-        LastPlaybackError = "The loaded Blu-ray content does not match the selected title. Playback was stopped.";
         await logger.ErrorAsync(
             $"Blu-ray title verification failed: {detail}. Playback was stopped rather than risk playing the wrong title.",
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -498,7 +501,8 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             await logger.WarningAsync($"Could not stop the mismatched Blu-ray title: {ex.Message}", cancellationToken).ConfigureAwait(false);
         }
 
-        _requests.EndRequest();
+        EndPlaybackRequest();
+        LastPlaybackError = "The loaded Blu-ray content does not match the selected title. Playback was stopped.";
 
         SetSnapshot(Snapshot with
         {
@@ -616,7 +620,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _requestedDvdMetadataIndex = _activeDvdTitleIndex;
             _activeDvdPlaybackTitleNumber = -1;
             _dvdHostReconciliationPending = true;
-            LastPlaybackError = null;
 
             await StopInternalPlaybackAsync(cancellationToken).ConfigureAwait(false);
             generation = BeginDvdHostGeneration();
@@ -694,7 +697,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _activeDvdPlaybackTitleNumber = dvdTitleNumber;
             _dvdHostReconciliationPending = true;
             _activeDvdTitleIndex = titleIndex;
-            LastPlaybackError = null;
 
             await StopInternalPlaybackAsync(cancellationToken).ConfigureAwait(false);
             generation = BeginDvdHostGeneration();
@@ -1425,7 +1427,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await WithInitializedContextAsync(context =>
         {
             _library.Command(context, "stop");
-            _requests.EndRequest();
+            EndPlaybackRequest();
             _paused = false;
             SetSnapshot(Snapshot with
             {
@@ -1686,10 +1688,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                 List<MpvDiagnosticEvent> diagnosticEvents = [];
                 long? providerCheckLoad = null;
+                var endedRequests = 0L;
                 await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
                     if (!IsInitialized) continue;
+                    endedRequests = _endedRequests;
 
                     // Events of an earlier file must not change the state of the newest request.
                     // Without entry ids (unknown origin) the playback state falls back to event
@@ -1698,6 +1702,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                     var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded" && item.Origin != PlaybackEventOrigin.Earlier);
                     var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error" && item.Origin != PlaybackEventOrigin.Earlier);
+
+                    // The cause is assigned here, under the gate, so that no new request can start
+                    // between attributing an error and assigning it.
+                    if (diagnosticEvents.LastOrDefault(IsCause) is { } cause)
+                        LastPlaybackError = cause.Message;
 
                     var position = ParseSeconds(_library.GetProperty(_context, "time-pos"));
                     var duration = ParseSeconds(_library.GetProperty(_context, "duration"));
@@ -1793,11 +1802,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     var message = $"mpv[{item.Prefix}/{item.Level}] {item.Message}";
                     if (item.Level is "error" or "fatal")
                     {
-                        // Not a cause for this playback: errors of an earlier file, and libmpv's
-                        // report that log messages were dropped.
-                        if (item.Origin != PlaybackEventOrigin.Earlier && !BluRayRuntimeObserver.IsHistoryLoss(item))
-                            LastPlaybackError = item.Message;
-                        await logger.ErrorAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
+                        // A request that started while these lines are written makes them earlier.
+                        var superseded = endedRequests != Interlocked.Read(ref _endedRequests);
+                        await logger.ErrorAsync(message + DescribeOrigin(item, superseded), cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
                     else if (item.Level is "warn" or "warning")
                         await logger.WarningAsync(message, cancellationToken).ConfigureAwait(false);
@@ -1814,6 +1821,18 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
         }
     }
+
+    // Only an error proven to belong to the current request explains its failure. libmpv's report
+    // that log messages were dropped is never one.
+    private static bool IsCause(MpvDiagnosticEvent item) =>
+        item is { Level: "error" or "fatal", Origin: PlaybackEventOrigin.Current } && !BluRayRuntimeObserver.IsHistoryLoss(item);
+
+    // Tells a reader of the log which error lines are not confirmed causes of the current request.
+    private static string DescribeOrigin(MpvDiagnosticEvent item, bool superseded) =>
+        BluRayRuntimeObserver.IsHistoryLoss(item) ? " [log messages were lost, not a playback error]"
+        : superseded || item.Origin == PlaybackEventOrigin.Earlier ? " [not from the current request]"
+        : item.Origin == PlaybackEventOrigin.Unknown ? " [unattributed: may belong to another request]"
+        : string.Empty;
 
     // Identifies the loaded AACS provider outside the gate (it lists modules and hashes a small
     // file). The next poll applies the result, and only if the same load is still current.
@@ -1966,13 +1985,25 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         return TimeSpan.FromSeconds(seconds);
     }
 
+    /// <summary>
+    /// Ends the current libmpv request together with its cause of failure; called under _gate
+    /// before every new request and on stop. Later events of that request are Earlier, also when
+    /// libmpv refuses the new one.
+    /// </summary>
+    private void EndPlaybackRequest()
+    {
+        _requests.EndRequest();
+        Interlocked.Increment(ref _endedRequests);
+        LastPlaybackError = null;
+    }
+
     private async Task StopInternalPlaybackAsync(CancellationToken cancellationToken)
     {
         if (!IsInitialized) return;
         await WithInitializedContextAsync(context =>
         {
             try { _library.Command(context, "stop"); } catch { }
-            _requests.EndRequest();
+            EndPlaybackRequest();
             _paused = false;
             _bluRayObserver.Reset();
         }, cancellationToken).ConfigureAwait(false);
@@ -1993,6 +2024,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             _dvdHostGeneration++;
             _minimumDvdSessionId = (_dvdHost?.SessionId ?? 0) + 1;
+            LastPlaybackError = null; // a failure of the replaced host is not this one's cause
             _usingDvdHost = true;
             return _dvdHostGeneration;
         }

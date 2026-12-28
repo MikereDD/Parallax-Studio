@@ -39,7 +39,7 @@ internal sealed class FakeMpv : IDisposable
             ["mpv_get_property_string"] = new LibMpvLibrary.MpvGetPropertyString((_, name) => Marshal.StringToCoTaskMemUTF8(Property(Marshal.PtrToStringUTF8(name)!))),
             ["mpv_free"] = new LibMpvLibrary.MpvFree(Marshal.FreeCoTaskMem),
             ["mpv_command"] = new LibMpvLibrary.MpvCommand((_, arguments) => { Run(arguments); return 0; }),
-            ["mpv_command_ret"] = new LibMpvLibrary.MpvCommandRet((_, arguments, result) => { WriteResult(result, Run(arguments)); return 0; }),
+            ["mpv_command_ret"] = new LibMpvLibrary.MpvCommandRet((_, arguments, result) => { if (RefuseLoads) return -12; WriteResult(result, Run(arguments)); return 0; }),
             ["mpv_free_node_contents"] = new LibMpvLibrary.MpvFreeNodeContents(_ => { }),
             ["mpv_client_api_version"] = new LibMpvLibrary.MpvClientApiVersion(() => (2UL << 16) | 6),
             ["mpv_error_string"] = new LibMpvLibrary.MpvErrorString(_ => 0),
@@ -56,6 +56,9 @@ internal sealed class FakeMpv : IDisposable
 
     /// <summary>False imitates a libmpv that does not return playlist entry ids.</summary>
     public bool ReportEntryIds { get; set; } = true;
+
+    /// <summary>True imitates a libmpv that refuses the loadfile command.</summary>
+    public bool RefuseLoads { get; set; }
 
     /// <summary>While held, queued events stay in the native queue and polls see nothing.</summary>
     public bool Hold { set { lock (_sync) _hold = value; } }
