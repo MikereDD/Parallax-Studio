@@ -107,14 +107,16 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
-        // B6/B19: a statically compatible provider in a build that cannot activate it is never "ready".
+        // B6/B19: an installed provider that is not staged is never "ready", and never ruled out either (F1).
         protection.State = LibMmbdProviderState.StaticallyCompatible;
         (vm, backend) = NewNoticeViewModel(protection, launched);
         try
         {
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
             Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A restart resets suppression, and a compatible-but-inactive provider still raises the notice");
-            Check(vm.ProviderNoticeMessage.Contains("passes static checks, but this Parallax Studio build cannot activate it", StringComparison.Ordinal), "Compatible-but-inactive wording");
+            Check(vm.ProviderNoticeMessage.Contains("is not confirmed yet", StringComparison.Ordinal), "Installed-but-not-staged wording");
+            Check(vm.ProviderNoticeMessage.StartsWith("A MakeMKV LibMMBD provider is installed but not staged with this Parallax Studio build.", StringComparison.Ordinal), "The notice must separate installed from staged");
+            Check(vm.ProviderNoticeDetail.Contains("closes by itself once playback is confirmed", StringComparison.Ordinal), "The notice must say how it ends");
             var readiness = new Regex(@"\bready\b", RegexOptions.IgnoreCase);
             Check(!readiness.IsMatch(vm.ProviderNoticeMessage) && !readiness.IsMatch(vm.StatusText), "A public build must not claim protected-Blu-ray readiness");
         }
@@ -152,7 +154,7 @@ internal static partial class ViewModelChecks
 
             protection.State = LibMmbdProviderState.StaticallyCompatible;
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("passes static checks, but this Parallax Studio build cannot activate it", StringComparison.Ordinal), "PresentButUnusable -> StaticallyCompatible must update the visible notice");
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("is not confirmed yet", StringComparison.Ordinal), "PresentButUnusable -> StaticallyCompatible must update the visible notice");
 
             protection.State = LibMmbdProviderState.Missing;
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
@@ -202,7 +204,7 @@ internal static partial class ViewModelChecks
             // Title metadata is refreshed through the playback service's per-disc cache (unchanged
             // behaviour); the protection check must reuse the earlier classification, not reread the disc.
             Check(protection.Classifications == classifications, "A cached browser reopen must not reclassify (touch) the disc");
-            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("passes static checks", StringComparison.Ordinal) && vm.ProviderNoticeShowCount == 1,
+            Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("is not confirmed yet", StringComparison.Ordinal) && vm.ProviderNoticeShowCount == 1,
                 "A cached browser reopen must update the visible notice without raising it again");
 
             protection.State = LibMmbdProviderState.Staged;
@@ -274,6 +276,67 @@ internal static partial class ViewModelChecks
             check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A cleared notice must not be raised again for that disc in this session");
             await PlayDiscAsync(vm, backend, ProtectedDiscB);
             check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "Confirmation of one disc must not suppress the notice for another");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // F1: no static state may be reported as a verdict on playback, and a visible notice
+        // follows the attempt: installed or missing, then loaded, or failed.
+        var verdict = new Regex(@"cannot activate|can't activate|will not play|cannot play|not supported|does not work", RegexOptions.IgnoreCase);
+        var promise = new Regex(@"\bready\b|\bwill play\b|\bwill work\b|\bsystem\b", RegexOptions.IgnoreCase);
+        foreach (var (state, failure) in new[]
+        {
+            (LibMmbdProviderState.Missing, "No compatible LibMMBD provider was detected"),
+            (LibMmbdProviderState.PresentButUnusable, "cannot be used (x86 (32-bit) DLL"),
+            (LibMmbdProviderState.StaticallyCompatible, "installed but not staged with this build")
+        })
+        {
+            protection.State = state;
+            (vm, backend) = NewNoticeViewModel(protection, launched);
+            try
+            {
+                await PlayDiscAsync(vm, backend, ProtectedDiscA);
+                var initial = vm.ProviderNoticeMessage;
+                check(vm.IsProviderNoticeVisible && initial.Contains("may not play", StringComparison.Ordinal), $"{state}: the first notice is a possibility");
+                check(!verdict.IsMatch(initial) && !promise.IsMatch(initial), $"{state}: neither a verdict nor a promise: {initial}");
+
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.ProviderLoaded, "bd:film-b", ++load));
+                check(vm.ProviderNoticeMessage == initial, $"{state}: a provider loaded for another disc changes nothing");
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.ProviderLoaded, keyA, ++load));
+                check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.StartsWith("A LibMMBD provider is loaded for this disc.", StringComparison.Ordinal) && vm.ProviderNoticeMessage.Contains("not confirmed yet", StringComparison.Ordinal),
+                    $"{state}: a loaded provider updates the notice without confirming playback: {vm.ProviderNoticeMessage}");
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, keyA, load));
+                check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, $"{state}: confirmed playback closes the notice, whatever the static state said");
+            }
+            finally { await vm.ShutdownAsync(); }
+
+            (vm, backend) = NewNoticeViewModel(protection, launched);
+            try
+            {
+                await PlayDiscAsync(vm, backend, ProtectedDiscA);
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+                check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, $"{state}: a failed attempt keeps the one notice");
+                check(vm.ProviderNoticeMessage.StartsWith("This Blu-ray could not be opened.", StringComparison.Ordinal) && vm.ProviderNoticeMessage.Contains(failure, StringComparison.Ordinal), $"{state}: a failed attempt is reported as such: {vm.ProviderNoticeMessage}");
+                check(!vm.ProviderNoticeDetail.Contains("closes by itself", StringComparison.Ordinal), $"{state}: after a failure the notice does not announce a confirmation");
+
+                vm.DismissProviderNoticeCommand.Execute(null);
+                await PlayDiscAsync(vm, backend, ProtectedDiscA);
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+                check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, $"{state}: a dismissed notice does not return on a same-disc retry");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        protection.State = LibMmbdProviderState.StaticallyCompatible;
+
+        // Incomplete evidence never closes a notice; a confirmation observed before it still does.
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.NotObserved, keyA, ++load) with { BluRayRuntime = new(BluRayRuntimeState.NotObserved, load, keyA) { EvidenceIncomplete = true } });
+            check(vm.IsProviderNoticeVisible, "Incomplete evidence must not close the notice");
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, keyA, ++load) with { BluRayRuntime = new(BluRayRuntimeState.PlaybackConfirmed, load, keyA) { EvidenceIncomplete = true } });
+            check(!vm.IsProviderNoticeVisible, "A confirmation reached with complete evidence stands");
         }
         finally { await vm.ShutdownAsync(); }
 

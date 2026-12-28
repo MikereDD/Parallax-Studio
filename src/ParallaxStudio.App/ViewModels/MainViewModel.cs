@@ -24,9 +24,9 @@ public sealed class MainViewModel : ObservableObject
     private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BluRayProtectionReport> _lastBluRayProtection = new(StringComparer.Ordinal);
     private string? _providerNoticeDiscKey;
-    // Set while the current Blu-ray relies on a staged provider, so that a failed open of
-    // exactly that disc can still be explained once.
-    private StagedProviderAttempt? _stagedProviderAttempt;
+    // The current protected or unknown Blu-ray, so that a failed open of exactly that disc can
+    // be explained. Cleared by dismissal, confirmed playback or leaving the disc.
+    private ProviderAttempt? _providerAttempt;
     private bool _isProviderNoticeVisible;
     private string _providerNoticeMessage = string.Empty;
     private string _providerNoticeDetail = string.Empty;
@@ -1168,7 +1168,7 @@ public sealed class MainViewModel : ObservableObject
         BluRayProtectionReport protection;
         LibMmbdProviderReport provider;
         var discKey = GetDiscIdentity(disc);
-        _stagedProviderAttempt = null;
+        _providerAttempt = null;
         try
         {
             // A cached title-browser reopen must not touch the drive: it reuses this disc's earlier
@@ -1200,7 +1200,12 @@ public sealed class MainViewModel : ObservableObject
             HideProviderNotice();
             if (protection.Protection != BluRayProtection.Unprotected)
             {
-                _stagedProviderAttempt = new(key, detail, provider.StagedDiffersFromInstalled);
+                _providerAttempt = new(
+                    key,
+                    provider.StagedDiffersFromInstalled
+                        ? $"{detail} The staged provider differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
+                        : detail,
+                    "A LibMMBD provider is staged with this build, but the disc did not load.");
                 StatusText = "Protected Blu-ray provider staged. Opening disc...";
             }
             return;
@@ -1217,10 +1222,19 @@ public sealed class MainViewModel : ObservableObject
             LibMmbdProviderState.PresentButUnusable =>
                 $"A LibMMBD provider was found but cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}). {ProviderNoticeAvailability}",
             LibMmbdProviderState.StaticallyCompatible =>
-                $"A LibMMBD provider was found and passes static checks, but this Parallax Studio build cannot activate it. {ProviderNoticeAvailability}",
+                // Not staged is not a verdict: libbluray may find an installed provider by itself.
+                $"A MakeMKV LibMMBD provider is installed but not staged with this Parallax Studio build. Whether this disc can use it is not confirmed yet. {ProviderNoticeAvailability}",
             _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
         };
-        RaiseOrUpdateProviderNotice(key, message, detail);
+        RaiseOrUpdateProviderNotice(key, message, $"{detail} This notice closes by itself once playback is confirmed.");
+        _providerAttempt = new(key, detail, provider.State switch
+        {
+            LibMmbdProviderState.PresentButUnusable =>
+                $"The LibMMBD provider that was found cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}).",
+            LibMmbdProviderState.StaticallyCompatible =>
+                "A MakeMKV LibMMBD provider is installed but not staged with this build, and this attempt did not succeed.",
+            _ => "No compatible LibMMBD provider was detected."
+        });
     }
 
     private void RaiseOrUpdateProviderNotice(string key, string message, string detail)
@@ -1263,31 +1277,37 @@ public sealed class MainViewModel : ObservableObject
         if (observed.State == BluRayRuntimeState.PlaybackConfirmed)
         {
             // The disc played, so a later title that fails to open is not a provider question.
-            if (string.Equals(_stagedProviderAttempt?.DiscKey, observed.DiscKey, StringComparison.Ordinal))
-                _stagedProviderAttempt = null;
+            if (string.Equals(_providerAttempt?.DiscKey, observed.DiscKey, StringComparison.Ordinal))
+                _providerAttempt = null;
             if (!IsProviderNoticeVisible || !string.Equals(_providerNoticeDiscKey, observed.DiscKey, StringComparison.Ordinal)) return;
             HideProviderNotice();
             _ = _logger.InfoAsync("Blu-ray notice cleared: playback with an identified provider was confirmed for this disc in this session.");
         }
+        else if (observed.State == BluRayRuntimeState.ProviderLoaded)
+        {
+            // Only an open notice is updated; a loaded provider never raises one.
+            if (IsProviderNoticeVisible && string.Equals(_providerNoticeDiscKey, observed.DiscKey, StringComparison.Ordinal))
+                ProviderNoticeMessage = "A LibMMBD provider is loaded for this disc. Clean playback is not confirmed yet.";
+        }
         else if (observed.State == BluRayRuntimeState.LoadFailed &&
-                 _stagedProviderAttempt is { } attempt &&
+                 _providerAttempt is { } attempt &&
                  string.Equals(attempt.DiscKey, observed.DiscKey, StringComparison.Ordinal))
         {
-            _stagedProviderAttempt = null;
+            // Raises the first notice for a staged provider, updates an open one, and leaves a
+            // dismissed one dismissed.
+            _providerAttempt = null;
             RaiseOrUpdateProviderNotice(
                 attempt.DiscKey,
-                "This Blu-ray could not be opened. A LibMMBD provider is staged with this build, but the disc did not load. Unprotected Blu-rays and other supported media remain available.",
-                attempt.DiffersFromInstalled
-                    ? $"{attempt.Detail} The staged provider differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
-                    : attempt.Detail);
+                $"This Blu-ray could not be opened. {attempt.FailureContext} Unprotected Blu-rays and other supported media remain available.",
+                attempt.Detail);
         }
     }
 
-    private sealed record StagedProviderAttempt(string DiscKey, string Detail, bool DiffersFromInstalled);
+    private sealed record ProviderAttempt(string DiscKey, string Detail, string FailureContext);
 
     private void HideProviderNotice()
     {
-        _stagedProviderAttempt = null;
+        _providerAttempt = null;
         _providerNoticeDiscKey = null;
         IsProviderNoticeVisible = false;
     }
