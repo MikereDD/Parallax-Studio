@@ -77,7 +77,7 @@ Only real playback counts towards the 10 seconds. Seeks, chapter jumps, pauses, 
 
 **Incomplete evidence.** When libmpv reports that it dropped events or log messages, or a problem cannot be attributed, the evidence for the load is marked incomplete:
 
-- Before confirmation, the load returns to Not observed and is never confirmed. A new load, identified by its own start event, starts with complete evidence.
+- Before confirmation, the load returns to Not observed and is never confirmed. If an identified error end arrives before loading and engine events themselves were not lost (`history-lost`), the load still reports Load failed with incomplete evidence. A new load, identified by its own start event, starts with complete evidence.
 - After confirmation, Playback confirmed stays, because it was observed with complete evidence, but it is marked as not covering later playback.
 - It is logged as missing evidence. It is not reported as a playback, decoder or decryption error.
 

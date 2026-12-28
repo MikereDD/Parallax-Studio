@@ -94,6 +94,16 @@ public sealed class MainViewModel : ObservableObject
     private CancellationTokenSource? _playbackIntent;
     private long? _presentedRequest;
     private DiscKind? _presentedKind;
+    private string? _pendingFileResumePath;
+    private long? _pendingFileRequestId;
+    private CancellationToken _pendingFileIntent;
+
+    private void ClearPendingFileCompletion()
+    {
+        _pendingFileResumePath = null;
+        _pendingFileRequestId = null;
+        _pendingFileIntent = default;
+    }
 
     private CancellationToken BeginIntent()
     {
@@ -101,6 +111,7 @@ public sealed class MainViewModel : ObservableObject
         var next = new CancellationTokenSource();
         _playbackIntent = next;
         _presentedRequest = null;
+        ClearPendingFileCompletion();
         previous?.Cancel();
         previous?.Dispose();
         return next.Token;
@@ -709,6 +720,7 @@ public sealed class MainViewModel : ObservableObject
     {
         if (_shutdown) return;
         _shutdown = true;
+        ClearPendingFileCompletion();
         _playbackIntent?.Cancel();
         _playbackIntent?.Dispose();
 
@@ -768,12 +780,17 @@ public sealed class MainViewModel : ObservableObject
             if (intent.IsCancellationRequested) return;
             BindOutcome(null);
             await RefreshMediaNavigationWithRetryAsync(10, 300, intent);
-            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
-            var resumedAt = await TryResumeFileAsync(resumePath, intent);
-            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
-            StatusText = resumedAt is double seconds
-                ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
-                : "Playback active. Tracks, subtitles, and chapters are ready.";
+            if (intent.IsCancellationRequested) return;
+            var snapshot = _playback.Snapshot;
+            if (snapshot.State == PlaybackState.Loading && _presentedRequest == snapshot.RequestId)
+            {
+                _pendingFileResumePath = resumePath;
+                _pendingFileRequestId = snapshot.RequestId;
+                _pendingFileIntent = intent;
+                return;
+            }
+            if (PresentTerminal(snapshot)) return;
+            await CompleteFileOpenAsync(resumePath, snapshot.RequestId, intent);
         }
         catch (OperationCanceledException)
         {
@@ -783,6 +800,32 @@ public sealed class MainViewModel : ObservableObject
         {
             if (!intent.IsCancellationRequested) StatusText = ex.Message;
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
+        }
+    }
+
+    private async Task CompleteFileOpenAsync(string resumePath, long requestId, CancellationToken intent)
+    {
+        try
+        {
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId) return;
+            await RefreshMediaNavigationAsync();
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
+            var resumedAt = await TryResumeFileAsync(resumePath, intent);
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
+            StatusText = resumedAt is double seconds
+                ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
+                : "Playback active. Tracks, subtitles, and chapters are ready.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_shutdown && !intent.IsCancellationRequested && _presentedRequest == requestId)
+                StatusText = "File open cancelled.";
+        }
+        catch (Exception ex)
+        {
+            if (!_shutdown && !intent.IsCancellationRequested && _presentedRequest == requestId)
+                StatusText = ex.Message;
+            await _logger.ErrorAsync($"Could not complete media open: {resumePath}", ex);
         }
     }
 
@@ -1800,9 +1843,28 @@ public sealed class MainViewModel : ObservableObject
             if (_presentedRequest == snapshot.RequestId)
             {
                 if (snapshot.State == PlaybackState.Faulted || snapshot.FailureDetail is not null)
+                {
+                    ClearPendingFileCompletion();
                     PresentTerminal(snapshot);
+                }
+                else if (snapshot.State == PlaybackState.Stopped)
+                {
+                    ClearPendingFileCompletion();
+                    PresentTerminal(snapshot);
+                }
+                else if (_pendingFileRequestId == snapshot.RequestId &&
+                         _pendingFileResumePath is { } pendingResumePath &&
+                         snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+                {
+                    var pendingIntent = _pendingFileIntent;
+                    ClearPendingFileCompletion();
+                    if (!pendingIntent.IsCancellationRequested)
+                        _ = CompleteFileOpenAsync(pendingResumePath, snapshot.RequestId, pendingIntent);
+                }
                 else if (_currentPlaybackState == PlaybackState.Faulted && snapshot.State == PlaybackState.Playing)
+                {
                     StatusText = "Playback active.";
+                }
             }
             if (snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused &&
                 (!string.Equals(_presentationSource, snapshot.Source, StringComparison.Ordinal) ||

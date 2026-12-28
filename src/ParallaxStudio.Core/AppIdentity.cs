@@ -3,6 +3,6 @@ namespace ParallaxStudio.Core;
 public static class AppIdentity
 {
     public const string Name = "Parallax Studio";
-    public const string Version = "1.0-dev.5.8";
+    public const string Version = "1.0-dev.5.9";
     public const string StorageFolderName = "ParallaxStudio";
 }
