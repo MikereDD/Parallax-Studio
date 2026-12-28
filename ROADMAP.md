@@ -32,7 +32,7 @@ See SUP-3 under Supplemental work items. The proposed streaming integration move
 - [ ] Code signing for the installer and executables
 - [ ] Signed update manifest and in-app updater (Typezer∅ Windows release standard, as in Cadence Studio)
 - [ ] Share one runtime/libmpv between the app, DVD host and DVD probe to reduce package size
-- [ ] Restore protected Blu-ray playback in public builds: libbluray does not load a user-installed LibMMBD through `LIBAACS_PATH`/`LIBBDPLUS_PATH`, so only development builds with staged aliases play AACS discs (found during installer validation)
+- [ ] Reliable protected Blu-ray playback in public builds. Installer validation found that a user-installed LibMMBD was not used; on 2026-12-27 a public build did use one that was present in System32. The outcome depends on the machine, and the lookup path is not established
 
 ## Optical-media milestone — v1.0-dev.5.5.x
 
@@ -185,13 +185,15 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: implemented in v1.0-dev.5.8. Owner acceptance on a physical disc and independent review are pending.
+Status: implemented in v1.0-dev.5.8. Findings F1 to F3 of the independent review are corrected. Acceptance of public builds with and without an available provider, and closure review, are pending.
 
 - [x] Validate the staged `libaacs.dll`/`libbdplus.dll` themselves, so a MakeMKV update no longer makes a working provider look unusable
 - [x] Report a staged provider that differs from the installed MakeMKV version as diagnostic information, not as a failure
 - [x] Separate static provider state from what is observed at runtime for one disc and load
 - [x] Clear the notice for the current disc and session only after an identified provider and 10 seconds of clean playback, never on file load alone and never by suppressing it unconditionally
 - [x] Log the provider module that is actually loaded, not only the files that are present
+- [x] Report an installed provider that is not staged without predicting whether a disc plays (F1)
+- [x] Attribute playback events to a request by libmpv entry id (F2) and treat lost event history as incomplete evidence (F3)
 - [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows
 
 ## v1.0 — Stable
