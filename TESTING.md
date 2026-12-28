@@ -1,4 +1,4 @@
-# Parallax Studio v1.0-dev.5.7 Test Guide
+# Parallax Studio v1.0-dev.5.8 Test Guide
 
 ## Public packaging validation
 

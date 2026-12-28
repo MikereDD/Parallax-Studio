@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.7-2d2d2d" alt="version 1.0-dev.5.7">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.8-2d2d2d" alt="version 1.0-dev.5.8">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">

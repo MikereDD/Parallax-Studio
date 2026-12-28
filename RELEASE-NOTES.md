@@ -1,11 +1,11 @@
-# Parallax Studio 1.0-dev.5.7 — Release Notes
+# Parallax Studio 1.0-dev.5.8 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.7-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.7-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.8-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.8-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation.
 

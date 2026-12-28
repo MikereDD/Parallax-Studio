@@ -2,7 +2,11 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.7 Interim LibMMBD detection and protected Blu-ray notice
+## Current milestone — v1.0-dev.5.8 Blu-ray provider capability reporting (SUP-3)
+
+See SUP-3 under Supplemental work items. The proposed streaming integration moves to v1.0-dev.5.9; its milestone gates are unchanged.
+
+## v1.0-dev.5.7 Interim LibMMBD detection and protected Blu-ray notice
 
 - [x] Static LibMMBD provider inspection with Missing / Present but unusable / Statically compatible / Active states; no vendor code loaded or executed
 - [x] Provider re-evaluated on each Blu-ray attempt, without a restart
@@ -181,7 +185,7 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: diagnosed, no code change authorized yet.
+Status: allocated to v1.0-dev.5.8, in progress.
 
 - [ ] Inspect the staged `libaacs.dll`/`libbdplus.dll` themselves. A staged LibMMBD that differs from the installed MakeMKV version is currently reported as "cannot activate it", even though libbluray can load it
 - [ ] Report a distinct "staged provider differs from the installed MakeMKV version" state
