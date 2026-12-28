@@ -31,7 +31,7 @@ internal static partial class Program
         ("runtime: F3 lost history prevents confirmation and marks an earlier one", Sync(RuntimeHistoryLost)),
         ("runtime: F3 lost history while the disc is loading", Sync(RuntimeHistoryLostWhileLoading)),
         ("tracker: events are attributed by playlist entry id", Sync(TrackerAttribution)),
-        ("tracker: a log line can follow the end of its file by one drain", Sync(TrackerLateLine)),
+        ("tracker: a log line can follow the end of its file across arbitrary drains", Sync(TrackerLateLine)),
         ("tracker: without entry ids nothing is attributed", Sync(TrackerWithoutIds)),
         ("runtime: a provider result for another load is ignored", Sync(RuntimeStaleProviderResult)),
         ("runtime: stop and reopen start from nothing", Sync(RuntimeStopAndReopen)),
@@ -346,17 +346,17 @@ internal static partial class Program
 
         tracker = new PlaybackRequestTracker();
         tracker.BeginRequest(5);
-        Check(Origins(tracker, Native("start-file", 5), Native("file-loaded"), log) == "C,C,C", "A lone load");
-        Check(Origins(tracker, log, Native("end-file", 5), log) == "C,C,C", "The log lines of a file can follow its end");
-        Check(Origins(tracker, log) == "C", "Also in a later drain");
+        Check(Origins(tracker, Native("start-file", 5), Native("file-loaded"), log) == "C,C,U", "A lone load");
+        Check(Origins(tracker, log, Native("end-file", 5), log) == "U,C,U", "The log lines of a file can follow its end");
+        Check(Origins(tracker, log) == "U", "Also in a later drain");
         tracker.BeginRequest(6);
-        Check(Origins(tracker, log) == "E", "Until another file is requested");
-        Check(Origins(tracker, Native("start-file", 6), log) == "C,C", "The previous file ended in an earlier drain");
+        Check(Origins(tracker, log) == "U", "Until another file is requested");
+        Check(Origins(tracker, Native("start-file", 6), log) == "C,U", "The previous file ended in an earlier drain");
 
         tracker.BeginRequest(7);
-        Check(Origins(tracker, Native("file-loaded"), log) == "E,E", "Queued events of the file before");
+        Check(Origins(tracker, Native("file-loaded"), log) == "E,U", "Queued events of the file before");
         Check(Origins(tracker, Native("end-file", 6), Native("start-file", 7), Native("file-loaded"), log) == "E,C,C,U", "A log line in the drain that crossed the boundary");
-        Check(Origins(tracker, log) == "C", "The next drain is unambiguous");
+        Check(Origins(tracker, log) == "U", "Even the next drain is ambiguous");
 
         tracker.BeginRequest(8);
         tracker.BeginRequest(9);
@@ -375,21 +375,21 @@ internal static partial class Program
         var tracker = new PlaybackRequestTracker();
         tracker.BeginRequest(1);
         Origins(tracker, Native("start-file", 1), Native("end-file", 1, "error"));
-        Check(Origins(tracker, log) == "C", "The late line of the same request");
+        Check(Origins(tracker, log) == "U", "The late line of the same request");
 
         Origins(tracker, Native("start-file", 1), Native("end-file", 1, "error"));
         tracker.BeginRequest(2);
         Check(Origins(tracker, Native("start-file", 2), log) == "C,U", "The next drain can hold a line of either file");
-        Check(Origins(tracker, log) == "C", "After it the file is certain");
+        Check(Origins(tracker, log) == "U", "Log ownership remains unknown");
 
         Origins(tracker, Native("end-file", 2));
         tracker.BeginRequest(3);
         Check(Origins(tracker) == "", "A drain without events");
-        Check(Origins(tracker, Native("start-file", 3), log) == "C,C", "Closes the window of the ended file");
+        Check(Origins(tracker, Native("start-file", 3), log) == "C,U", "Empty drains do not prove ownership");
 
         tracker.BeginRequest(4);
         Origins(tracker, Native("end-file", 3), Native("start-file", 4));
-        Check(Origins(tracker, log) == "C", "A file that started after the end also closes it");
+        Check(Origins(tracker, log) == "U", "A later start cannot identify a log line");
     }
 
     private static void TrackerWithoutIds()

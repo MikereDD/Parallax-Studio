@@ -1800,6 +1800,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 foreach (var item in diagnosticEvents)
                 {
                     var message = $"mpv[{item.Prefix}/{item.Level}] {item.Message}";
+                    var logOrigin = item.Kind == "log" ? DescribeOrigin(item, false) : string.Empty;
                     if (item.Level is "error" or "fatal")
                     {
                         // A request that started while these lines are written makes them earlier.
@@ -1807,9 +1808,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         await logger.ErrorAsync(message + DescribeOrigin(item, superseded), cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
                     else if (item.Level is "warn" or "warning")
-                        await logger.WarningAsync(message, cancellationToken).ConfigureAwait(false);
+                        await logger.WarningAsync(message + logOrigin, cancellationToken).ConfigureAwait(false);
                     else
-                        await logger.InfoAsync(message, cancellationToken).ConfigureAwait(false);
+                        await logger.InfoAsync(message + logOrigin, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (providerCheckLoad is long loadId)
