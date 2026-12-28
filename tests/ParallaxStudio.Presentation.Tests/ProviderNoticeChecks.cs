@@ -366,8 +366,19 @@ internal static partial class ViewModelChecks
 
                 backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, "bd:film-b", ++load, PlaybackState.Faulted));
                 check(!vm.IsProviderNoticeVisible, "A failure of another disc must not raise this disc's notice");
-                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
-                check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A staged provider whose disc does not open raises the notice once");
+                // IRV-17: genuine event loss leaves NotObserved + EvidenceIncomplete=true and must not raise the staged notice.
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.NotObserved, keyA, ++load, PlaybackState.Faulted) with
+                {
+                    BluRayRuntime = new(BluRayRuntimeState.NotObserved, load, keyA) { EvidenceIncomplete = true }
+                });
+                check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0,
+                    $"NotObserved with incomplete evidence must not raise the staged provider notice (differs: {differs})");
+                // R4R-O1: LoadFailed with EvidenceIncomplete=true (R3-D1 split-drain output) must still raise the staged notice.
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted) with
+                {
+                    BluRayRuntime = new(BluRayRuntimeState.LoadFailed, load, keyA) { EvidenceIncomplete = true }
+                });
+                check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A staged provider whose disc does not open raises the notice once even with incomplete log evidence");
                 check(vm.ProviderNoticeMessage.Contains("could not be opened", StringComparison.Ordinal) && !vm.ProviderNoticeMessage.Contains("cannot activate", StringComparison.Ordinal), "The failure wording must describe the failure");
                 check(!Regex.IsMatch(vm.ProviderNoticeMessage + vm.ProviderNoticeDetail, "rebuild|restage|reinstall|update MakeMKV|build\\.ps1", RegexOptions.IgnoreCase), "No recovery action may be recommended by default");
                 check(vm.ProviderNoticeDetail.Contains("differs from the installed MakeMKV version", StringComparison.Ordinal) == differs, "A version difference is mentioned only when there is one");
@@ -439,7 +450,8 @@ internal static partial class ViewModelChecks
         ];
         var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), protection)
         {
-            ExternalLinkLauncher = launched.Add
+            ExternalLinkLauncher = launched.Add,
+            OnlineArtworkEnabled = false
         };
         return (vm, backend);
     }

@@ -1,3 +1,5 @@
+using ParallaxStudio.App.Services;
+using ParallaxStudio.App.ViewModels;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
 
@@ -90,6 +92,118 @@ internal static partial class ViewModelChecks
             Require(player.StatusText == "File loading failed: owned failure", "Outcome must read the cause in its own snapshot");
         }
         finally { await player.ShutdownAsync(); }
+
+        // R4R-D1: delayed local-file loads (still Loading after the 3 s navigation wait) must
+        // complete presentation and resume once when the owning Playing snapshot arrives, while
+        // Stop, replacement, delayed failure and late events remain isolated.
+        passed += await RunDelayedFileLoadChecksAsync(Require);
         return passed;
+    }
+
+    private static async Task<int> RunDelayedFileLoadChecksAsync(Action<bool, string> require)
+    {
+        const string slowFile = @"C:\presentation-fixture\slow.mkv";
+        const string secondFile = @"C:\presentation-fixture\second.mkv";
+        var extra = 0;
+        void Assert(bool ok, string msg) { require(ok, msg); extra++; }
+
+        static (MainViewModel Vm, PlaybackDouble Backend, ResumeDouble Resume) NewSlowRig()
+        {
+            var playback = System.Reflection.DispatchProxy.Create<ParallaxStudio.Core.Services.IPlaybackService, PlaybackDouble>();
+            var backend = (PlaybackDouble)(object)playback;
+            var resume = new ResumeDouble();
+            var vm = new MainViewModel(playback, new SettingsDouble(), resume, new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble())
+            {
+                OnlineArtworkEnabled = false
+            };
+            return (vm, backend, resume);
+        }
+
+        // 1. Delayed load with saved resume entry completes and seeks exactly once.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 10 });
+                await vm.OpenPathAsync(slowFile); // finishes after 10x300ms while still Loading
+                Assert(backend.SeekPositions.Count == 0, "No resume seek before Playing");
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 10 });
+                await WaitAsync(() => vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal));
+                // Second Playing snapshot for the same request must not trigger a second resume seek.
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 10, Position = TimeSpan.FromSeconds(121) });
+                await Task.Delay(100);
+                Assert(backend.SeekPositions.Count == 1, $"Delayed load must resume exactly once, got {backend.SeekPositions.Count}");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 2. Delayed load without saved resume entry updates status to Playback active with zero seeks.
+        {
+            var (vm, backend, _) = NewSlowRig();
+            try
+            {
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 11 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 11 });
+                await WaitAsync(() => vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal));
+                Assert(backend.SeekPositions.Count == 0, "No resume seek when no resume entry exists");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 3. Stop during pending loading revokes deferred completion; late Playing is ignored.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 12 });
+                await vm.OpenPathAsync(slowFile);
+                vm.StopCommand.Execute(null);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Stopped, RequestId = 13 });
+                await WaitAsync(() => vm.StatusText == "Playback stopped.");
+                backend.PublishStale(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 12 });
+                await Task.Delay(100);
+                Assert(vm.StatusText == "Playback stopped." && backend.SeekPositions.Count == 0,
+                    $"Stop must cancel pending completion: status='{vm.StatusText}' seeks={backend.SeekPositions.Count}");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 4. Replacement during pending loading revokes old resume and presents only replacement.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 14 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(secondFile, "second") with { State = PlaybackState.Playing, RequestId = 15 });
+                await vm.OpenPathAsync(secondFile);
+                backend.PublishStale(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 14 });
+                await Task.Delay(100);
+                Assert(vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal) && backend.SeekPositions.Count == 0,
+                    $"Replacement must not inherit old resume: status='{vm.StatusText}' seeks={backend.SeekPositions.Count}");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 5. Delayed failure presents File loading failed and never resumes.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 16 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Faulted, RequestId = 16, FailureDetail = "delayed fault" });
+                await WaitAsync(() => vm.StatusText == "File loading failed: delayed fault");
+                Assert(backend.SeekPositions.Count == 0, "Delayed failure must not seek");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        return extra;
     }
 }

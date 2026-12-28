@@ -567,7 +567,9 @@ internal static partial class ViewModelChecks
     }
     private sealed class ResumeDouble : IResumeStore
     {
-        public Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default) => Task.FromResult<ResumeEntry?>(null);
+        public Dictionary<string, ResumeEntry> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default) =>
+            Task.FromResult(Entries.TryGetValue(path, out var entry) ? entry : null);
         public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default) => Task.CompletedTask;
         public Task RemoveAsync(string path, CancellationToken token = default) => Task.CompletedTask;
     }
@@ -600,6 +602,7 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayOpens { get; private set; }
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
+    public List<double> SeekPositions { get; } = [];
     public void Publish(PlaybackSnapshot snapshot)
     {
         Snapshot = snapshot.State == PlaybackState.Faulted && snapshot.FailureDetail == null
@@ -635,6 +638,9 @@ public class PlaybackDouble : DispatchProxy
                 return Task.CompletedTask;
             case "OpenBluRayTitleAsync": BluRayTitleOpens++; return Task.CompletedTask;
             case "OpenDvdAsync": DvdOpens++; return Task.CompletedTask;
+            case "SeekAbsoluteAsync":
+                if (args is { Length: >= 1 } && args[0] is double pos) SeekPositions.Add(pos);
+                return Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;
             default:
                 if (method.ReturnType == typeof(Task)) return Task.CompletedTask;
