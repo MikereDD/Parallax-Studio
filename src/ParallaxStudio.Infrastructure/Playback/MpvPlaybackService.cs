@@ -1776,7 +1776,8 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private void RefreshDiscDecryptionProvider()
     {
         var report = LibMmbdProviderInspector.Inspect(LibMmbdDiscoveryOptions.FromEnvironment());
-        var usable = report.State is LibMmbdProviderState.StaticallyCompatible or LibMmbdProviderState.Active;
+        // Unchanged rule: only a usable installed provider is offered through the variables.
+        var usable = report.InstalledProviderUsable;
         Environment.SetEnvironmentVariable("LIBAACS_PATH", usable ? report.ProviderPath : _originalLibAacsPath, EnvironmentVariableTarget.Process);
         Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", usable ? report.ProviderPath : _originalLibBdPlusPath, EnvironmentVariableTarget.Process);
         _providerReport = report;
@@ -1785,12 +1786,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             : report.Summary;
     }
 
-    /// <summary>True only when this build has activated the provider (development staging).
-    /// A statically compatible provider that this build cannot activate is not available.</summary>
+    /// <summary>True only when a statically valid provider is staged beside this build
+    /// (development staging). An installed provider that is not staged is not available.</summary>
     public bool IsMakeMkvLibMmbdAvailable()
     {
         ConfigureDiscDecryptionProvider();
-        return _providerReport?.IsActive == true;
+        return _providerReport?.IsStaged == true;
     }
 
     public string DiscDecryptionProvider

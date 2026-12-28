@@ -1,9 +1,10 @@
 namespace ParallaxStudio.Core.Models;
 
 /// <summary>
-/// Capability of the optional, user-installed MakeMKV LibMMBD provider, established from
-/// static file evidence only. The provider is never loaded and MakeMKV is never run to
-/// produce this state.
+/// Static capability of the optional, user-installed MakeMKV LibMMBD provider, established from
+/// file evidence only. The provider is never loaded and MakeMKV is never run to produce this
+/// state. No value says that a provider is in use or that a protected disc plays: that is a
+/// separate runtime observation (<see cref="BluRayRuntimeObservation"/>).
 /// </summary>
 public enum LibMmbdProviderState
 {
@@ -14,18 +15,20 @@ public enum LibMmbdProviderState
     /// export surface or MakeMKV x64 backend.</summary>
     PresentButUnusable,
 
-    /// <summary>Every static check passes. Static compatibility only: this is not proof that
-    /// protected Blu-ray playback works, and this build has not activated the provider.</summary>
+    /// <summary>The installed provider passes every static check, but this build has no usable
+    /// staged copy for libbluray to load. Static compatibility only: not proof that protected
+    /// Blu-ray playback works.</summary>
     StaticallyCompatible,
 
-    /// <summary>Statically compatible and staged for this build under the library names
-    /// libbluray loads (development builds staged by build.ps1).</summary>
-    Active
+    /// <summary>The libaacs.dll and libbdplus.dll staged beside this build are themselves a
+    /// statically valid LibMMBD (development builds staged by build.ps1), and a valid MakeMKV
+    /// backend exists. The staged copy does not have to match the installed MakeMKV version.</summary>
+    Staged
 }
 
 /// <summary>Result of one provider inspection.</summary>
 /// <param name="State">The capability state.</param>
-/// <param name="ProviderPath">The selected libmmbd64.dll candidate, if any exists.</param>
+/// <param name="ProviderPath">The selected installed libmmbd64.dll candidate, if any exists.</param>
 /// <param name="BackendPath">The MakeMKV x64 backend (makemkvcon64.exe) that passed static checks, if any.</param>
 /// <param name="CandidatesChecked">Provider candidates in the order they were considered.</param>
 /// <param name="Problems">Reasons the candidate is unusable. Empty unless the state is
@@ -39,17 +42,30 @@ public sealed record LibMmbdProviderReport(
     IReadOnlyList<string> Problems,
     IReadOnlyList<string> Diagnostics)
 {
-    /// <summary>True only when this build can hand the provider to libbluray.</summary>
-    public bool IsActive => State == LibMmbdProviderState.Active;
+    /// <summary>True only when libbluray can find a statically valid provider beside this
+    /// build. It does not say that the provider was loaded or that a disc played.</summary>
+    public bool IsStaged => State == LibMmbdProviderState.Staged;
+
+    /// <summary>The staged libaacs.dll, when the staged pair is a statically valid LibMMBD.</summary>
+    public string? StagedProviderPath { get; init; }
+
+    /// <summary>The valid staged provider and the installed provider are different files, for
+    /// example after a MakeMKV update. Diagnostic information, not evidence of a failure.</summary>
+    public bool StagedDiffersFromInstalled { get; init; }
+
+    /// <summary>The installed provider and backend pass every static check. This alone decides
+    /// whether LIBAACS_PATH/LIBBDPLUS_PATH point at the installed provider.</summary>
+    public bool InstalledProviderUsable { get; init; }
 
     public string Summary => State switch
     {
-        LibMmbdProviderState.Active =>
-            $"MakeMKV LibMMBD active via staged libaacs.dll/libbdplus.dll ({ProviderPath})",
+        LibMmbdProviderState.Staged =>
+            $"MakeMKV LibMMBD staged beside this build ({StagedProviderPath}); static checks only, runtime use is observed separately" +
+            (StagedDiffersFromInstalled ? $"; differs from the installed MakeMKV provider ({ProviderPath}), which is diagnostic information and not a failure" : string.Empty),
         LibMmbdProviderState.StaticallyCompatible =>
-            $"MakeMKV LibMMBD statically compatible but not activated by this build ({ProviderPath}); static checks only, not proof of protected-disc playback",
+            $"MakeMKV LibMMBD statically compatible but not staged for this build ({ProviderPath}); static checks only, not proof of protected-disc playback",
         LibMmbdProviderState.PresentButUnusable =>
-            $"MakeMKV LibMMBD present but unusable ({ProviderPath}): {string.Join("; ", Problems)}",
+            $"MakeMKV LibMMBD present but unusable ({ProviderPath ?? StagedProviderPath}): {string.Join("; ", Problems)}",
         _ => CandidatesChecked.Count == 0
             ? "No MakeMKV LibMMBD provider found"
             : $"No MakeMKV LibMMBD provider found (checked: {string.Join("; ", CandidatesChecked)})"

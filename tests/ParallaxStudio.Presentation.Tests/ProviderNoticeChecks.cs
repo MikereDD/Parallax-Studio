@@ -120,17 +120,17 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
-        // B16: an active (development-staged) provider raises no notice for protected discs.
-        protection.State = LibMmbdProviderState.Active;
+        // B16: a staged (development build) provider raises no notice for protected discs.
+        protection.State = LibMmbdProviderState.Staged;
         (vm, backend) = NewNoticeViewModel(protection, launched);
         try
         {
             var statuses = new List<string>();
             vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.StatusText)) statuses.Add(vm.StatusText); };
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0, "An active provider must not raise the notice");
-            Check(statuses.Any(s => s.StartsWith("Protected Blu-ray provider active", StringComparison.Ordinal)), "An active provider must be reported as active");
-            Check(backend.BluRayOpens == 1, "Playback must be attempted with an active provider");
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0, "A staged provider must not raise the notice");
+            Check(statuses.Any(s => s.StartsWith("Protected Blu-ray provider staged", StringComparison.Ordinal)), "A staged provider must be reported as staged");
+            Check(backend.BluRayOpens == 1, "Playback must be attempted with a staged provider");
         }
         finally { await vm.ShutdownAsync(); }
 
@@ -160,9 +160,9 @@ internal static partial class ViewModelChecks
 
             protection.State = LibMmbdProviderState.StaticallyCompatible;
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            protection.State = LibMmbdProviderState.Active;
+            protection.State = LibMmbdProviderState.Staged;
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            Check(!vm.IsProviderNoticeVisible, "StaticallyCompatible -> Active must clear the obsolete notice");
+            Check(!vm.IsProviderNoticeVisible, "StaticallyCompatible -> Staged must clear the obsolete notice");
             Check(vm.ProviderNoticeShowCount == 1, "Updates and clearing never count as new notices");
         }
         finally { await vm.ShutdownAsync(); }
@@ -172,16 +172,16 @@ internal static partial class ViewModelChecks
         try
         {
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            protection.State = LibMmbdProviderState.Active;
+            protection.State = LibMmbdProviderState.Staged;
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
-            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "Missing -> Active must clear the obsolete notice");
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "Missing -> Staged must clear the obsolete notice");
 
             protection.State = LibMmbdProviderState.PresentButUnusable;
             await PlayDiscAsync(vm, backend, ProtectedDiscB);
             Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "A new disc raises its own notice");
-            protection.State = LibMmbdProviderState.Active;
+            protection.State = LibMmbdProviderState.Staged;
             await PlayDiscAsync(vm, backend, ProtectedDiscB);
-            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "PresentButUnusable -> Active must clear the obsolete notice");
+            Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "PresentButUnusable -> Staged must clear the obsolete notice");
         }
         finally { await vm.ShutdownAsync(); }
 
@@ -205,9 +205,9 @@ internal static partial class ViewModelChecks
             Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeMessage.Contains("passes static checks", StringComparison.Ordinal) && vm.ProviderNoticeShowCount == 1,
                 "A cached browser reopen must update the visible notice without raising it again");
 
-            protection.State = LibMmbdProviderState.Active;
+            protection.State = LibMmbdProviderState.Staged;
             await BrowseAsync(vm, backend, ProtectedDiscA, discoveries);
-            Check(!vm.IsProviderNoticeVisible && vm.BluRayTitles.Count > 0, "A cached browser reopen after the provider becomes active must clear the notice and keep the titles");
+            Check(!vm.IsProviderNoticeVisible && vm.BluRayTitles.Count > 0, "A cached browser reopen after the provider is staged must clear the notice and keep the titles");
         }
         finally { await vm.ShutdownAsync(); }
 

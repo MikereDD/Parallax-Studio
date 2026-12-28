@@ -1184,11 +1184,11 @@ public sealed class MainViewModel : ObservableObject
 
         await _logger.InfoAsync($"Blu-ray protection: {protection.Protection} ({protection.Reason}). Provider: {provider.State}: {provider.Summary}.");
 
-        if (provider.IsActive)
+        if (provider.IsStaged)
         {
             HideProviderNotice();
             if (protection.Protection != BluRayProtection.Unprotected)
-                StatusText = "Protected Blu-ray provider active (development staging). Opening disc...";
+                StatusText = "Protected Blu-ray provider staged. Opening disc...";
             return;
         }
 

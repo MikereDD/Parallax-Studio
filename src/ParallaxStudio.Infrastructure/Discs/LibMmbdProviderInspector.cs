@@ -79,55 +79,145 @@ public static class LibMmbdProviderInspector
             }
         }
 
-        if (provider is null)
+        var staged = InspectStagedPair(options.RuntimeDirectory, diagnostics);
+        if (provider is null && staged is null)
             return new LibMmbdProviderReport(LibMmbdProviderState.Missing, null, null, checkedCandidates,
                 ["no libmmbd64.dll candidate exists"], diagnostics);
 
+        var backend = FindBackend(provider, options, diagnostics);
+        string[] backendProblems = backend is null ? [$"MakeMKV x64 backend ({BackendFileName}) not found"] : [];
+        var installedProblems = provider is null ? [] : ValidateProviderImage(provider);
+        installedProblems.AddRange(backendProblems);
+        var installedUsable = provider is not null && installedProblems.Count == 0;
+
+        // The staged pair is judged on its own content. libbluray loads those files whatever the
+        // installed MakeMKV version is, so a difference is reported but never disqualifies them.
+        var differs = staged is not null && provider is not null && !FilesMatch(provider, staged);
+        if (differs)
+            diagnostics.Add($"the staged provider (SHA-256 {ShortHash(staged!)}) differs from the installed provider (SHA-256 {ShortHash(provider!)}); diagnostic only, not a failure");
+
+        var state = staged is not null
+            ? backend is null ? LibMmbdProviderState.PresentButUnusable : LibMmbdProviderState.Staged
+            : installedUsable ? LibMmbdProviderState.StaticallyCompatible : LibMmbdProviderState.PresentButUnusable;
+        IReadOnlyList<string> problems = state != LibMmbdProviderState.PresentButUnusable ? []
+            : staged is not null ? backendProblems
+            : installedProblems;
+
+        return new LibMmbdProviderReport(state, provider, backend, checkedCandidates, problems, diagnostics)
+        {
+            StagedProviderPath = staged,
+            StagedDiffersFromInstalled = differs,
+            InstalledProviderUsable = installedUsable
+        };
+    }
+
+    /// <summary>
+    /// Structural and export validation of one provider image (PX-B01/PX-B02). The same checks
+    /// apply to the installed provider, to each staged alias and to a module found loaded.
+    /// </summary>
+    internal static List<string> ValidateProviderImage(string path)
+    {
         var problems = new List<string>();
-        var image = PortableExecutableInspector.Inspect(provider);
+        var image = PortableExecutableInspector.Inspect(path);
         if (!image.IsValid)
         {
             problems.Add(image.Problem!);
-        }
-        else
-        {
-            if (image.Machine == PortableExecutableInfo.MachineX86)
-                problems.Add("x86 (32-bit) DLL; the x64 libmmbd64.dll is required");
-            else if (image.Machine != PortableExecutableInfo.MachineX64 || !image.IsPe32Plus)
-                problems.Add($"unsupported architecture (machine 0x{image.Machine:x4}); x64 is required");
-            if (!image.IsDll)
-                problems.Add("not a DLL");
-            // A required name counts only when it resolves to a real exported function (PX-B01).
-            var missingExports = RequiredExports.Where(name => !image.Exports.Contains(name) && !image.InvalidExports.ContainsKey(name)).ToArray();
-            var invalidExports = RequiredExports.Where(name => !image.Exports.Contains(name) && image.InvalidExports.ContainsKey(name))
-                .Select(name => $"{name} ({image.InvalidExports[name]})").ToArray();
-            if (missingExports.Length > 0)
-                problems.Add($"missing required exports: {string.Join(", ", missingExports)}");
-            if (invalidExports.Length > 0)
-                problems.Add($"required exports without a valid exported function: {string.Join("; ", invalidExports)}");
+            return problems;
         }
 
-        var backend = FindBackend(provider, options, diagnostics);
-        if (backend is null)
-            problems.Add($"MakeMKV x64 backend ({BackendFileName}) not found");
-
-        if (problems.Count > 0)
-            return new LibMmbdProviderReport(LibMmbdProviderState.PresentButUnusable, provider, backend, checkedCandidates, problems, diagnostics);
-
-        var staged = FilesMatch(provider, Path.Combine(options.RuntimeDirectory, "libaacs.dll")) &&
-                     FilesMatch(provider, Path.Combine(options.RuntimeDirectory, "libbdplus.dll"));
-        diagnostics.Add(staged
-            ? "libaacs.dll and libbdplus.dll staged beside this build are byte-identical to the provider"
-            : "this build has no staged libaacs.dll/libbdplus.dll aliases for the provider");
-
-        return new LibMmbdProviderReport(
-            staged ? LibMmbdProviderState.Active : LibMmbdProviderState.StaticallyCompatible,
-            provider, backend, checkedCandidates, [], diagnostics);
+        if (image.Machine == PortableExecutableInfo.MachineX86)
+            problems.Add("x86 (32-bit) DLL; the x64 libmmbd64.dll is required");
+        else if (image.Machine != PortableExecutableInfo.MachineX64 || !image.IsPe32Plus)
+            problems.Add($"unsupported architecture (machine 0x{image.Machine:x4}); x64 is required");
+        if (!image.IsDll)
+            problems.Add("not a DLL");
+        // A required name counts only when it resolves to a real exported function (PX-B01).
+        var missingExports = RequiredExports.Where(name => !image.Exports.Contains(name) && !image.InvalidExports.ContainsKey(name)).ToArray();
+        var invalidExports = RequiredExports.Where(name => !image.Exports.Contains(name) && image.InvalidExports.ContainsKey(name))
+            .Select(name => $"{name} ({image.InvalidExports[name]})").ToArray();
+        if (missingExports.Length > 0)
+            problems.Add($"missing required exports: {string.Join(", ", missingExports)}");
+        if (invalidExports.Length > 0)
+            problems.Add($"required exports without a valid exported function: {string.Join("; ", invalidExports)}");
+        return problems;
     }
 
-    private static string? FindBackend(string provider, LibMmbdDiscoveryOptions options, List<string> diagnostics)
+    /// <summary>
+    /// Returns the staged libaacs.dll path when libaacs.dll and libbdplus.dll beside this build
+    /// are the same statically valid LibMMBD; otherwise null, with the reason as a diagnostic.
+    /// Standard libaacs/libbdplus never qualify: each lacks the other's exports and mmbd_open.
+    /// </summary>
+    private static string? InspectStagedPair(string runtimeDirectory, List<string> diagnostics)
     {
-        var providerDirectory = Path.GetDirectoryName(provider);
+        var aacs = Path.Combine(runtimeDirectory, "libaacs.dll");
+        var bdPlus = Path.Combine(runtimeDirectory, "libbdplus.dll");
+        if (!File.Exists(aacs) || !File.Exists(bdPlus))
+        {
+            diagnostics.Add("this build has no staged libaacs.dll/libbdplus.dll pair");
+            return null;
+        }
+
+        foreach (var alias in new[] { aacs, bdPlus })
+        {
+            var problems = ValidateProviderImage(alias);
+            if (problems.Count == 0) continue;
+            diagnostics.Add($"{Path.GetFileName(alias)} beside this build is not a usable LibMMBD: {string.Join("; ", problems)}");
+            return null;
+        }
+
+        if (!FilesMatch(aacs, bdPlus))
+        {
+            diagnostics.Add("libaacs.dll and libbdplus.dll beside this build are different LibMMBD files; a staged pair must be identical");
+            return null;
+        }
+
+        DescribeStagingMarker(runtimeDirectory, aacs, diagnostics);
+        return aacs;
+    }
+
+    // The libmmbd.staged marker records where build.ps1 took the provider from. It describes
+    // origin, not capability, so a missing or different marker is only a diagnostic.
+    private static void DescribeStagingMarker(string runtimeDirectory, string staged, List<string> diagnostics)
+    {
+        try
+        {
+            var marker = Path.Combine(runtimeDirectory, "libmmbd.staged");
+            if (!File.Exists(marker))
+            {
+                diagnostics.Add("the staged provider has no libmmbd.staged marker; its origin is not recorded");
+                return;
+            }
+
+            var recorded = File.ReadLines(marker).Take(16)
+                .FirstOrDefault(line => line.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))?["sha256=".Length..].Trim();
+            diagnostics.Add(string.Equals(recorded, FullHash(staged), StringComparison.OrdinalIgnoreCase)
+                ? "the staged provider matches its libmmbd.staged marker"
+                : "the staged provider does not match the SHA-256 in its libmmbd.staged marker; its origin is uncertain");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            diagnostics.Add($"the libmmbd.staged marker could not be read ({ex.GetType().Name})");
+        }
+    }
+
+    private static string? FullHash(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static string ShortHash(string path) => FullHash(path)?[..12] ?? "unavailable";
+
+    private static string? FindBackend(string? provider, LibMmbdDiscoveryOptions options, List<string> diagnostics)
+    {
+        var providerDirectory = provider is null ? null : Path.GetDirectoryName(provider);
         var candidates = new List<string>();
         if (!string.IsNullOrEmpty(providerDirectory)) candidates.Add(Path.Combine(providerDirectory, BackendFileName));
         candidates.AddRange(options.InstalledBackendCandidates.Select(SafeFullPath));

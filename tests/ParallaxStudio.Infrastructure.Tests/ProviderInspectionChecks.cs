@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Infrastructure.Discs;
@@ -8,7 +9,8 @@ using ParallaxStudio.Infrastructure.Playback;
 namespace ParallaxStudio.Infrastructure.Tests;
 
 /// <summary>
-/// 1.0-dev.5.7: static LibMMBD provider inspection and Blu-ray protection classification.
+/// Static LibMMBD provider inspection (1.0-dev.5.7), independent validation of the staged
+/// provider (1.0-dev.5.8) and Blu-ray protection classification.
 /// Every provider and backend fixture is a synthetic PE header built by <see cref="SyntheticPe"/>;
 /// no MakeMKV binary is copied, loaded or executed, and no physical disc is accessed.
 /// </summary>
@@ -28,9 +30,17 @@ internal static partial class Program
         ("provider: 32-bit backend is not accepted as the x64 backend", Sync(ProviderBackend32Bit)),
         ("provider: backend is found from installed locations, not only beside the DLL", Sync(ProviderBackendFromInstallLocation)),
         ("provider: supporting backend DLLs are diagnostics only", Sync(ProviderSupportingFilesAreDiagnostics)),
-        ("provider: complete fixture is statically compatible, never ready or active", Sync(ProviderStaticallyCompatible)),
-        ("provider: byte-identical staged aliases make the provider active", Sync(ProviderActiveWhenStaged)),
-        ("provider: mismatched staged aliases stay statically compatible", Sync(ProviderMismatchedAliases)),
+        ("provider: complete fixture is statically compatible, never ready or staged", Sync(ProviderStaticallyCompatible)),
+        ("staged: a valid staged pair is Staged", Sync(StagedPairIsStaged)),
+        ("staged: a MakeMKV update keeps a valid staged provider", Sync(StagedSurvivesMakeMkvUpdate)),
+        ("staged: a MakeMKV update while Parallax runs keeps the staged provider", Sync(StagedSurvivesUpdateWhileRunning)),
+        ("staged: valid pair with an absent installed DLL", Sync(StagedWithoutInstalledDll)),
+        ("staged: valid pair with an unusable installed DLL", Sync(StagedWithUnusableInstalledDll)),
+        ("staged: a valid x64 backend is always required", Sync(StagedNeedsBackend)),
+        ("staged: standard libaacs/libbdplus never qualify", Sync(StandardLibrariesAreNotStaged)),
+        ("staged: missing, mixed or different aliases never qualify", Sync(PartialStagingIsNotStaged)),
+        ("staged: PX-B01/PX-B02 corruption in the aliases never qualifies", Sync(CorruptAliasesAreNeverStaged)),
+        ("staged: the staging marker describes origin only", Sync(StagingMarkerIsOriginOnly)),
         ("provider: configured path is honored before install locations", Sync(ProviderConfiguredHonored)),
         ("provider: service re-evaluates install, change and removal", Sync(ProviderRefresh)),
         ("provider: inspection leaves the candidate unlocked and unchanged", Sync(ProviderNotLockedOrChanged)),
@@ -69,7 +79,7 @@ internal static partial class Program
         using var fixture = new ProviderFixture();
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
         Check(report.State == LibMmbdProviderState.Missing, $"Expected Missing, got {report.State}");
-        Check(!report.IsActive && report.ProviderPath is null, "Missing must not claim a provider");
+        Check(!report.IsStaged && report.ProviderPath is null, "Missing must not claim a provider");
         Check(report.CandidatesChecked.Count == 1 && report.CandidatesChecked[0] == fixture.ProviderPath, "Missing must list the candidates checked");
         Check(report.Summary.Contains("No MakeMKV LibMMBD provider found", StringComparison.Ordinal), "Missing summary must say no provider was found");
         CheckNoReadinessClaim(report);
@@ -190,40 +200,162 @@ internal static partial class Program
         File.WriteAllBytes(Path.Combine(fixture.InstallDirectory, "libdriveio64.dll"), [1]);
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
         Check(report.State == LibMmbdProviderState.StaticallyCompatible, $"Expected StaticallyCompatible, got {report.State}: {string.Join("; ", report.Problems)}");
-        Check(!report.IsActive, "Static compatibility must not be active");
+        Check(!report.IsStaged, "Static compatibility must not be staged");
         Check(report.ProviderPath == fixture.ProviderPath && report.BackendPath == fixture.BackendPath, "Provider and backend paths must be reported");
         Check(report.Summary.Contains("static checks only, not proof of protected-disc playback", StringComparison.Ordinal), "Static compatibility must be qualified");
-        Check(report.Summary.Contains("not activated by this build", StringComparison.Ordinal), "Static compatibility must say it is not activated");
+        Check(report.Summary.Contains("not staged for this build", StringComparison.Ordinal), "Static compatibility must say it is not staged");
         CheckNoReadinessClaim(report);
     }
 
-    private static void ProviderActiveWhenStaged()
+    private static void StagedPairIsStaged()
     {
-        using var fixture = new ProviderFixture();
-        var provider = CompleteProvider();
-        fixture.WriteProvider(provider);
-        fixture.WriteBackend(X64Backend());
-        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), provider);
-        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libbdplus.dll"), provider);
+        using var fixture = StagedFixture(CompleteProvider(), CompleteProvider());
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
-        Check(report.State == LibMmbdProviderState.Active && report.IsActive, $"Expected Active, got {report.State}");
-        Check(report.Summary.StartsWith("MakeMKV LibMMBD active via staged libaacs.dll/libbdplus.dll", StringComparison.Ordinal), "The development staging summary must be preserved");
+        ExpectStaged(fixture, report, differs: false);
+        Check(report.InstalledProviderUsable, "The installed provider is usable in the control");
     }
 
-    private static void ProviderMismatchedAliases()
+    // The defect: before 1.0-dev.5.8 this case reported that the build "cannot activate" the provider.
+    private static void StagedSurvivesMakeMkvUpdate()
+    {
+        using var fixture = StagedFixture(CompleteProvider(), CompleteProvider("export_added_by_update"));
+        var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+        ExpectStaged(fixture, report, differs: true);
+        Check(report.Problems.Count == 0, "A version difference is not a problem");
+        Check(report.Diagnostics.Any(d => d.Contains("differs from the installed provider", StringComparison.Ordinal) && d.Contains("not a failure", StringComparison.Ordinal)),
+            "The difference must be reported as a diagnostic");
+        Check(!Regex.IsMatch(report.Summary, "rebuild|restage|reinstall|build\\.ps1", RegexOptions.IgnoreCase), "A difference must not recommend a rebuild or restage");
+    }
+
+    private static void StagedSurvivesUpdateWhileRunning()
+    {
+        using var fixture = StagedFixture(CompleteProvider(), CompleteProvider());
+        var service = new BluRayProtectionService(() => fixture.Options());
+        ExpectStaged(fixture, service.InspectProvider(), differs: false);
+        fixture.WriteProvider(CompleteProvider("export_added_by_update"));
+        ExpectStaged(fixture, service.InspectProvider(), differs: true);
+        fixture.WriteProvider(CompleteProvider());
+        ExpectStaged(fixture, service.InspectProvider(), differs: false);
+    }
+
+    private static void StagedWithoutInstalledDll()
+    {
+        using var fixture = StagedFixture(CompleteProvider(), installed: null);
+        var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+        ExpectStaged(fixture, report, differs: false);
+        Check(report.ProviderPath is null && !report.InstalledProviderUsable, "An absent installed provider must not be claimed as usable");
+    }
+
+    private static void StagedWithUnusableInstalledDll()
+    {
+        using var fixture = StagedFixture(CompleteProvider(), SyntheticPe.Build(SyntheticPe.X86, dll: true, LibMmbdProviderInspector.RequiredExports));
+        var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+        ExpectStaged(fixture, report, differs: true);
+        Check(!report.InstalledProviderUsable, "An x86 installed provider must not be offered through LIBAACS_PATH");
+    }
+
+    private static void StagedNeedsBackend()
+    {
+        foreach (var installed in new[] { CompleteProvider(), CompleteProvider("export_added_by_update"), null })
+        {
+            using var fixture = StagedFixture(CompleteProvider(), installed);
+            File.Delete(fixture.BackendPath);
+            var missing = LibMmbdProviderInspector.Inspect(fixture.Options());
+            Check(missing.State == LibMmbdProviderState.PresentButUnusable && missing.Problems.Any(p => p.Contains("makemkvcon64.exe", StringComparison.Ordinal)),
+                $"A staged provider without the backend is unusable, got {missing.State}");
+            fixture.WriteBackend(SyntheticPe.Build(SyntheticPe.X86, dll: false, []));
+            Check(LibMmbdProviderInspector.Inspect(fixture.Options()).State == LibMmbdProviderState.PresentButUnusable, "An x86 backend must not support a staged provider");
+        }
+    }
+
+    private static void StandardLibrariesAreNotStaged()
+    {
+        var aacs = SyntheticPe.Build(SyntheticPe.X64, dll: true, [.. LibMmbdProviderInspector.RequiredExports.Where(e => e.StartsWith("aacs_", StringComparison.Ordinal))]);
+        var bdPlus = SyntheticPe.Build(SyntheticPe.X64, dll: true, [.. LibMmbdProviderInspector.RequiredExports.Where(e => e.StartsWith("bdplus_", StringComparison.Ordinal))]);
+        ExpectNotStaged(aacs, bdPlus, "libaacs.dll beside this build is not a usable LibMMBD");
+        // Every libaacs/libbdplus entry point without the LibMMBD marker export is still not LibMMBD.
+        var unmarked = SyntheticPe.Build(SyntheticPe.X64, dll: true, [.. LibMmbdProviderInspector.RequiredExports.Where(e => e != "mmbd_open")]);
+        ExpectNotStaged(unmarked, unmarked, "mmbd_open");
+    }
+
+    private static void PartialStagingIsNotStaged()
+    {
+        var bdPlus = SyntheticPe.Build(SyntheticPe.X64, dll: true, ["bdplus_init"]);
+        ExpectNotStaged(CompleteProvider(), null, "no staged libaacs.dll/libbdplus.dll pair");
+        ExpectNotStaged(null, CompleteProvider(), "no staged libaacs.dll/libbdplus.dll pair");
+        ExpectNotStaged(CompleteProvider(), bdPlus, "libbdplus.dll beside this build is not a usable LibMMBD");
+        ExpectNotStaged(CompleteProvider(), CompleteProvider("other"), "must be identical");
+    }
+
+    private static void CorruptAliasesAreNeverStaged()
+    {
+        var zeroRva = MappedProvider();
+        SetFunctionRva(zeroRva, "aacs_open2", 0);
+        var ordinal = MappedProvider();
+        SyntheticPe.WriteU16(ordinal, SyntheticPe.OrdinalTable(MappedExports.Length) + 2 * SyntheticPe.IndexOf(MappedExports, "aacs_open2"), ushort.MaxValue);
+        var noTable = MappedProvider();
+        SyntheticPe.WriteU32(noTable, SyntheticPe.ExportRaw + 20, 0);
+        SyntheticPe.WriteU32(noTable, SyntheticPe.ExportRaw + 28, 0);
+        var data = MappedProvider();
+        SetFunctionRva(data, "aacs_open2", SyntheticPe.ExportRva);
+        var outside = MappedProvider();
+        SetFunctionRva(outside, "aacs_open2", 0x00F0_0000);
+        var pe32 = MappedProvider();
+        SyntheticPe.WriteU16(pe32, SyntheticPe.Optional, 0x10b);
+        var x86 = SyntheticPe.Build(SyntheticPe.X86, dll: true, LibMmbdProviderInspector.RequiredExports);
+        var executable = SyntheticPe.Build(SyntheticPe.X64, dll: false, LibMmbdProviderInspector.RequiredExports);
+        // The installed provider is valid throughout, so only the aliases can decide the state.
+        foreach (var alias in new[] { zeroRva, ordinal, noTable, data, outside, pe32, x86, executable, MappedProvider()[..0x180], Encoding.ASCII.GetBytes("text") })
+            ExpectNotStaged(alias, alias, "is not a usable LibMMBD");
+    }
+
+    private static void StagingMarkerIsOriginOnly()
+    {
+        var provider = CompleteProvider();
+        using var fixture = StagedFixture(provider, provider);
+        var marker = Path.Combine(fixture.RuntimeDirectory, "libmmbd.staged");
+        void Expect(string diagnostic)
+        {
+            var report = LibMmbdProviderInspector.Inspect(fixture.Options());
+            ExpectStaged(fixture, report, differs: false);
+            Check(report.Diagnostics.Any(d => d.Contains(diagnostic, StringComparison.Ordinal)), $"Expected '{diagnostic}', got: {string.Join("; ", report.Diagnostics)}");
+        }
+
+        Expect("its origin is not recorded");
+        File.WriteAllText(marker, $"provider=C:\\x\\libmmbd64.dll\r\nsha256={Convert.ToHexString(SHA256.HashData(provider))}\r\n");
+        Expect("matches its libmmbd.staged marker");
+        File.WriteAllText(marker, "sha256=00");
+        Expect("its origin is uncertain");
+    }
+
+    private static ProviderFixture StagedFixture(byte[] staged, byte[]? installed)
+    {
+        var fixture = new ProviderFixture();
+        if (installed is not null) fixture.WriteProvider(installed);
+        fixture.WriteBackend(X64Backend());
+        StageAliases(fixture, staged);
+        return fixture;
+    }
+
+    private static void ExpectStaged(ProviderFixture fixture, LibMmbdProviderReport report, bool differs)
+    {
+        Check(report.State == LibMmbdProviderState.Staged && report.IsStaged, $"Expected Staged, got {report.State}: {string.Join("; ", report.Problems)}");
+        Check(report.StagedProviderPath == Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), "The staged file must be identified");
+        Check(report.StagedDiffersFromInstalled == differs, $"StagedDiffersFromInstalled must be {differs}");
+        Check(report.Summary.Contains("static checks only", StringComparison.Ordinal), "Staged must be qualified as static evidence");
+        CheckNoReadinessClaim(report);
+    }
+
+    private static void ExpectNotStaged(byte[]? aacs, byte[]? bdPlus, string diagnostic)
     {
         using var fixture = new ProviderFixture();
         fixture.WriteProvider(CompleteProvider());
         fixture.WriteBackend(X64Backend());
-        var other = CompleteProvider("extra_export");
-        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), other);
-        File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libbdplus.dll"), other);
+        if (aacs is not null) File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), aacs);
+        if (bdPlus is not null) File.WriteAllBytes(Path.Combine(fixture.RuntimeDirectory, "libbdplus.dll"), bdPlus);
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
-        Check(report.State == LibMmbdProviderState.StaticallyCompatible, "Aliases that differ from the provider must not activate it");
-
-        File.Copy(fixture.ProviderPath, Path.Combine(fixture.RuntimeDirectory, "libaacs.dll"), overwrite: true);
-        report = LibMmbdProviderInspector.Inspect(fixture.Options());
-        Check(report.State == LibMmbdProviderState.StaticallyCompatible, "Both aliases must match before the provider is active");
+        Check(report.State == LibMmbdProviderState.StaticallyCompatible && !report.IsStaged && report.StagedProviderPath is null, $"Expected StaticallyCompatible, got {report.State}");
+        Check(report.Diagnostics.Any(d => d.Contains(diagnostic, StringComparison.Ordinal)), $"Expected '{diagnostic}', got: {string.Join("; ", report.Diagnostics)}");
     }
 
     private static void ProviderConfiguredHonored()
@@ -292,7 +424,7 @@ internal static partial class Program
         var report = LibMmbdProviderInspector.Inspect(fixture.Options());
         Check(report.State == LibMmbdProviderState.StaticallyCompatible, $"A coherent export table must be compatible, got {report.State}: {string.Join("; ", report.Problems)}");
         StageAliases(fixture, File.ReadAllBytes(fixture.ProviderPath));
-        Check(LibMmbdProviderInspector.Inspect(fixture.Options()).State == LibMmbdProviderState.Active, "The coherent control with matching aliases must be active");
+        Check(LibMmbdProviderInspector.Inspect(fixture.Options()).State == LibMmbdProviderState.Staged, "The coherent control with matching aliases must be staged");
     }
 
     private static void ExportZeroFunctionRva()
@@ -426,7 +558,7 @@ internal static partial class Program
             $"Expected a backend rejection containing '{reason}', got: {string.Join("; ", report.Diagnostics)}");
         StageAliases(fixture, provider);
         var staged = LibMmbdProviderInspector.Inspect(fixture.Options());
-        Check(staged.State == LibMmbdProviderState.PresentButUnusable, $"A malformed backend must never contribute to Active, got {staged.State}");
+        Check(staged.State == LibMmbdProviderState.PresentButUnusable, $"A malformed backend must never contribute to Staged, got {staged.State}");
     }
 
     private static void StageAliases(ProviderFixture fixture, byte[] bytes)
