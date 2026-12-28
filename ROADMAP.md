@@ -185,7 +185,7 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: implemented in v1.0-dev.5.8. Findings F1 to F3 of the independent review are corrected. Acceptance of public builds with and without an available provider, and closure review, are pending.
+Status: implemented in v1.0-dev.5.8. Findings F1 to F3 and R1-D1 of the independent reviews are corrected. Acceptance of public builds with and without an available provider, and closure review, are pending.
 
 - [x] Validate the staged `libaacs.dll`/`libbdplus.dll` themselves, so a MakeMKV update no longer makes a working provider look unusable
 - [x] Report a staged provider that differs from the installed MakeMKV version as diagnostic information, not as a failure
@@ -194,7 +194,18 @@ Status: implemented in v1.0-dev.5.8. Findings F1 to F3 of the independent review
 - [x] Log the provider module that is actually loaded, not only the files that are present
 - [x] Report an installed provider that is not staged without predicting whether a disc plays (F1)
 - [x] Attribute playback events to a request by libmpv entry id (F2) and treat lost event history as incomplete evidence (F3)
+- [x] Use an error as the cause of a failure only when it belongs to the current request; keep and mark every other error in the log (R1-D1)
 - [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows
+
+### SUP-4 — Indexed Blu-ray titles without a playlist name
+
+Status: recorded, not started. Needs its own authorization. This is an inherited limitation, not part of SUP-3.
+
+MakeMKV names some bonus titles by their stream file (`.m2ts`) instead of a playlist (`.mpls`). The title mapping treats that name as a playlist, finds no matching libbluray edition and refuses the title before playback. On the disc tested, titles 11 (`00008.m2ts`) and 8 (`00005.m2ts`) are refused, while title 2 (`01004.mpls`) resolves and plays. The refusal is deliberate behavior on uncertain evidence; replacing the extension, assuming equal numbers or forcing a runtime match is not safe.
+
+- [ ] Keep the source file name separate from a validated playlist name
+- [ ] Define which evidence is enough for a stream-only title, and keep refusing ambiguous or conflicting matches
+- [ ] Find out separately why a loading indication can remain visible after a refusal (open question, cause not established)
 
 ## v1.0 — Stable
 

@@ -63,7 +63,13 @@ Since 1.0-dev.5.8 the playback service records what it observes for each Blu-ray
 
 Only real playback counts towards the 10 seconds. Seeks, chapter jumps, pauses, buffering, stalls, gaps between polls and events from an earlier load earn nothing. Playback confirmed describes this disc in this session. It is not evidence of sustained playback, of UHD support in general or of other discs.
 
-**Attribution.** `loadfile` returns a playlist entry id that libmpv never reuses, and the start and end events of a file carry the same id. Only events proven to belong to the newest request count for or against it. Events of a replaced or stopped file are ignored, including for the playback state. A file-loaded event has no id and belongs to the file that started last. Log messages have no id either, and libmpv delivers them after its queued events, so a problem logged in the same poll in which the file changed cannot be attributed. If libmpv returns no ids, playback works but nothing is confirmed.
+**Attribution.** `loadfile` returns a playlist entry id that libmpv never reuses, and the start and end events of a file carry the same id. Only events proven to belong to the newest request count for or against it. Events of a replaced or stopped file are ignored, including for the playback state. A file-loaded event has no id and belongs to the file that started last. Log messages have no id either, and libmpv delivers them after its queued events, so a problem logged in the same poll in which the file changed cannot be attributed. libmpv can also log an error just after the end event of its file; if the next file starts in the poll directly after that end, a line in that poll cannot be attributed either. If libmpv returns no ids, playback works but nothing is confirmed.
+
+**Cause of a failure.** The message shown for a failed disc or title uses only an error proven to belong to the current request, or the result of the title verification. It is cleared when that request ends: on stop, on every new open, and also when libmpv refuses the new request. Otherwise the message is generic and points to the log. Every error stays in the log. Lines that are not a confirmed cause end with one of these marks:
+
+- `[not from the current request]`: logged by an earlier, stopped or replaced request, or before the current file started.
+- `[unattributed: may belong to another request]`: the file is not certain. Without entry ids this applies to every error.
+- `[log messages were lost, not a playback error]`: libmpv dropped log messages.
 
 **Incomplete evidence.** When libmpv reports that it dropped events or log messages, or a problem cannot be attributed, the evidence for the load is marked incomplete:
 

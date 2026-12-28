@@ -8,6 +8,7 @@
 - reports an installed provider that is not staged as exactly that. The notice no longer says that a build cannot activate it, because a public build has been observed using an installed provider. An open notice also says when a provider is loaded and when the disc could not be opened (independent review F1)
 - attributes start, load, end and error events to a playback request by libmpv's playlist entry id. Late events of a replaced, retried or stopped file can no longer be taken for the new one, for the runtime observation or for the playback state (independent review F2)
 - handles libmpv's event-queue overflow and dropped log messages as incomplete evidence: such a load is never confirmed afterwards, an earlier confirmation is marked, and neither is reported as a playback error (independent review F3)
+- shows an error as the cause of a failure only when it is proven to belong to the current request. The cause is cleared whenever a request ends, and assigned in the same step that attributes the error. An error of an earlier disc, or one that cannot be attributed, no longer explains the failure of the next disc; it stays in the log and is marked there. Without an attributed cause the generic message points to the log (independent review R1-D1)
 - records physical UHD playback of one disc on one drive as reproducible; UHD is not qualified
 - public packages are unchanged in what they include: no MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Protected Blu-ray playback in public builds depends on the machine and is not guaranteed
 
