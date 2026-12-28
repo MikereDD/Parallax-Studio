@@ -199,6 +199,9 @@ internal static partial class Program
         await rig.Mpv.DrainedAsync(3);
         Check(rig.Runtime.State == BluRayRuntimeState.NotObserved && rig.Runtime.DiscKey is null, $"After stop, got {rig.Runtime}");
         Check(rig.Service.Snapshot.State != PlaybackState.Faulted, "A late failure must not fault a stopped player");
+        rig.Mpv.Log("error", "bd", "late line of the stopped load");
+        await rig.Mpv.DrainedAsync(3);
+        Check(rig.Service.LastPlaybackError is null, $"An earlier file's error is not a cause for later playback, got {rig.Service.LastPlaybackError}");
         rig.Mpv.Hold = true;
         var second = await rig.OpenAsync(second: true);
         rig.Mpv.Hold = false;
@@ -303,6 +306,10 @@ internal static partial class Program
         await rig.Mpv.DrainedAsync(3);
         rig.Expect(BluRayRuntimeState.PlaybackConfirmed, rig.KeyA, "What was observed stays observed");
         Check(Incomplete(rig.Runtime), "Later evidence for this load must be marked incomplete");
+        rig.Mpv.Log("fatal", "overflow", "log message buffer overflow: 9 messages skipped");
+        await rig.Mpv.DrainedAsync(3);
+        rig.Expect(BluRayRuntimeState.PlaybackConfirmed, rig.KeyA, "Dropped log messages are not an error either");
+        Check(rig.Service.LastPlaybackError is null, "Dropped messages must not be reported as the cause of a failure");
     }
 
     private static async Task NoEntryIdsAsync()
