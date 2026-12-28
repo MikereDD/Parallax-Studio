@@ -1,3 +1,13 @@
+## 1.0-dev.5.8 — Blu-ray Provider Capability Reporting
+
+- fixes a working staged LibMMBD being reported as one "this Parallax Studio build cannot activate" after a MakeMKV update. The staged `libaacs.dll`/`libbdplus.dll` pair is now validated on its own content, with the existing PE, export and backend checks, instead of being compared with the installed `libmmbd64.dll`. A difference is logged as diagnostic information
+- replaces the Active state with **Staged**. Static states no longer claim that a provider is in use
+- adds a runtime observation per Blu-ray load: Not observed, Provider loaded, Playback confirmed, Load failed or Playback errors. Confirmation needs a loaded module identified as LibMMBD and 10 seconds of clean playback of the same load; seeks, pauses, buffering and earlier loads do not count. It is never saved
+- clears a visible protected-Blu-ray notice only after confirmed playback of the same disc. With a staged provider the notice appears only if the disc fails to open, and it does not recommend rebuilding
+- logs the provider module found in the Parallax process, and labels the native library lines as file checks
+- records physical UHD playback of one disc on one drive as reproducible; UHD is not qualified
+- public packages are unchanged in what they include: no MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss, and protected Blu-ray playback in public builds remains a documented limitation
+
 ## 1.0-dev.5.7 — Interim LibMMBD Detection and Protected Blu-ray Notice
 
 ### Blu-ray

@@ -185,12 +185,13 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: allocated to v1.0-dev.5.8, in progress.
+Status: implemented in v1.0-dev.5.8. Owner acceptance on a physical disc and independent review are pending.
 
-- [ ] Inspect the staged `libaacs.dll`/`libbdplus.dll` themselves. A staged LibMMBD that differs from the installed MakeMKV version is currently reported as "cannot activate it", even though libbluray can load it
-- [ ] Report a distinct "staged provider differs from the installed MakeMKV version" state
-- [ ] Clear the notice for the current disc and session only after confirmed playback progress, never on file load alone and never by suppressing it unconditionally
-- [ ] Log the provider module that is actually loaded, not only the files that are present
+- [x] Validate the staged `libaacs.dll`/`libbdplus.dll` themselves, so a MakeMKV update no longer makes a working provider look unusable
+- [x] Report a staged provider that differs from the installed MakeMKV version as diagnostic information, not as a failure
+- [x] Separate static provider state from what is observed at runtime for one disc and load
+- [x] Clear the notice for the current disc and session only after an identified provider and 10 seconds of clean playback, never on file load alone and never by suppressing it unconditionally
+- [x] Log the provider module that is actually loaded, not only the files that are present
 - [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows
 
 ## v1.0 — Stable

@@ -48,6 +48,7 @@ The suitability of these components and the right to use them are your responsib
 
 See `CHANGELOG.md` in the source repository for the full history. Highlights:
 
+- Protected-Blu-ray notice clears after confirmed playback of the disc, and provider status is reported more accurately
 - Nonblocking protected-Blu-ray notice with static LibMMBD provider checks; unprotected Blu-rays no longer require `KEYDB.cfg`
 - Uninstall removes only installed files, and installing into the user-data folder is refused
 - First Windows installer and portable ZIP
