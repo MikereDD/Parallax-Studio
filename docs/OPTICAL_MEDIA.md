@@ -49,7 +49,7 @@ Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a use
 
 ## UHD Blu-ray status
 
-**Initial physical UHD playback demonstrated — formal validation pending.** On 2026-12-27 a 1.0-dev.5.7 development build with staged LibMMBD aliases played one physical UHD disc. The remaining checks are listed under SUP-2 in [ROADMAP.md](../ROADMAP.md). Public builds do not activate a provider, so this result does not apply to them.
+**Initial physical UHD playback demonstrated — formal validation pending.** On 2026-12-27 a 1.0-dev.5.7 development build with staged LibMMBD aliases played one physical UHD disc, and played it again after an application restart. The remaining checks are listed under SUP-2 in [ROADMAP.md](../ROADMAP.md). Public builds do not activate a provider, so this result does not apply to them.
 
 The protected-disc notice appeared even though playback succeeded. The provider inspector reports **Active** only when the staged aliases are byte-identical to the currently installed `libmmbd64.dll`. MakeMKV had been updated after the aliases were staged, so the comparison failed and the state fell back to **Statically compatible**. libbluray does not make that comparison: it loads whatever `libaacs.dll` is beside the application. **Statically compatible** therefore means "not confirmed as active", not "cannot play".
 

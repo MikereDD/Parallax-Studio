@@ -165,7 +165,7 @@ Design constraints:
 
 Status: **Initial physical UHD playback demonstrated — formal validation pending.**
 
-One physical UHD disc (*Akira*, 3840×2160 HEVC Main 10, PQ source, Japanese Dolby TrueHD 5.1, 22 chapters, 2:04:19) played in a 1.0-dev.5.7 development build on 2026-12-27, including seeking and PGS subtitles. This is one observation, not a support claim. See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md).
+One physical UHD disc (*Akira*, 3840×2160 HEVC Main 10, PQ source, Japanese Dolby TrueHD 5.1, 22 chapters, 2:04:19) played in a 1.0-dev.5.7 development build on 2026-12-27, including seeking and PGS subtitles. After an application restart the owner confirmed picture, sound, seeking, English subtitles and stability again on the same LG BU40N drive (firmware 1.00). Playback of this disc is reproducible on that setup. This is not UHD qualification or a support claim. See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md).
 
 - [ ] Sustained playback
 - [ ] Additional UHD discs
@@ -173,9 +173,9 @@ One physical UHD disc (*Akira*, 3840×2160 HEVC Main 10, PQ source, Japanese Dol
 - [ ] Audio track switching
 - [ ] Actual audio output format (the first session opened a stereo output)
 - [ ] Actual HDR display output
-- [ ] Reproducibility after application restart
+- [x] Reproducibility after application restart (one disc, one drive; owner-confirmed 2026-12-27)
 - [ ] Reproducibility across development and installed builds
-- [ ] Runtime provider identification (loaded modules captured during playback)
+- [x] Runtime provider identification (staged LibMMBD module and MakeMKV backend process captured during playback)
 
 Purchasing another optical drive is deferred until the existing hardware has been evaluated.
 
