@@ -568,8 +568,14 @@ internal static partial class ViewModelChecks
     private sealed class ResumeDouble : IResumeStore
     {
         public Dictionary<string, ResumeEntry> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default) =>
-            Task.FromResult(Entries.TryGetValue(path, out var entry) ? entry : null);
+        public TaskCompletionSource? LookupEntered { get; set; }
+        public TaskCompletionSource? LookupGate { get; set; }
+        public async Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default)
+        {
+            LookupEntered?.TrySetResult();
+            if (LookupGate is { } gate) await gate.Task.ConfigureAwait(false);
+            return Entries.TryGetValue(path, out var entry) ? entry : null;
+        }
         public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default) => Task.CompletedTask;
         public Task RemoveAsync(string path, CancellationToken token = default) => Task.CompletedTask;
     }
@@ -603,6 +609,9 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
     public List<double> SeekPositions { get; } = [];
+    public List<CancellationToken> SeekTokens { get; } = [];
+    public TaskCompletionSource? SeekEntered { get; set; }
+    public TaskCompletionSource? SeekGate { get; set; }
     public void Publish(PlaybackSnapshot snapshot)
     {
         Snapshot = snapshot.State == PlaybackState.Faulted && snapshot.FailureDetail == null
@@ -640,7 +649,9 @@ public class PlaybackDouble : DispatchProxy
             case "OpenDvdAsync": DvdOpens++; return Task.CompletedTask;
             case "SeekAbsoluteAsync":
                 if (args is { Length: >= 1 } && args[0] is double pos) SeekPositions.Add(pos);
-                return Task.CompletedTask;
+                if (args is { Length: >= 2 } && args[1] is CancellationToken seekToken) SeekTokens.Add(seekToken);
+                SeekEntered?.TrySetResult();
+                return SeekGate is { } gate ? gate.Task : Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;
             default:
                 if (method.ReturnType == typeof(Task)) return Task.CompletedTask;

@@ -119,7 +119,18 @@ internal static partial class ViewModelChecks
             return (vm, backend, resume);
         }
 
-        // 1. Delayed load with saved resume entry completes and seeks exactly once.
+        static async Task<bool> TryWaitAsync(Func<bool> condition, int timeoutMs = 800)
+        {
+            var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline) return false;
+                await Task.Delay(20);
+            }
+            return true;
+        }
+
+        // 1. Delayed load with saved resume entry completes and seeks exactly once (explicit behavioral assertion).
         {
             var (vm, backend, resume) = NewSlowRig();
             try
@@ -129,7 +140,9 @@ internal static partial class ViewModelChecks
                 await vm.OpenPathAsync(slowFile); // finishes after 10x300ms while still Loading
                 Assert(backend.SeekPositions.Count == 0, "No resume seek before Playing");
                 backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 10 });
-                await WaitAsync(() => vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal));
+                var resumed = await TryWaitAsync(() => vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal));
+                Assert(resumed && vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal) && backend.SeekPositions.Count == 1,
+                    $"Delayed load must complete presentation and resume once, got status='{vm.StatusText}' seeks={backend.SeekPositions.Count}");
                 // Second Playing snapshot for the same request must not trigger a second resume seek.
                 backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 10, Position = TimeSpan.FromSeconds(121) });
                 await Task.Delay(100);
@@ -146,7 +159,9 @@ internal static partial class ViewModelChecks
                 backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 11 });
                 await vm.OpenPathAsync(slowFile);
                 backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 11 });
-                await WaitAsync(() => vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal));
+                var active = await TryWaitAsync(() => vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal));
+                Assert(active && vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal),
+                    $"Delayed load without resume must reach Playback active, got status='{vm.StatusText}'");
                 Assert(backend.SeekPositions.Count == 0, "No resume seek when no resume entry exists");
             }
             finally { await vm.ShutdownAsync(); }
@@ -200,6 +215,76 @@ internal static partial class ViewModelChecks
                 backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Faulted, RequestId = 16, FailureDetail = "delayed fault" });
                 await WaitAsync(() => vm.StatusText == "File loading failed: delayed fault");
                 Assert(backend.SeekPositions.Count == 0, "Delayed failure must not seek");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 6. N-1: Stopping the owning request cancels its in-flight resume seek token.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.SeekEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                backend.SeekGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 20 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 20 });
+                await backend.SeekEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert(backend.SeekTokens.Count == 1 && backend.SeekTokens[0].CanBeCanceled && !backend.SeekTokens[0].IsCancellationRequested,
+                    "Resume seek must receive the owning request's cancellable token");
+                var seekToken = backend.SeekTokens[0];
+                vm.StopCommand.Execute(null);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Stopped, RequestId = 21 });
+                await WaitAsync(() => vm.StatusText == "Playback stopped.");
+                Assert(seekToken.IsCancellationRequested, "Stopping the request must cancel its in-flight resume seek token");
+                backend.SeekGate.TrySetCanceled(seekToken);
+                await Task.Delay(100);
+                Assert(vm.StatusText == "Playback stopped.", $"Stopped status must hold after cancelled seek, got '{vm.StatusText}'");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 7. N-2: Replacement during asynchronous resume lookup prevents issuing a resume seek.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                resume.LookupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                resume.LookupGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 22 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Playing, RequestId = 22 });
+                await resume.LookupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                // Replace with secondFile (no resume entry) while slowFile's resume lookup is still in flight.
+                resume.LookupEntered = null;
+                var gate = resume.LookupGate;
+                resume.LookupGate = null;
+                backend.Publish(Playing(secondFile, "second") with { State = PlaybackState.Playing, RequestId = 23 });
+                await vm.OpenPathAsync(secondFile);
+                gate.TrySetResult();
+                await Task.Delay(150);
+                Assert(backend.SeekPositions.Count == 0,
+                    $"Replacement during async resume lookup must not issue a resume seek, got {backend.SeekPositions.Count}");
+                Assert(vm.StatusText.StartsWith("Playback active", StringComparison.Ordinal),
+                    $"Replacement status must remain Playback active, got '{vm.StatusText}'");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // 8. N-3: Delayed load that arrives Paused still completes presentation and resumes once.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                resume.Entries[slowFile] = new ResumeEntry(slowFile, 120, 7459, DateTimeOffset.UtcNow);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Loading, RequestId = 24 });
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(Playing(slowFile, "slow") with { State = PlaybackState.Paused, RequestId = 24 });
+                var resumed = await TryWaitAsync(() => vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal));
+                Assert(resumed && vm.StatusText.StartsWith("Playback resumed at 02:00", StringComparison.Ordinal) && backend.SeekPositions.Count == 1,
+                    $"Delayed load arriving Paused must complete presentation and resume once, got status='{vm.StatusText}' seeks={backend.SeekPositions.Count}");
             }
             finally { await vm.ShutdownAsync(); }
         }
