@@ -136,6 +136,59 @@ Parallax Studio uses its own version line. Development builds remain under the `
 - [ ] Final README screenshots and user guide
 - [ ] Application updater using the Typezer∅ Windows release standard
 
+## Supplemental work items (owner direction, 2026-12-27)
+
+These are separate work items. They do not interrupt or re-gate an active milestone, and each needs its own implementation authorization and version assignment.
+
+### SUP-1 — Mini Player / floating window
+
+Status: requirements recorded, architecture investigated, implementation not started.
+
+- [ ] Toggle between the standard interface and Mini Player, and restore the full interface
+- [ ] Resizable floating window that maintains the video's display aspect ratio
+- [ ] Optional **Always on Top**, remembered across restarts
+- [ ] Window size and position remembered across restarts, separately from the standard window
+- [ ] Minimal controls (play/pause, seek, volume, mute) that appear on mouse movement and hide automatically
+- [ ] Position, audio track and subtitle selection preserved across mode switches, without restarting the playback session
+- [ ] Multiple monitors and mixed DPI scaling
+- [ ] Safe recovery when the remembered monitor is disconnected
+- [ ] Local files and optical media first; streaming only where the provider and WebView2 technically support it
+
+Design constraints:
+
+- One playback session. Mini Player is a presentation mode of the existing main window, like fullscreen. The `VideoSurfaceHost` HWND given to libmpv (`wid`) and to the DVD playback host stays the same.
+- Never remove `VideoSurfaceHost` from the visual tree to switch modes. That destroys the HWND, and the playback service does not re-attach an initialized libmpv context to a new one.
+- Controls stay in a separate owned window, because WPF content cannot cover the native video surface. The same applies to WebView2, whose composition control cannot play protected video.
+- Prerequisites found in the current fullscreen code: window geometry is not separated by mode, physical monitor pixels are used as WPF units, and the on-screen check tests the virtual desktop's bounding box instead of real monitors.
+
+### SUP-2 — UHD Blu-ray validation
+
+Status: **Initial physical UHD playback demonstrated — formal validation pending.**
+
+One physical UHD disc (*Akira*, 3840×2160 HEVC Main 10, PQ source, Japanese Dolby TrueHD 5.1, 22 chapters, 2:04:19) played in a 1.0-dev.5.7 development build on 2026-12-27, including seeking and PGS subtitles. This is one observation, not a support claim. See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md).
+
+- [ ] Sustained playback
+- [ ] Additional UHD discs
+- [ ] Chapter navigation
+- [ ] Audio track switching
+- [ ] Actual audio output format (the first session opened a stereo output)
+- [ ] Actual HDR display output
+- [ ] Reproducibility after application restart
+- [ ] Reproducibility across development and installed builds
+- [ ] Runtime provider identification (loaded modules captured during playback)
+
+Purchasing another optical drive is deferred until the existing hardware has been evaluated.
+
+### SUP-3 — Blu-ray provider reporting and loading feedback
+
+Status: diagnosed, no code change authorized yet.
+
+- [ ] Inspect the staged `libaacs.dll`/`libbdplus.dll` themselves. A staged LibMMBD that differs from the installed MakeMKV version is currently reported as "cannot activate it", even though libbluray can load it
+- [ ] Report a distinct "staged provider differs from the installed MakeMKV version" state
+- [ ] Clear the notice for the current disc and session only after confirmed playback progress, never on file load alone and never by suppressing it unconditionally
+- [ ] Log the provider module that is actually loaded, not only the files that are present
+- [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows
+
 ## v1.0 — Stable
 
 - [ ] Proven Parallax playback, disc, tracks, resume, fullscreen, and control workflows ported
@@ -150,6 +203,5 @@ Parallax Studio uses its own version line. Development builds remain under the `
 - Shader profile management
 - Advanced video/audio filters
 - Playlist and media-library features
-- Picture-in-picture / mini-player
 - Windows media controls and taskbar thumbnail commands
 - Automatic metadata providers beyond the minimal disc-title enrichment needed for optical-media usability

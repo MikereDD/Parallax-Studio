@@ -47,6 +47,14 @@ Blu-ray protection is classified from the disc's top-level directory structure: 
 
 Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a user-supplied libaacs may still use it, but Parallax no longer refuses a Blu-ray when it is missing. For a Protected or Unknown disc without an active provider, Parallax shows a dismissible notice in the main window, at most once per physical disc (by its optical identity) per session. Title changes and reopening the title browser do not raise it again; restarting Parallax resets it. If the provider changes while the notice is still visible, the notice is updated to the current state, or cleared when the provider becomes active or the disc no longer needs it, without being raised again; a dismissed notice stays dismissed for that disc. A cached title-browser reopen re-inspects the provider but reuses the disc's earlier classification, so it never touches the drive. When a disc offers no reusable optical identity, suppression falls back to its drive, label and kind, so "once per disc" is best effort for such discs. A **Learn about MakeMKV** button opens <https://www.makemkv.com/> only when clicked. Failures are still reported by the normal playback status messages.
 
+## UHD Blu-ray status
+
+**Initial physical UHD playback demonstrated — formal validation pending.** On 2026-12-27 a 1.0-dev.5.7 development build with staged LibMMBD aliases played one physical UHD disc. The remaining checks are listed under SUP-2 in [ROADMAP.md](../ROADMAP.md). Public builds do not activate a provider, so this result does not apply to them.
+
+The protected-disc notice appeared even though playback succeeded. The provider inspector reports **Active** only when the staged aliases are byte-identical to the currently installed `libmmbd64.dll`. MakeMKV had been updated after the aliases were staged, so the comparison failed and the state fell back to **Statically compatible**. libbluray does not make that comparison: it loads whatever `libaacs.dll` is beside the application. **Statically compatible** therefore means "not confirmed as active", not "cannot play".
+
+A successful file load is not proof of clean playback either. Earlier sessions loaded a disc and later logged `Blu-ray read error, skipping unit`.
+
 ## DVD path
 
 DVD playback uses libmpv/libdvdnav and the pinned x64 `libdvdcss-2.dll` package for CSS-protected discs.
