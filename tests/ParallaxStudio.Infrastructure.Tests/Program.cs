@@ -99,7 +99,7 @@ internal static partial class Program
             .. OpticalIdentityChecks,
             .. ProviderInspectionChecks,
             .. RuntimeObservationChecks,
-            .. PlaybackAttributionChecks
+            .. PlaybackAttributionChecks, .. OutcomeChecks
         ];
 
         var filter = args.FirstOrDefault();

@@ -1,5 +1,9 @@
 # Parallax Studio v1.0-dev.5.8 Test Guide
 
+## Playback outcome isolation
+
+Run the Infrastructure `R4:` group and Presentation `--outcomes` checks, then the complete suites. These fixtures use synthetic optical requests. Check separate and combined log/end ordering, lost events, delayed diagnostics, an identified error with a different code, Stop/retry and stale continuations. In the playlist tests a redirect names its descendants explicitly; a numerically adjacent but unlisted start must not qualify. For isolated native checks use only generated local media, with the pinned libmpv, and verify actual playback state and the active entry, not elapsed time alone.
+
 ## Public packaging validation
 
 Run the automated suites first, then build the public artifacts from a clean, committed tree:

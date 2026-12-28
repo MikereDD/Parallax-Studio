@@ -651,6 +651,7 @@ internal static partial class Program
         Cache<IReadOnlyList<BluRayEditionInfo>>("_bluRayEditionCache")[rig.KeyA] = [new BluRayEditionInfo(3, hour, null, "synthetic (01:00:00)")];
         await FailWithCauseAsync(rig);
         await rig.OpenTitleAsync(0);
+        var request = rig.Service.Snapshot.RequestId;
         CheckCause(rig, null, "A title request starts without the earlier cause");
         var entry = rig.Mpv.LastEntry;
         rig.Mpv.Start(entry);
@@ -660,6 +661,8 @@ internal static partial class Program
         rig.Mpv.Log("error", "bd", BetaReason);
         await rig.Mpv.DrainedAsync();
         CheckCause(rig, "The loaded Blu-ray content does not match the selected title. Playback was stopped.", "The verification result");
+        Check(rig.Service.Snapshot.RequestId == request && rig.Service.Snapshot.FailureDetail == rig.Service.LastPlaybackError,
+            "Stopping a mismatched title must retain the failed request's identity and explanation");
         await rig.OpenAsync(second: true);
         CheckCause(rig, null, "The next request starts without it");
 

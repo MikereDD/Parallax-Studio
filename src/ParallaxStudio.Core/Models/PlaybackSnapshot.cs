@@ -14,6 +14,10 @@ public sealed record PlaybackSnapshot(
     /// <summary>Session-only runtime evidence for the current Blu-ray load. Never persisted.</summary>
     public BluRayRuntimeObservation BluRayRuntime { get; init; } = BluRayRuntimeObservation.None;
 
+    // Published together: a continuation must not sample an error from a subsequent open.
+    public long RequestId { get; init; }
+    public string? FailureDetail { get; init; }
+
     public static PlaybackSnapshot Disconnected(double volume = 68) => new(
         PlaybackState.Disconnected,
         null,

@@ -29,7 +29,13 @@ internal static class Program
 
     private static async Task<int> RunAsync(string[] args)
     {
+        if (args.Contains("--outcomes"))
+        {
+            Console.WriteLine($"Outcome checks: {await ViewModelChecks.RunOutcomeChecksAsync()} passed.");
+            return 0;
+        }
         var tests = new TestRun();
+        await tests.RunGroupAsync("Request outcome isolation", ViewModelChecks.RunOutcomeChecksAsync);
         var artwork = new LocalArtworkService();
 
         await tests.RunAsync("Missing, remote, mpv, and relative sources have no artwork", async () =>

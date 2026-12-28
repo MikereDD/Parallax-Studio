@@ -29,6 +29,8 @@ internal sealed class BluRayRuntimeObserver
     private bool _errors;
     private bool _loadFailed;
     private bool _incomplete;
+    // Missing events could hide file-loaded. An unowned log line cannot.
+    private bool _eventsLost;
     private bool _providerVerified;
     private bool _confirmed;
     private TimeSpan _progress;
@@ -71,6 +73,7 @@ internal sealed class BluRayRuntimeObserver
         if (IsHistoryLoss(item) ? item.Origin != PlaybackEventOrigin.Earlier
             : item.Origin == PlaybackEventOrigin.Unknown && _started && IsPlaybackProblem(item))
         {
+            if (item.Kind == "history-lost") _eventsLost = true;
             _incomplete = true;
             if (!_confirmed) _providerVerified = NeedsProviderCheck = false;
             _progress = TimeSpan.Zero;
@@ -86,13 +89,14 @@ internal sealed class BluRayRuntimeObserver
                 // This load's history is complete from its own start event on, whatever was lost
                 // or ambiguous before it.
                 _started = true;
+                _eventsLost = false;
                 _incomplete = false;
                 ClearEvidence();
                 break;
             case "end-file" when _started:
                 // Ending with an error before loading is a failed open, provided no event that
                 // could have reported the load was lost. Any other end finishes the load.
-                var failedOpen = item.Level == "error" && !_loaded && !_incomplete;
+                var failedOpen = item.Level == "error" && !_loaded && !_eventsLost;
                 ClearEvidence();
                 _loadFailed = failedOpen;
                 _started = false;
@@ -163,6 +167,7 @@ internal sealed class BluRayRuntimeObserver
         _loadId++;
         _discKey = null;
         _started = false;
+        _eventsLost = false;
         _incomplete = false;
         ClearEvidence();
     }

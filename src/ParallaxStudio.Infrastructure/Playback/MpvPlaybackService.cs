@@ -71,6 +71,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     // Attributes libmpv events to playback requests, and collects runtime evidence for the
     // current Blu-ray load. Both are used only while holding _gate.
     private readonly PlaybackRequestTracker _requests = new();
+    private long _outcomeId;
     private long _endedRequests; // changes whenever a request ends; read by the poll loop while logging
     private readonly BluRayRuntimeObserver _bluRayObserver = new();
     private BluRayRuntimeObservation _loggedBluRayRuntime = BluRayRuntimeObservation.None;
@@ -194,7 +195,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 BluRayRuntime = _bluRayObserver.Reset()
             });
 
-            _requests.BeginRequest(_library.LoadFile(context, fullPath));
+            _requests.BeginFileRequest(_library.LoadFile(context, fullPath));
             _paused = false;
         }, cancellationToken).ConfigureAwait(false);
 
@@ -501,7 +502,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             await logger.WarningAsync($"Could not stop the mismatched Blu-ray title: {ex.Message}", cancellationToken).ConfigureAwait(false);
         }
 
-        EndPlaybackRequest();
+        EndPlaybackRequest(preserveOutcome: true);
         LastPlaybackError = "The loaded Blu-ray content does not match the selected title. Playback was stopped.";
 
         SetSnapshot(Snapshot with
@@ -1698,7 +1699,20 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     // Events of an earlier file must not change the state of the newest request.
                     // Without entry ids (unknown origin) the playback state falls back to event
                     // order, but the Blu-ray observer accepts no such evidence.
-                    diagnosticEvents = _requests.Attribute(_library.DrainEvents(_context));
+                    diagnosticEvents = _requests.Attribute(_library.DrainEvents(_context), ReadInsertedEntries);
+
+                    // A single drain can contain an error for one playlist item and a successful
+                    // start for the next. Keep all diagnostics but publish only the final item.
+                    var childStart = _requests.IsPlaylist
+                        ? diagnosticEvents.FindLastIndex(e => e.Kind == "start-file" && e.Origin == PlaybackEventOrigin.Current)
+                        : -1;
+                    if (childStart >= 0)
+                    {
+                        LastPlaybackError = null;
+                        for (var i = 0; i < childStart; i++)
+                            if (diagnosticEvents[i].Origin == PlaybackEventOrigin.Current)
+                                diagnosticEvents[i] = diagnosticEvents[i] with { Origin = PlaybackEventOrigin.Earlier };
+                    }
 
                     var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded" && item.Origin != PlaybackEventOrigin.Earlier);
                     var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error" && item.Origin != PlaybackEventOrigin.Earlier);
@@ -1715,6 +1729,16 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     var mute = _library.GetProperty(_context, "mute");
 
                     var playbackTitle = Snapshot.Title;
+                    var playbackSource = Snapshot.Source;
+                    if (_requests.IsPlaylist && (childStart >= 0 || fileLoaded))
+                    {
+                        var path = _library.GetProperty(_context, "path");
+                        if (!string.IsNullOrWhiteSpace(path))
+                        {
+                            playbackSource = path;
+                            playbackTitle = Path.GetFileNameWithoutExtension(path);
+                        }
+                    }
                     if (Snapshot.Source?.StartsWith(
                             "Blu-ray disc",
                             StringComparison.OrdinalIgnoreCase) == true)
@@ -1735,7 +1759,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         {
                             state = PlaybackState.Faulted;
                         }
-                        else if (Snapshot.State == PlaybackState.Loading && !fileLoaded)
+                        else if (Snapshot.State == PlaybackState.Faulted && childStart < 0 && !fileLoaded)
+                        {
+                            // Preserve the failure across idle polls. Only a new open, item or Stop ends it.
+                            state = PlaybackState.Faulted;
+                        }
+                        else if ((Snapshot.State == PlaybackState.Loading || childStart >= 0) && !fileLoaded)
                         {
                             // Do not report Playing until mpv has completed the final file/title load.
                             state = PlaybackState.Loading;
@@ -1768,6 +1797,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     var next = Snapshot with
                     {
                         State = state,
+                        Source = playbackSource,
                         Title = playbackTitle,
                         Position = position,
                         Duration = duration,
@@ -1835,6 +1865,24 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         : item.Origin == PlaybackEventOrigin.Unknown ? " [unattributed: may belong to another request]"
         : string.Empty;
 
+    // The first insert id comes from an owned REDIRECT. Match the inserted slice in
+    // the native playlist instead of assuming IDs are consecutive or trusting the next start.
+    // The service is the only playlist writer and holds the playback gate here.
+    private IEnumerable<long> ReadInsertedEntries(long first, int length)
+    {
+        var count = ParseInt(_library.GetProperty(_context, "playlist/count"));
+        if (count < length) return [];
+        var ids = new List<long>();
+        for (int i = 0; i < count; i++)
+        {
+            if (!long.TryParse(_library.GetProperty(_context, $"playlist/{i}/id"), out var id) || id <= 0)
+                return [];
+            if (id == first || ids.Count > 0) ids.Add(id);
+            if (ids.Count == length) return ids;
+        }
+        return [];
+    }
+
     // Identifies the loaded AACS provider outside the gate (it lists modules and hashes a small
     // file). The next poll applies the result, and only if the same load is still current.
     private async Task<bool> CheckLoadedProviderAsync(long loadId, CancellationToken cancellationToken)
@@ -1866,7 +1914,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 (observation.State == BluRayRuntimeState.PlaybackConfirmed
                     ? "The earlier confirmation stands, but later playback is not covered."
                     : "This load will not be confirmed; a new load can be.") +
-                " This is not a playback error.", cancellationToken).ConfigureAwait(false);
+                " The available evidence cannot establish the cause.", cancellationToken).ConfigureAwait(false);
     }
 
     // Values present before Parallax touched them (for example a user-supplied libaacs), so a
@@ -1991,10 +2039,13 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     /// before every new request and on stop. Later events of that request are Earlier, also when
     /// libmpv refuses the new one.
     /// </summary>
-    private void EndPlaybackRequest()
+    private void EndPlaybackRequest(bool preserveOutcome = false)
     {
         _requests.EndRequest();
-        Interlocked.Increment(ref _endedRequests);
+        var generation = Interlocked.Increment(ref _endedRequests);
+        // A verification failure terminates native playback, but its explanation still
+        // belongs to the title that initiated it, not to a new presentation request.
+        if (!preserveOutcome) Interlocked.Exchange(ref _outcomeId, generation);
         LastPlaybackError = null;
     }
 
@@ -2238,6 +2289,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
     private void SetSnapshot(PlaybackSnapshot snapshot)
     {
+        snapshot = snapshot with
+        {
+            RequestId = Interlocked.Read(ref _outcomeId),
+            FailureDetail = snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted ? LastPlaybackError : null
+        };
         Snapshot = snapshot;
         StateChanged?.Invoke(this, new PlaybackStateChangedEventArgs(snapshot));
     }

@@ -2,13 +2,15 @@
 
 - fixes a working staged LibMMBD being reported as one "this Parallax Studio build cannot activate" after a MakeMKV update. The staged `libaacs.dll`/`libbdplus.dll` pair is now validated on its own content, with the existing PE, export and backend checks, instead of being compared with the installed `libmmbd64.dll`. A difference is logged as diagnostic information
 - replaces the Active state with **Staged**. Static states no longer claim that a provider is in use
-- adds a runtime observation per Blu-ray load: Not observed, Provider loaded, Playback confirmed, Load failed or Playback errors. Confirmation needs a loaded module identified as LibMMBD and 10 seconds of clean playback of the same load; seeks, pauses, buffering and earlier loads do not count. It is never saved
+- adds a runtime observation per Blu-ray load: Not observed, Provider loaded, Playback confirmed or Load failed. Playback errors is reserved for attributable problems; an unowned log line is not proof. Confirmation needs a loaded module identified as LibMMBD and 10 seconds of clean playback of the same load; seeks, pauses, buffering and earlier loads do not count. It is never saved
 - clears a visible protected-Blu-ray notice only after confirmed playback of the same disc. With a staged provider the notice appears only if the disc fails to open, and it does not recommend rebuilding
 - logs the provider module found in the Parallax process, and labels the native library lines as file checks
 - reports an installed provider that is not staged as exactly that. The notice no longer says that a build cannot activate it, because a public build has been observed using an installed provider. An open notice also says when a provider is loaded and when the disc could not be opened (independent review F1)
 - attributes start, load, end and error events to a playback request by libmpv's playlist entry id. Late events of a replaced, retried or stopped file can no longer be taken for the new one, for the runtime observation or for the playback state (independent review F2)
 - handles libmpv's event-queue overflow and dropped log messages as incomplete evidence: such a load is never confirmed afterwards, an earlier confirmation is marked, and neither is reported as a playback error (independent review F3)
 - shows an error as the cause of a failure only when it is proven to belong to the current request. The cause is cleared whenever a request ends, and assigned in the same step that attributes the error. An error of an earlier disc, or one that cannot be attributed, no longer explains the failure of the next disc; it stays in the log and is marked there. Without an attributed cause the generic message points to the log (independent review R1-D1)
+- keeps the failure reason with its playback request, so a replacement file or intentional Stop cannot be reported as a failed disc. An unowned diagnostic no longer hides a failed open
+- follows identified local playlist entries instead of leaving the player in Loading after a playlist redirect
 - records physical UHD playback of one disc on one drive as reproducible; UHD is not qualified
 - public packages are unchanged in what they include: no MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Protected Blu-ray playback in public builds depends on the machine and is not guaranteed
 

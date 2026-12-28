@@ -591,6 +591,7 @@ public class PlaybackDouble : DispatchProxy
     public PlaybackSnapshot Snapshot { get; private set; } = PlaybackSnapshot.Disconnected();
     public IReadOnlyList<MediaTrack> Tracks { get; set; } = [];
     public Task<IReadOnlyList<MediaTrack>>? NextTrackRead { get; set; }
+    public Task? FileOpenBarrier { get; set; }
     public Exception? OpenFailure { get; set; }
     public string? LastPlaybackError { get; set; }
     public int DiscoveryCalls { get; private set; }
@@ -599,7 +600,12 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayOpens { get; private set; }
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
-    public void Publish(PlaybackSnapshot snapshot) { Snapshot = snapshot; _changed?.Invoke(this, new(snapshot)); }
+    public void Publish(PlaybackSnapshot snapshot)
+    {
+        Snapshot = snapshot.State == PlaybackState.Faulted && snapshot.FailureDetail == null
+            ? snapshot with { FailureDetail = LastPlaybackError } : snapshot;
+        _changed?.Invoke(this, new(Snapshot));
+    }
     /// <summary>Raises an event that was queued before the current snapshot was published.</summary>
     public void PublishStale(PlaybackSnapshot snapshot) => _changed?.Invoke(this, new(snapshot));
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -622,8 +628,11 @@ public class PlaybackDouble : DispatchProxy
             case "GetChaptersAsync": return Task.FromResult<IReadOnlyList<MediaChapter>>([]);
             case "GetBluRayTitlesAsync": case "GetDvdTitlesAsync":
                 DiscoveryCalls++; return Task.FromResult(TitlesToReturn);
-            case "OpenFileAsync": return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
-            case "OpenBluRayAsync": BluRayOpens++; return Task.CompletedTask;
+            case "OpenFileAsync": return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
+            case "OpenBluRayAsync":
+                BluRayOpens++;
+                if (Snapshot.State == PlaybackState.Faulted) Snapshot = Snapshot with { FailureDetail = LastPlaybackError };
+                return Task.CompletedTask;
             case "OpenBluRayTitleAsync": BluRayTitleOpens++; return Task.CompletedTask;
             case "OpenDvdAsync": DvdOpens++; return Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;

@@ -27,11 +27,21 @@ internal sealed class PlaybackRequestTracker
     private long? _requestId;
     private long? _startedId;
     private bool _startedKnown = true;
+    private readonly HashSet<long> _pendingEntries = [];
+    private bool _fileRequest;
+    public bool IsPlaylist { get; private set; }
+
+    public void BeginFileRequest(long? entryId)
+    {
+        BeginRequest(entryId);
+        _fileRequest = true;
+    }
 
     /// <summary>A file was requested. <paramref name="entryId"/> is the id libmpv returned for
     /// exactly that request, or null if it returned none.</summary>
     public void BeginRequest(long? entryId)
     {
+        EndRequest();
         _hasRequest = true;
         _requestId = entryId;
     }
@@ -39,12 +49,15 @@ internal sealed class PlaybackRequestTracker
     /// <summary>Playback was stopped: every event still to come belongs to earlier playback.</summary>
     public void EndRequest()
     {
+        _pendingEntries.Clear();
+        IsPlaylist = _fileRequest = false;
         _hasRequest = false;
         _requestId = null;
     }
 
     /// <summary>Attributes one complete drain (libmpv's queue was emptied).</summary>
-    public List<MpvDiagnosticEvent> Attribute(IReadOnlyList<MpvDiagnosticEvent> drained)
+    public List<MpvDiagnosticEvent> Attribute(IReadOnlyList<MpvDiagnosticEvent> drained,
+        Func<long, int, IEnumerable<long>>? insertedEntries = null)
     {
         var result = new List<MpvDiagnosticEvent>(drained.Count);
         foreach (var item in drained)
@@ -53,14 +66,27 @@ internal sealed class PlaybackRequestTracker
             switch (item.Kind)
             {
                 case "start-file":
+                    if (item.EntryId is long entry && _pendingEntries.Remove(entry))
+                        _requestId = entry;
                     origin = OriginOf(item.EntryId);
                     _startedId = item.EntryId;
                     _startedKnown = item.EntryId is not null;
                     break;
                 case "end-file":
                     origin = OriginOf(item.EntryId);
-                    _startedId = null;
-                    _startedKnown = item.EntryId is not null;
+                    if (origin == PlaybackEventOrigin.Current && _fileRequest &&
+                        item.InsertId > 0 && item.InsertCount > 0)
+                    {
+                        IsPlaylist = true;
+                        _pendingEntries.Add(item.InsertId);
+                        if (item.InsertCount > 1 && insertedEntries is not null)
+                            _pendingEntries.UnionWith(insertedEntries(item.InsertId, item.InsertCount));
+                    }
+                    if (!_startedKnown || _startedId == item.EntryId)
+                    {
+                        _startedId = null;
+                        _startedKnown = item.EntryId is not null;
+                    }
                     break;
                 case "history-lost":
                     // A start or end event may be missing, so nothing after this has a known file.

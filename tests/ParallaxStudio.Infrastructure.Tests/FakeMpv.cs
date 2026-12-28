@@ -73,6 +73,20 @@ internal sealed class FakeMpv : IDisposable
         }
     }
 
+    public void FailWith(long entry, int error) => Queue(7, entry, reason: 4, error: error);
+
+    private readonly Dictionary<long, long[]> _redirects = new();
+    public string CurrentPath { get; set; } = string.Empty;
+    public void Redirect(long parent, params long[] ids)
+    {
+        lock (_sync)
+        {
+            _redirects[parent] = ids;
+            _lastEntry = Math.Max(_lastEntry, ids.Max());
+            Queue(7, parent, reason: 5);
+        }
+    }
+
     public void EndStopped(long entry) => Queue(7, entry, reason: 2);
     public void EndFailed(long entry)
     {
@@ -103,6 +117,11 @@ internal sealed class FakeMpv : IDisposable
     {
         lock (_sync)
         {
+            var list = _redirects.Values.LastOrDefault() ?? [];
+            if (name == "path") return CurrentPath;
+            if (name == "playlist/count") return list.Length.ToString();
+            for (int i = 0; i < list.Length; i++)
+                if (name == $"playlist/{i}/id") return list[i].ToString();
             return name switch
             {
                 "time-pos" => (_playingSince is { } since ? (_clock.Elapsed - since).TotalSeconds : 0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture),
@@ -167,6 +186,11 @@ internal sealed class FakeMpv : IDisposable
                     Marshal.WriteInt32(_data, item.Reason);
                     Marshal.WriteInt32(_data, 4, item.Error);
                     Marshal.WriteInt64(_data, 8, item.Entry);
+                    if (item.Reason == 5 && _redirects.TryGetValue(item.Entry, out var ids))
+                    {
+                        Marshal.WriteInt64(_data, 16, ids[0]);
+                        Marshal.WriteInt32(_data, 24, ids.Length);
+                    }
                 }
 
                 if (item.Id is 6 or 7) Marshal.WriteIntPtr(_event, 16, _data);

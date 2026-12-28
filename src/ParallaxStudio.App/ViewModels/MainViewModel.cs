@@ -89,6 +89,53 @@ public sealed class MainViewModel : ObservableObject
     private bool _isOverviewExpanded;
     private string? _presentationSource;
     private int _mediaGeneration;
+    // An intent starts before the first await. The service request id is known only after
+    // submission. Source paths alone cannot distinguish retries of the same file or disc.
+    private CancellationTokenSource? _playbackIntent;
+    private long? _presentedRequest;
+    private DiscKind? _presentedKind;
+
+    private CancellationToken BeginIntent()
+    {
+        var previous = _playbackIntent;
+        var next = new CancellationTokenSource();
+        _playbackIntent = next;
+        _presentedRequest = null;
+        previous?.Cancel();
+        previous?.Dispose();
+        return next.Token;
+    }
+
+    private void BindOutcome(DiscKind? kind)
+    {
+        _presentedKind = kind;
+        _presentedRequest = _playback.Snapshot.RequestId;
+    }
+
+    private bool PresentTerminal(PlaybackSnapshot snapshot)
+    {
+        if (_presentedRequest != snapshot.RequestId) return true;
+        if (snapshot.State == PlaybackState.Faulted ||
+            (snapshot.State == PlaybackState.Stopped && snapshot.FailureDetail is not null))
+        {
+            StatusText = _presentedKind switch
+            {
+                DiscKind.BluRay => FormatBluRayFailure(snapshot.FailureDetail),
+                DiscKind.Dvd => FormatDvdFailure(snapshot.FailureDetail),
+                _ => snapshot.FailureDetail is { Length: > 0 } detail
+                    ? $"File loading failed: {detail}"
+                    : "File loading failed. Open the Parallax Studio log for details."
+            };
+            return true;
+        }
+        if (snapshot.State == PlaybackState.Stopped)
+        {
+            StatusText = "Playback stopped.";
+            return true;
+        }
+        return snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused);
+    }
+
     private int _automaticRefreshGeneration = -1;
     private IReadOnlyList<MediaTrack> _presentationTracks = [];
     private IReadOnlyList<MediaChapter> _presentationChapters = [];
@@ -662,6 +709,8 @@ public sealed class MainViewModel : ObservableObject
     {
         if (_shutdown) return;
         _shutdown = true;
+        _playbackIntent?.Cancel();
+        _playbackIntent?.Dispose();
 
         // Detach before disposal so the polling thread can never block waiting
         // for the WPF dispatcher while the UI thread is shutting down.
@@ -700,6 +749,7 @@ public sealed class MainViewModel : ObservableObject
 
     public async Task OpenPathAsync(string path)
     {
+        var intent = BeginIntent();
         try
         {
             CancelBluRayTitleDiscovery();
@@ -713,17 +763,25 @@ public sealed class MainViewModel : ObservableObject
             _activeResumePath = Path.GetFullPath(path);
             _lastResumePersistUtc = DateTimeOffset.MinValue;
             StatusText = $"Opening {Path.GetFileName(path)}...";
-            await _playback.OpenFileAsync(path);
-            StatusText = "Playback active. Reading tracks, subtitles, and chapters...";
-            await RefreshMediaNavigationWithRetryAsync(10, 300);
-            var resumedAt = await TryResumeFileAsync(_activeResumePath);
+            var resumePath = _activeResumePath;
+            await _playback.OpenFileAsync(path, intent);
+            if (intent.IsCancellationRequested) return;
+            BindOutcome(null);
+            await RefreshMediaNavigationWithRetryAsync(10, 300, intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
+            var resumedAt = await TryResumeFileAsync(resumePath, intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
             StatusText = resumedAt is double seconds
                 ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
                 : "Playback active. Tracks, subtitles, and chapters are ready.";
         }
+        catch (OperationCanceledException)
+        {
+            if (!intent.IsCancellationRequested) StatusText = "File open cancelled.";
+        }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            if (!intent.IsCancellationRequested) StatusText = ex.Message;
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
         }
     }
@@ -857,21 +915,21 @@ public sealed class MainViewModel : ObservableObject
         return tracks.Count > 0 || chapters.Count > 0;
     }
 
-    private async Task<bool> RefreshMediaNavigationWithRetryAsync(int attempts = 120, int delayMilliseconds = 500)
+    private async Task<bool> RefreshMediaNavigationWithRetryAsync(int attempts = 120, int delayMilliseconds = 500, CancellationToken intent = default)
     {
         var generation = _mediaGeneration;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
-            if (_shutdown || generation != _mediaGeneration) return false;
+            if (_shutdown || intent.IsCancellationRequested || generation != _mediaGeneration) return false;
             if (_playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped) return false;
             if (_playback.Snapshot.State == PlaybackState.Loading)
             {
-                await Task.Delay(delayMilliseconds);
+                await Task.Delay(delayMilliseconds, intent);
                 continue;
             }
 
             if (await RefreshMediaNavigationAsync()) return true;
-            await Task.Delay(delayMilliseconds);
+            await Task.Delay(delayMilliseconds, intent);
         }
         return false;
     }
@@ -930,6 +988,7 @@ public sealed class MainViewModel : ObservableObject
     private async Task PlayDiscAsync(DiscSource? disc)
     {
         if (disc is null) return;
+        var intent = BeginIntent();
         try
         {
             CancelBluRayTitleDiscovery();
@@ -941,14 +1000,17 @@ public sealed class MainViewModel : ObservableObject
 
             if (disc.Kind == DiscKind.BluRay)
             {
-                await EvaluateBluRayProtectionAsync(disc);
-                await _playback.OpenBluRayAsync(disc);
+                await EvaluateBluRayProtectionAsync(disc, intent: intent);
+                if (intent.IsCancellationRequested) return;
+                await _playback.OpenBluRayAsync(disc, intent);
+                if (intent.IsCancellationRequested) return;
                 StatusText = "Blu-ray main feature is loading...";
             }
             else if (disc.Kind == DiscKind.Dvd)
             {
                 HideProviderNotice();
-                await _playback.OpenDvdAsync(disc);
+                await _playback.OpenDvdAsync(disc, intent);
+                if (intent.IsCancellationRequested) return;
                 StatusText = "DVD longest title is loading...";
             }
             else
@@ -957,25 +1019,20 @@ public sealed class MainViewModel : ObservableObject
                 return;
             }
 
-            var navigationReady = await RefreshMediaNavigationWithRetryAsync();
-            if (_playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped)
-            {
-                StatusText = disc.Kind == DiscKind.BluRay
-                    ? FormatBluRayFailure(_playback.LastPlaybackError)
-                    : FormatDvdFailure(_playback.LastPlaybackError);
-            }
-            else
-            {
-                StatusText = navigationReady
+            BindOutcome(disc.Kind);
+            var navigationReady = await RefreshMediaNavigationWithRetryAsync(intent: intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
+            StatusText = navigationReady
                     ? $"{disc.KindLabel} playback active. Audio, subtitles, and chapters are ready in Tracks."
                     : $"{disc.KindLabel} playback active. Media details are still loading. Open Tracks & chapters to refresh if they do not appear.";
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (!intent.IsCancellationRequested) StatusText = "Disc open cancelled.";
         }
         catch (Exception ex)
         {
-            StatusText = disc.Kind == DiscKind.BluRay
-                ? "Blu-ray could not be opened. The disc may require AACS keys or unsupported protection."
-                : "DVD could not be opened. Check libdvdcss availability and the playback log.";
+            if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.";
             await _logger.ErrorAsync($"Could not open {disc.KindLabel} from {disc.DriveRoot}", ex);
         }
     }
@@ -1015,8 +1072,10 @@ public sealed class MainViewModel : ObservableObject
         if (discPlaybackActive)
         {
             StatusText = "Stopping disc playback before title discovery to prevent optical-drive contention...";
-            await _playback.StopAsync();
+            var stopping = BeginIntent();
+            await _playback.StopAsync(stopping);
             await Task.Delay(500);
+            if (stopping.IsCancellationRequested) return;
         }
 
         CancelBluRayTitleDiscovery();
@@ -1071,46 +1130,53 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        var disc = _activeDisc;
+        var intent = BeginIntent();
         CancelBluRayTitleDiscovery();
 
         try
         {
             SelectedBluRayTitle = title;
             _activeResumePath = null;
-            if (_activeDisc.Kind == DiscKind.Dvd)
+            if (disc.Kind == DiscKind.Dvd)
             {
                 _lastDvdReconciliationUiSource = string.Empty;
                 _dvdReconciliationUiRefreshPending = false;
             }
-            StatusText = $"Switching to {_activeDisc.KindLabel} title {title.DisplayNumber}...";
+            StatusText = $"Switching to {disc.KindLabel} title {title.DisplayNumber}...";
             BluRayTitleSummary = $"Loading Title {title.DisplayNumber} — {title.DurationText}. Track and chapter metadata will refresh automatically.";
 
-            if (_activeDisc.Kind == DiscKind.BluRay)
-                await _playback.OpenBluRayTitleAsync(_activeDisc, title.Index);
-            else if (_activeDisc.Kind == DiscKind.Dvd)
-                await _playback.OpenDvdTitleAsync(_activeDisc, title.Index);
+            if (disc.Kind == DiscKind.BluRay)
+                await _playback.OpenBluRayTitleAsync(disc, title.Index, intent);
+            else if (disc.Kind == DiscKind.Dvd)
+                await _playback.OpenDvdTitleAsync(disc, title.Index, intent);
             else
                 throw new InvalidOperationException("This optical-disc type does not support direct title playback.");
 
-            await RefreshMediaNavigationWithRetryAsync();
-            await RefreshBluRayTitlesWithRetryAsync(title.Index); // uses the per-disc cache; no physical rescan
+            if (intent.IsCancellationRequested) return;
+            BindOutcome(disc.Kind);
+            await RefreshMediaNavigationWithRetryAsync(intent: intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
+            await RefreshBluRayTitlesWithRetryAsync(title.Index, intent); // uses the per-disc cache; no physical rescan
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
             var activeTitle = BluRayTitles.FirstOrDefault(item => item.IsActive);
-            if (_activeDisc.Kind == DiscKind.Dvd && activeTitle is not null)
+            if (disc.Kind == DiscKind.Dvd && activeTitle is not null)
                 SelectedBluRayTitle = activeTitle;
 
-            StatusText = _playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped
-                ? _activeDisc.Kind == DiscKind.BluRay
-                    ? FormatBluRayFailure(_playback.LastPlaybackError)
-                    : FormatDvdFailure(_playback.LastPlaybackError)
-                : _activeDisc.Kind == DiscKind.Dvd && activeTitle is not null && activeTitle.Index != title.Index
+            StatusText = disc.Kind == DiscKind.Dvd && activeTitle is not null && activeTitle.Index != title.Index
                     ? $"DVD playback matched the loaded program to title {activeTitle.DisplayNumber} at {activeTitle.DurationText} using runtime and chapter data."
-                    : $"{_activeDisc.KindLabel} title {(activeTitle?.DisplayNumber ?? title.DisplayNumber)} is playing. Tracks, subtitles, chapters, duration, and timeline were refreshed.";
+                    : $"{disc.KindLabel} title {(activeTitle?.DisplayNumber ?? title.DisplayNumber)} is playing. Tracks, subtitles, chapters, duration, and timeline were refreshed.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!intent.IsCancellationRequested) StatusText = "Title open cancelled.";
         }
         catch (OpticalTitleUnavailableException ex)
         {
+            if (intent.IsCancellationRequested) return;
             // An explained refusal (for example an ambiguous DVD title map), not a playback
             // failure: show the reason, keep current playback, and log it once per message.
-            StatusText = $"{_activeDisc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}";
+            StatusText = $"{disc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}";
             BluRayTitleSummary = StatusText;
             if (!string.Equals(_lastTitleUnavailableMessage, ex.Message, StringComparison.Ordinal))
             {
@@ -1120,7 +1186,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = $"{_activeDisc.KindLabel} title {title.DisplayNumber} could not be opened.";
+            if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} title {title.DisplayNumber} could not be opened.";
             await _logger.ErrorAsync(StatusText, ex);
         }
     }
@@ -1163,7 +1229,7 @@ public sealed class MainViewModel : ObservableObject
     /// optional, unprotected discs need neither, and failures are reported by normal playback
     /// error handling. The notice is raised at most once per physical disc per session.
     /// </summary>
-    private async Task EvaluateBluRayProtectionAsync(DiscSource disc, bool reuseClassification = false)
+    private async Task EvaluateBluRayProtectionAsync(DiscSource disc, bool reuseClassification = false, CancellationToken intent = default)
     {
         BluRayProtectionReport protection;
         LibMmbdProviderReport provider;
@@ -1188,6 +1254,7 @@ public sealed class MainViewModel : ObservableObject
 
         await _logger.InfoAsync($"Blu-ray protection: {protection.Protection} ({protection.Reason}). Provider: {provider.State}: {provider.Summary}.");
 
+        if (intent.IsCancellationRequested) return;
         var key = protection.DiscIdentityKey ?? discKey;
         var detail = protection.Protection == BluRayProtection.Protected
             ? "This disc has an AACS directory, so it is likely protected."
@@ -1587,15 +1654,18 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task StopAsync()
     {
+        var intent = BeginIntent();
+        _providerAttempt = null;
         try
         {
             await PersistResumeCheckpointAsync(force: true);
-            await _playback.StopAsync();
-            StatusText = "Playback stopped.";
+            if (intent.IsCancellationRequested) return;
+            await _playback.StopAsync(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Playback stopped.";
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            if (!intent.IsCancellationRequested) StatusText = ex.Message;
         }
     }
 
@@ -1726,7 +1796,14 @@ public sealed class MainViewModel : ObservableObject
         void Apply()
         {
             var snapshot = e.Snapshot;
-            if (!string.Equals(snapshot.Source, _playback.Snapshot.Source, StringComparison.Ordinal)) return;
+            if (_shutdown || snapshot != _playback.Snapshot) return;
+            if (_presentedRequest == snapshot.RequestId)
+            {
+                if (snapshot.State == PlaybackState.Faulted || snapshot.FailureDetail is not null)
+                    PresentTerminal(snapshot);
+                else if (_currentPlaybackState == PlaybackState.Faulted && snapshot.State == PlaybackState.Playing)
+                    StatusText = "Playback active.";
+            }
             if (snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused &&
                 (!string.Equals(_presentationSource, snapshot.Source, StringComparison.Ordinal) ||
                  (snapshot.State == PlaybackState.Loading && _currentPlaybackState != PlaybackState.Loading)))
@@ -1904,12 +1981,12 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<double?> TryResumeFileAsync(string path)
+    private async Task<double?> TryResumeFileAsync(string path, CancellationToken intent)
     {
         if (!_settings.ResumePlayback) return null;
 
         var entry = await _resumeStore.GetAsync(path).ConfigureAwait(false);
-        if (entry is null || entry.PositionSeconds < _settings.ResumeMinimumSeconds)
+        if (intent.IsCancellationRequested || entry is null || entry.PositionSeconds < _settings.ResumeMinimumSeconds)
             return null;
 
         var runtimeDuration = _playback.Snapshot.Duration.TotalSeconds;
@@ -1921,7 +1998,7 @@ public sealed class MainViewModel : ObservableObject
             return null;
         }
 
-        await _playback.SeekAbsoluteAsync(entry.PositionSeconds).ConfigureAwait(false);
+        await _playback.SeekAbsoluteAsync(entry.PositionSeconds, intent).ConfigureAwait(false);
         return entry.PositionSeconds;
     }
 

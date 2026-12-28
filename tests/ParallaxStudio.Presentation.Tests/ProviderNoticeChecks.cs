@@ -444,11 +444,11 @@ internal static partial class ViewModelChecks
         return (vm, backend);
     }
 
-    // A stopped snapshot lets the open flow finish immediately through normal error handling.
+    // A faulted snapshot lets the open flow finish immediately through normal error handling.
     private static async Task PlayDiscAsync(MainViewModel vm, PlaybackDouble backend, DiscSource disc)
     {
         var opens = backend.BluRayOpens + backend.DvdOpens;
-        backend.Publish(Playing($"{disc.KindLabel} disc • {disc.DriveRoot}", disc.DisplayName) with { State = PlaybackState.Stopped });
+        backend.Publish(Playing($"{disc.KindLabel} disc • {disc.DriveRoot}", disc.DisplayName) with { State = PlaybackState.Faulted });
         vm.PlayDiscCommand.Execute(disc);
         await WaitAsync(() => backend.BluRayOpens + backend.DvdOpens > opens);
         await WaitAsync(() => vm.StatusText.Contains("loading failed", StringComparison.Ordinal));

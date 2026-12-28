@@ -237,7 +237,9 @@ internal sealed class LibMpvLibrary : IDisposable
                             "player",
                             $"Media ended. reason={end.Reason}, error={end.Error} ({errorText}).")
                         {
-                            EntryId = end.PlaylistEntryId
+                            EntryId = end.PlaylistEntryId,
+                            InsertId = end.Reason == 5 ? end.PlaylistInsertId : 0,
+                            InsertCount = end.Reason == 5 ? end.PlaylistInsertNumEntries : 0
                         });
                     }
                     break;
@@ -439,6 +441,9 @@ internal sealed record MpvDiagnosticEvent(string Kind, string Level, string Pref
 {
     /// <summary>libmpv's playlist entry id. Only start-file and end-file events carry one.</summary>
     public long? EntryId { get; init; }
+    // MPV_END_FILE_REASON_REDIRECT names the first inserted entry and the list length.
+    public long InsertId { get; init; }
+    public int InsertCount { get; init; }
 
     /// <summary>Which playback request the event belongs to, once <see cref="PlaybackRequestTracker"/>
     /// has attributed it.</summary>
