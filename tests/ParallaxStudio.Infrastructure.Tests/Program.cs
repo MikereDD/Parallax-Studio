@@ -97,7 +97,8 @@ internal static partial class Program
             .. BluRayResolutionChecks,
             .. OpticalActiveStateChecks,
             .. OpticalIdentityChecks,
-            .. ProviderInspectionChecks
+            .. ProviderInspectionChecks,
+            .. RuntimeObservationChecks
         ];
 
         var filter = args.FirstOrDefault();
