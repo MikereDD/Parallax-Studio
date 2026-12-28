@@ -25,8 +25,13 @@ internal static partial class Program
         ("runtime: an error after confirmation withdraws it", Sync(RuntimeErrorAfter)),
         ("runtime: a Blu-ray read warning counts as an error, unrelated warnings do not", Sync(RuntimeWarnings)),
         ("runtime: a failed open is LoadFailed and later log lines do not change it", Sync(RuntimeLoadFailed)),
-        ("runtime: events queued before this load are ignored", Sync(RuntimeStaleEvents)),
-        ("runtime: a superseded load's evidence is dropped", Sync(RuntimeSupersededLoad)),
+        ("runtime: events not proven to belong to this load never count", Sync(RuntimeForeignEvents)),
+        ("runtime: an ended load's evidence is dropped", Sync(RuntimeLoadEnds)),
+        ("runtime: a problem that cannot be attributed leaves the evidence incomplete", Sync(RuntimeUnattributedProblem)),
+        ("runtime: F3 lost history prevents confirmation and marks an earlier one", Sync(RuntimeHistoryLost)),
+        ("runtime: F3 lost history while the disc is loading", Sync(RuntimeHistoryLostWhileLoading)),
+        ("tracker: events are attributed by playlist entry id", Sync(TrackerAttribution)),
+        ("tracker: without entry ids nothing is attributed", Sync(TrackerWithoutIds)),
         ("runtime: a provider result for another load is ignored", Sync(RuntimeStaleProviderResult)),
         ("runtime: stop and reopen start from nothing", Sync(RuntimeStopAndReopen)),
         ("runtime: snapshots carry no observation by default", Sync(RuntimeSnapshotDefault)),
@@ -34,11 +39,16 @@ internal static partial class Program
         ("module: the real module list can be read and claims no provider here", Sync(ModuleListReadable))
     ];
 
-    private static readonly MpvDiagnosticEvent StartFile = new("start-file", "info", "player", "Starting media load.");
-    private static readonly MpvDiagnosticEvent FileLoaded = new("file-loaded", "info", "player", "Media loaded successfully.");
-    private static readonly MpvDiagnosticEvent EndStopped = new("end-file", "info", "player", "Media ended. reason=2, error=0 (none).");
-    private static readonly MpvDiagnosticEvent EndFailed = new("end-file", "error", "player", "Media ended. reason=4, error=-13 (loading failed).");
-    private static readonly MpvDiagnosticEvent ReadError = new("log", "warn", "bd", "Blu-ray read error, skipping unit.");
+    // Events of the load under test, as PlaybackRequestTracker attributes them.
+    private static readonly MpvDiagnosticEvent StartFile = Own("start-file", "info", "player", "Starting media load.");
+    private static readonly MpvDiagnosticEvent FileLoaded = Own("file-loaded", "info", "player", "Media loaded successfully.");
+    private static readonly MpvDiagnosticEvent EndStopped = Own("end-file", "info", "player", "Media ended. reason=2, error=0 (none).");
+    private static readonly MpvDiagnosticEvent EndFailed = Own("end-file", "error", "player", "Media ended. reason=4, error=-13 (loading failed).");
+    private static readonly MpvDiagnosticEvent ReadError = Own("log", "warn", "bd", "Blu-ray read error, skipping unit.");
+    private static readonly MpvDiagnosticEvent HistoryLost = new("history-lost", "warn", "player", "libmpv dropped events");
+
+    private static MpvDiagnosticEvent Own(string kind, string level, string prefix, string message) =>
+        new(kind, level, prefix, message) { Origin = PlaybackEventOrigin.Current };
 
     /// <summary>Drives the observer the way the 250 ms poll loop does.</summary>
     private sealed class RuntimeRig
@@ -174,7 +184,7 @@ internal static partial class Program
 
     private static void RuntimeErrorBefore()
     {
-        foreach (var problem in new[] { ReadError, new MpvDiagnosticEvent("log", "error", "ffmpeg/video", "Invalid data"), new MpvDiagnosticEvent("log", "fatal", "overflow", "log message buffer overflow: 9 messages skipped") })
+        foreach (var problem in new[] { ReadError, Own("log", "error", "ffmpeg/video", "Invalid data"), Own("log", "fatal", "vd", "Decoder failed") })
         {
             var rig = new RuntimeRig().Load();
             rig.Play(5);
@@ -196,15 +206,15 @@ internal static partial class Program
     private static void RuntimeWarnings()
     {
         var rig = new RuntimeRig().Load();
-        rig.Observer.OnEvent(new("log", "warn", "ad", "Invalid audio PTS: 53.337833 -> 53.441167"));
-        rig.Observer.OnEvent(new("log", "warn", "ffmpeg/demuxer", "mpegts: Could not find codec parameters for stream 7"));
-        rig.Observer.OnEvent(new("log", "info", "bd", "List of available titles:"));
+        rig.Observer.OnEvent(Own("log", "warn", "ad", "Invalid audio PTS: 53.337833 -> 53.441167"));
+        rig.Observer.OnEvent(Own("log", "warn", "ffmpeg/demuxer", "mpegts: Could not find codec parameters for stream 7"));
+        rig.Observer.OnEvent(Own("log", "info", "bd", "List of available titles:"));
         rig.Play(10);
         rig.Expect(BluRayRuntimeState.PlaybackConfirmed, "The warnings seen in the accepted Akira sessions are harmless");
         foreach (var text in new[] { "Blu-ray read error, skipping unit.", "AACS error: no matching processing key", "BD+ error" })
         {
             var bad = new RuntimeRig().Load();
-            bad.Observer.OnEvent(new("log", "warn", "bd", text));
+            bad.Observer.OnEvent(Own("log", "warn", "bd", text));
             bad.Expect(BluRayRuntimeState.PlaybackErrors, text);
         }
     }
@@ -216,45 +226,155 @@ internal static partial class Program
         rig.Observer.OnEvent(StartFile);
         rig.Observer.OnEvent(EndFailed);
         rig.Expect(BluRayRuntimeState.LoadFailed, "A failed open");
-        rig.Observer.OnEvent(new("log", "error", "bd", "AACS error: no matching processing key"));
+        rig.Observer.OnEvent(Own("log", "error", "bd", "AACS error: no matching processing key"));
         rig.Play(20);
         rig.Expect(BluRayRuntimeState.LoadFailed, "Log lines that follow the failure");
         Check(!rig.Observer.NeedsProviderCheck, "A failed open needs no provider check");
     }
 
-    private static void RuntimeStaleEvents()
+    private static void RuntimeForeignEvents()
+    {
+        // Complete event sequences that are not proven to belong to this load never count, in
+        // either direction.
+        foreach (var origin in new[] { PlaybackEventOrigin.Earlier, PlaybackEventOrigin.Unknown })
+        {
+            var rig = new RuntimeRig();
+            rig.Observer.BeginLoad("bd:b");
+            foreach (var item in new[] { StartFile, FileLoaded, EndFailed, StartFile, FileLoaded }) rig.Observer.OnEvent(item with { Origin = origin });
+            rig.Expect(BluRayRuntimeState.NotObserved, $"A sequence of origin {origin}");
+            Check(!rig.Observer.NeedsProviderCheck, "A foreign load must not request a provider check");
+            rig.Play(20);
+            rig.Expect(BluRayRuntimeState.NotObserved, "Playback after a foreign load");
+
+            rig.Observer.OnEvent(StartFile);
+            rig.Observer.OnEvent(FileLoaded);
+            rig.Verify();
+            rig.Observer.OnEvent(EndFailed with { Origin = origin });
+            rig.Play(10);
+            rig.Expect(BluRayRuntimeState.PlaybackConfirmed, "Foreign events must not affect the load itself");
+        }
+
+        var idle = new BluRayRuntimeObserver();
+        foreach (var item in new[] { StartFile, FileLoaded, EndFailed, HistoryLost }) idle.OnEvent(item);
+        Check(idle.Current == BluRayRuntimeObservation.None, "Local files must never create a Blu-ray observation");
+    }
+
+    private static void RuntimeLoadEnds()
+    {
+        var rig = new RuntimeRig().Load();
+        rig.Play(9);
+        rig.Observer.OnEvent(EndStopped);
+        rig.Expect(BluRayRuntimeState.NotObserved, "The load ended");
+        rig.Load();
+        rig.Play(5);
+        rig.Expect(BluRayRuntimeState.ProviderLoaded, "Earlier playback must not count for a new load");
+    }
+
+    private static void RuntimeUnattributedProblem()
+    {
+        var rig = new RuntimeRig().Load();
+        rig.Play(5);
+        rig.Observer.OnEvent(ReadError with { Origin = PlaybackEventOrigin.Unknown });
+        rig.Play(30);
+        Check(rig.State == BluRayRuntimeState.NotObserved && rig.Observer.Current.EvidenceIncomplete, $"An unattributed problem is neither an error nor ignorable: {rig.Observer.Current}");
+        var earlier = new RuntimeRig().Load();
+        earlier.Observer.OnEvent(ReadError with { Origin = PlaybackEventOrigin.Earlier });
+        earlier.Play(10);
+        earlier.Expect(BluRayRuntimeState.PlaybackConfirmed, "A proven earlier problem must not suppress this load");
+    }
+
+    private static void RuntimeHistoryLost()
+    {
+        var logLoss = Own("log", "fatal", "overflow", "log message buffer overflow: 9 messages skipped");
+        foreach (var loss in new[] { HistoryLost, logLoss })
+        {
+            foreach (var before in new[] { 0.0, 5, 9.75 })
+            {
+                var rig = new RuntimeRig().Load();
+                rig.Play(before);
+                rig.Observer.OnEvent(loss);
+                rig.Play(30);
+                rig.Verify();
+                rig.Play(30);
+                Check(rig.State == BluRayRuntimeState.NotObserved && rig.Observer.Current.EvidenceIncomplete, $"Loss after {before} s must prevent confirmation: {rig.Observer.Current}");
+            }
+
+            var after = new RuntimeRig().Load();
+            after.Play(10);
+            after.Observer.OnEvent(loss);
+            Check(after.State == BluRayRuntimeState.PlaybackConfirmed && after.Observer.Current.EvidenceIncomplete, "A loss after confirmation keeps the observation and marks later evidence");
+            after.Observer.OnEvent(ReadError);
+            after.Expect(BluRayRuntimeState.PlaybackErrors, "A proven later error still withdraws the confirmation");
+            after.Load();
+            Check(!after.Observer.Current.EvidenceIncomplete, "A new load starts with complete evidence");
+            after.Play(10);
+            after.Expect(BluRayRuntimeState.PlaybackConfirmed, "A fresh load can be confirmed");
+        }
+    }
+
+    private static void RuntimeHistoryLostWhileLoading()
     {
         var rig = new RuntimeRig();
-        rig.Observer.BeginLoad("bd:b");
-        foreach (var stale in new[] { ReadError, EndFailed, FileLoaded }) rig.Observer.OnEvent(stale);
-        rig.Expect(BluRayRuntimeState.NotObserved, "Events from before this load");
-        Check(!rig.Observer.NeedsProviderCheck, "A load event from before this load must not request a provider check");
+        rig.Observer.BeginLoad("bd:a");
+        rig.Observer.OnEvent(HistoryLost);
+        Check(rig.Observer.Current.EvidenceIncomplete, "A loss before the start event could have hidden it");
         rig.Observer.OnEvent(StartFile);
         rig.Observer.OnEvent(FileLoaded);
         rig.Verify();
         rig.Play(10);
-        rig.Expect(BluRayRuntimeState.PlaybackConfirmed, "Stale events must not affect the new load");
-        var idle = new BluRayRuntimeObserver();
-        foreach (var item in new[] { StartFile, FileLoaded, EndFailed }) idle.OnEvent(item);
-        Check(idle.Current == BluRayRuntimeObservation.None, "Local files must never create a Blu-ray observation");
+        Check(rig.State == BluRayRuntimeState.PlaybackConfirmed && !rig.Observer.Current.EvidenceIncomplete, "Nothing of this load was lost if its own start event follows");
+
+        var failed = new RuntimeRig();
+        failed.Observer.BeginLoad("bd:a");
+        failed.Observer.OnEvent(StartFile);
+        failed.Observer.OnEvent(HistoryLost);
+        failed.Observer.OnEvent(EndFailed);
+        Check(failed.State == BluRayRuntimeState.NotObserved, "Without the full history an ended load is not proven to have failed while opening");
     }
 
-    private static void RuntimeSupersededLoad()
+    private static MpvDiagnosticEvent Native(string kind, long? entry = null, string level = "info") => new(kind, level, "player", kind) { EntryId = entry };
+
+    private static string Origins(PlaybackRequestTracker tracker, params MpvDiagnosticEvent[] drain) =>
+        string.Join(",", tracker.Attribute(drain).Select(item => item.Origin.ToString()[..1]));
+
+    private static void TrackerAttribution()
     {
-        // The engine can still report the previous load after a new one was requested.
-        var rig = new RuntimeRig();
-        rig.Observer.BeginLoad("bd:b");
-        rig.Observer.OnEvent(StartFile);
-        rig.Observer.OnEvent(FileLoaded);
-        rig.Verify();
-        rig.Play(9);
-        rig.Observer.OnEvent(EndStopped);
-        rig.Expect(BluRayRuntimeState.NotObserved, "The previous load ended");
-        rig.Observer.OnEvent(StartFile);
-        rig.Observer.OnEvent(FileLoaded);
-        rig.Verify();
-        rig.Play(5);
-        rig.Expect(BluRayRuntimeState.ProviderLoaded, "Earlier playback must not count for the new load");
+        var log = Native("log");
+        var tracker = new PlaybackRequestTracker();
+        Check(Origins(tracker, Native("start-file", 1), Native("file-loaded"), log) == "E,E,E", "Nothing was requested");
+
+        tracker = new PlaybackRequestTracker();
+        tracker.BeginRequest(5);
+        Check(Origins(tracker, Native("start-file", 5), Native("file-loaded"), log) == "C,C,C", "A lone load");
+        Check(Origins(tracker, log, Native("end-file", 5), log) == "C,C,C", "The log lines of a file can follow its end");
+        Check(Origins(tracker, log) == "C", "Also in a later drain");
+        tracker.BeginRequest(6);
+        Check(Origins(tracker, log) == "E", "Until another file is requested");
+        Check(Origins(tracker, Native("start-file", 6), log) == "C,C", "The previous file ended in an earlier drain");
+
+        tracker.BeginRequest(7);
+        Check(Origins(tracker, Native("file-loaded"), log) == "E,E", "Queued events of the file before");
+        Check(Origins(tracker, Native("end-file", 6), Native("start-file", 7), Native("file-loaded"), log) == "E,C,C,U", "A log line in the drain that crossed the boundary");
+        Check(Origins(tracker, log) == "C", "The next drain is unambiguous");
+
+        tracker.BeginRequest(8);
+        tracker.BeginRequest(9);
+        Check(Origins(tracker, Native("end-file", 7), Native("start-file", 8), Native("file-loaded"), Native("end-file", 8), Native("start-file", 9)) == "E,E,E,E,C", "A superseded request in between");
+        Check(Origins(tracker, Native("file-loaded"), Native("history-lost"), Native("file-loaded"), log) == "C,U,U,U", "After a loss the file is unknown");
+        Check(Origins(tracker, Native("file-loaded")) == "U", "Also in later drains");
+        tracker.BeginRequest(10);
+        Check(Origins(tracker, Native("start-file", 10), Native("file-loaded")) == "C,C", "An identified start ends the uncertainty");
+        tracker.EndRequest();
+        Check(Origins(tracker, Native("file-loaded"), Native("end-file", 10, "error"), log) == "E,E,E", "After stop everything is earlier");
+    }
+
+    private static void TrackerWithoutIds()
+    {
+        var tracker = new PlaybackRequestTracker();
+        tracker.BeginRequest(null);
+        Check(Origins(tracker, Native("start-file", 3), Native("file-loaded"), Native("end-file", 3)) == "U,U,U", "No id for the request");
+        tracker.BeginRequest(4);
+        Check(Origins(tracker, Native("start-file"), Native("file-loaded")) == "U,U", "No id on the event");
     }
 
     private static void RuntimeStaleProviderResult()

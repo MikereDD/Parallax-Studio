@@ -28,5 +28,14 @@ public enum BluRayRuntimeState
 /// <param name="DiscKey">Optical identity key of the disc that was opened, if it is a Blu-ray load.</param>
 public sealed record BluRayRuntimeObservation(BluRayRuntimeState State, long LoadId, string? DiscKey)
 {
+    /// <summary>
+    /// libmpv lost part of its event history for this load, or reported something that cannot be
+    /// attributed to it. Nothing further is confirmed for this load; only a fresh load can be. A
+    /// <see cref="BluRayRuntimeState.PlaybackConfirmed"/> reached earlier stays, because it was
+    /// observed with complete evidence, but it says nothing about what happened afterwards. This
+    /// is missing evidence, not a playback, decoder or decryption error.
+    /// </summary>
+    public bool EvidenceIncomplete { get; init; }
+
     public static BluRayRuntimeObservation None { get; } = new(BluRayRuntimeState.NotObserved, 0, null);
 }

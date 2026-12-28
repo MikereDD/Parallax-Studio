@@ -5,40 +5,46 @@ namespace ParallaxStudio.Infrastructure.Playback;
 internal sealed class LibMpvLibrary : IDisposable
 {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate nint MpvCreate();
+    internal delegate nint MpvCreate();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int MpvInitialize(nint context);
+    internal delegate int MpvInitialize(nint context);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void MpvTerminateDestroy(nint context);
+    internal delegate void MpvTerminateDestroy(nint context);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int MpvSetOptionString(nint context, nint name, nint value);
+    internal delegate int MpvSetOptionString(nint context, nint name, nint value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int MpvSetPropertyString(nint context, nint name, nint value);
+    internal delegate int MpvSetPropertyString(nint context, nint name, nint value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate nint MpvGetPropertyString(nint context, nint name);
+    internal delegate nint MpvGetPropertyString(nint context, nint name);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void MpvFree(nint data);
+    internal delegate void MpvFree(nint data);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int MpvCommand(nint context, nint arguments);
+    internal delegate int MpvCommand(nint context, nint arguments);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate ulong MpvClientApiVersion();
+    internal delegate int MpvCommandRet(nint context, nint arguments, nint result);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate nint MpvErrorString(int error);
+    internal delegate void MpvFreeNodeContents(nint node);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int MpvRequestLogMessages(nint context, nint minLevel);
+    internal delegate ulong MpvClientApiVersion();
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate nint MpvWaitEvent(nint context, double timeout);
+    internal delegate nint MpvErrorString(int error);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int MpvRequestLogMessages(nint context, nint minLevel);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate nint MpvWaitEvent(nint context, double timeout);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MpvEventNative
@@ -68,6 +74,25 @@ internal sealed class LibMpvLibrary : IDisposable
         public int PlaylistInsertNumEntries;
     }
 
+    // mpv_node and mpv_node_list, as far as the loadfile result needs them.
+    private const int FormatInt64 = 4;
+    private const int FormatNodeMap = 8;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MpvNodeNative
+    {
+        public long Value;
+        public int Format;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MpvNodeListNative
+    {
+        public int Count;
+        public nint Values;
+        public nint Keys;
+    }
+
     private nint _libraryHandle;
     private MpvCreate? _create;
     private MpvInitialize? _initialize;
@@ -77,13 +102,30 @@ internal sealed class LibMpvLibrary : IDisposable
     private MpvGetPropertyString? _getPropertyString;
     private MpvFree? _free;
     private MpvCommand? _command;
+    private MpvCommandRet? _commandRet;
+    private MpvFreeNodeContents? _freeNodeContents;
     private MpvClientApiVersion? _clientApiVersion;
     private MpvErrorString? _errorString;
     private MpvRequestLogMessages? _requestLogMessages;
     private MpvWaitEvent? _waitEvent;
 
+    private readonly Func<string, nint>? _exportResolver;
+
+    public LibMpvLibrary()
+    {
+    }
+
+    /// <summary>Test seam: binds the same delegates and marshalling to supplied exports instead
+    /// of loading libmpv-2.dll.</summary>
+    internal LibMpvLibrary(Func<string, nint> exportResolver)
+    {
+        _exportResolver = exportResolver;
+        LoadedPath = "test exports";
+        BindExports();
+    }
+
     public string? LoadedPath { get; private set; }
-    public bool IsLoaded => _libraryHandle != nint.Zero;
+    public bool IsLoaded => _libraryHandle != nint.Zero || _exportResolver is not null;
 
     public bool TryLoad(out string? error)
     {
@@ -178,8 +220,11 @@ internal sealed class LibMpvLibrary : IDisposable
                             (Marshal.PtrToStringUTF8(log.Text) ?? string.Empty).Trim()));
                     }
                     break;
-                case 6:
-                    events.Add(new MpvDiagnosticEvent("start-file", "info", "player", "Starting media load."));
+                case 6: // MPV_EVENT_START_FILE: { int64_t playlist_entry_id }
+                    events.Add(new MpvDiagnosticEvent("start-file", "info", "player", "Starting media load.")
+                    {
+                        EntryId = nativeEvent.Data == nint.Zero ? null : Marshal.ReadInt64(nativeEvent.Data)
+                    });
                     break;
                 case 7: // MPV_EVENT_END_FILE
                     if (nativeEvent.Data != nint.Zero)
@@ -190,7 +235,10 @@ internal sealed class LibMpvLibrary : IDisposable
                             "end-file",
                             end.Error < 0 ? "error" : "info",
                             "player",
-                            $"Media ended. reason={end.Reason}, error={end.Error} ({errorText})."));
+                            $"Media ended. reason={end.Reason}, error={end.Error} ({errorText}).")
+                        {
+                            EntryId = end.PlaylistEntryId
+                        });
                     }
                     break;
                 case 8:
@@ -198,6 +246,9 @@ internal sealed class LibMpvLibrary : IDisposable
                     break;
                 case 11:
                     events.Add(new MpvDiagnosticEvent("idle", "debug", "player", "Player entered idle state."));
+                    break;
+                case 24: // MPV_EVENT_QUEUE_OVERFLOW: at least one event was dropped.
+                    events.Add(new MpvDiagnosticEvent("history-lost", "warn", "player", "libmpv dropped events because its event queue was full. This does not indicate a playback error."));
                     break;
             }
         }
@@ -227,7 +278,52 @@ internal sealed class LibMpvLibrary : IDisposable
         }
     }
 
-    public void Command(nint context, params string[] arguments)
+    /// <summary>
+    /// Queues <paramref name="source"/> in place of the current file and returns the playlist
+    /// entry id libmpv assigned to this request. libmpv never reuses an id, and the start and end
+    /// events of the file carry the same one. Null when the library does not report an id.
+    /// </summary>
+    public long? LoadFile(nint context, string source)
+    {
+        var node = Marshal.AllocHGlobal(Marshal.SizeOf<MpvNodeNative>());
+        try
+        {
+            Marshal.StructureToPtr(default(MpvNodeNative), node, false);
+            WithArguments(["loadfile", source, "replace"], arguments =>
+                Check(_commandRet!(context, arguments, node), $"command loadfile {source} replace"));
+            try
+            {
+                return ReadEntryId(Marshal.PtrToStructure<MpvNodeNative>(node));
+            }
+            finally
+            {
+                _freeNodeContents!(node);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(node);
+        }
+    }
+
+    private static long? ReadEntryId(MpvNodeNative result)
+    {
+        if (result.Format != FormatNodeMap || result.Value == 0) return null;
+        var list = Marshal.PtrToStructure<MpvNodeListNative>((nint)result.Value);
+        for (var i = 0; i < list.Count; i++)
+        {
+            var key = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(list.Keys, i * nint.Size));
+            var value = Marshal.PtrToStructure<MpvNodeNative>(list.Values + i * Marshal.SizeOf<MpvNodeNative>());
+            if (key == "playlist_entry_id" && value is { Format: FormatInt64, Value: > 0 }) return value.Value;
+        }
+
+        return null;
+    }
+
+    public void Command(nint context, params string[] arguments) =>
+        WithArguments(arguments, array => Check(_command!(context, array), $"command {string.Join(' ', arguments)}"));
+
+    private static void WithArguments(string[] arguments, Action<nint> action)
     {
         var pointers = new nint[arguments.Length];
         var array = nint.Zero;
@@ -245,7 +341,7 @@ internal sealed class LibMpvLibrary : IDisposable
             }
             Marshal.WriteIntPtr(array, arguments.Length * nint.Size, nint.Zero);
 
-            Check(_command!(context, array), $"command {string.Join(' ', arguments)}");
+            action(array);
         }
         finally
         {
@@ -275,6 +371,8 @@ internal sealed class LibMpvLibrary : IDisposable
         _getPropertyString = Bind<MpvGetPropertyString>("mpv_get_property_string");
         _free = Bind<MpvFree>("mpv_free");
         _command = Bind<MpvCommand>("mpv_command");
+        _commandRet = Bind<MpvCommandRet>("mpv_command_ret");
+        _freeNodeContents = Bind<MpvFreeNodeContents>("mpv_free_node_contents");
         _clientApiVersion = Bind<MpvClientApiVersion>("mpv_client_api_version");
         _errorString = Bind<MpvErrorString>("mpv_error_string");
         _requestLogMessages = Bind<MpvRequestLogMessages>("mpv_request_log_messages");
@@ -283,7 +381,7 @@ internal sealed class LibMpvLibrary : IDisposable
 
     private T Bind<T>(string exportName) where T : Delegate
     {
-        var export = NativeLibrary.GetExport(_libraryHandle, exportName);
+        var export = _exportResolver?.Invoke(exportName) ?? NativeLibrary.GetExport(_libraryHandle, exportName);
         return Marshal.GetDelegateForFunctionPointer<T>(export);
     }
 
@@ -336,4 +434,13 @@ internal sealed class LibMpvLibrary : IDisposable
     }
 }
 
-internal sealed record MpvDiagnosticEvent(string Kind, string Level, string Prefix, string Message);
+/// <param name="Kind">start-file, file-loaded, end-file, idle, history-lost or log.</param>
+internal sealed record MpvDiagnosticEvent(string Kind, string Level, string Prefix, string Message)
+{
+    /// <summary>libmpv's playlist entry id. Only start-file and end-file events carry one.</summary>
+    public long? EntryId { get; init; }
+
+    /// <summary>Which playback request the event belongs to, once <see cref="PlaybackRequestTracker"/>
+    /// has attributed it.</summary>
+    public PlaybackEventOrigin Origin { get; init; } = PlaybackEventOrigin.Unknown;
+}

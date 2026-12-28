@@ -98,7 +98,8 @@ internal static partial class Program
             .. OpticalActiveStateChecks,
             .. OpticalIdentityChecks,
             .. ProviderInspectionChecks,
-            .. RuntimeObservationChecks
+            .. RuntimeObservationChecks,
+            .. PlaybackAttributionChecks
         ];
 
         var filter = args.FirstOrDefault();

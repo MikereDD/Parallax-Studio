@@ -59,6 +59,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private nint _videoWindowHandle;
 
     private readonly LibMpvLibrary _library = new();
+    private readonly Func<LoadedProviderModule> _loadedProvider = LoadedProviderProbe.Inspect;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _discDiscoveryGate = new(1, 1);
     private readonly CancellationTokenSource _pollCancellation = new();
@@ -67,7 +68,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private bool _disposed;
     private bool _paused;
     private string? _discDecryptionProvider;
-    // Runtime evidence for the current Blu-ray load. Used only while holding _gate.
+    // Attributes libmpv events to playback requests, and collects runtime evidence for the
+    // current Blu-ray load. Both are used only while holding _gate.
+    private readonly PlaybackRequestTracker _requests = new();
     private readonly BluRayRuntimeObserver _bluRayObserver = new();
     private BluRayRuntimeObservation _loggedBluRayRuntime = BluRayRuntimeObservation.None;
 
@@ -76,6 +79,15 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         : this(logger)
     {
         _dvdHostFactory = dvdHostFactory ?? throw new ArgumentNullException(nameof(dvdHostFactory));
+    }
+
+    /// <summary>Test seam: runs the real service, poll loop and event translation against
+    /// synthetic libmpv exports and a synthetic loaded-provider result.</summary>
+    internal MpvPlaybackService(IAppLogger logger, LibMpvLibrary library, Func<LoadedProviderModule> loadedProvider)
+        : this(logger)
+    {
+        _library = library;
+        _loadedProvider = loadedProvider;
     }
 
     public event EventHandler<PlaybackStateChangedEventArgs>? StateChanged;
@@ -178,7 +190,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 BluRayRuntime = _bluRayObserver.Reset()
             });
 
-            _library.Command(context, "loadfile", fullPath, "replace");
+            _requests.BeginRequest(_library.LoadFile(context, fullPath));
             _paused = false;
         }, cancellationToken).ConfigureAwait(false);
 
@@ -220,7 +232,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _library.Command(context, "loadfile", "bd://longest", "replace");
+                _requests.BeginRequest(_library.LoadFile(context, "bd://longest"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -299,7 +311,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _library.Command(context, "loadfile", $"bd://{resolution.Selector}", "replace");
+                _requests.BeginRequest(_library.LoadFile(context, $"bd://{resolution.Selector}"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -485,6 +497,8 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             await logger.WarningAsync($"Could not stop the mismatched Blu-ray title: {ex.Message}", cancellationToken).ConfigureAwait(false);
         }
+
+        _requests.EndRequest();
 
         SetSnapshot(Snapshot with
         {
@@ -1411,6 +1425,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await WithInitializedContextAsync(context =>
         {
             _library.Command(context, "stop");
+            _requests.EndRequest();
             _paused = false;
             SetSnapshot(Snapshot with
             {
@@ -1658,6 +1673,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private async Task PollPlaybackAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        (long LoadId, bool IsLibMmbd)? providerResult = null;
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
@@ -1675,10 +1691,13 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 {
                     if (!IsInitialized) continue;
 
-                    diagnosticEvents.AddRange(_library.DrainEvents(_context));
+                    // Events of an earlier file must not change the state of the newest request.
+                    // Without entry ids (unknown origin) the playback state falls back to event
+                    // order, but the Blu-ray observer accepts no such evidence.
+                    diagnosticEvents = _requests.Attribute(_library.DrainEvents(_context));
 
-                    var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded");
-                    var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error");
+                    var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded" && item.Origin != PlaybackEventOrigin.Earlier);
+                    var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error" && item.Origin != PlaybackEventOrigin.Earlier);
 
                     var position = ParseSeconds(_library.GetProperty(_context, "time-pos"));
                     var duration = ParseSeconds(_library.GetProperty(_context, "duration"));
@@ -1720,7 +1739,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         }
                     }
 
+                    // A provider result counts only after everything libmpv reported up to now, so
+                    // an error or a lost history during the check still prevents a confirmation.
                     foreach (var item in diagnosticEvents) _bluRayObserver.OnEvent(item);
+                    if (providerResult is { } result) _bluRayObserver.OnProviderCheck(result.LoadId, result.IsLibMmbd);
+                    providerResult = null;
                     if (_bluRayObserver.Current.DiscKey is not null)
                     {
                         _bluRayObserver.OnSample(new BluRayPlaybackSample(
@@ -1770,7 +1793,10 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     var message = $"mpv[{item.Prefix}/{item.Level}] {item.Message}";
                     if (item.Level is "error" or "fatal")
                     {
-                        LastPlaybackError = item.Message;
+                        // Not a cause for this playback: errors of an earlier file, and libmpv's
+                        // report that log messages were dropped.
+                        if (item.Origin != PlaybackEventOrigin.Earlier && !BluRayRuntimeObserver.IsHistoryLoss(item))
+                            LastPlaybackError = item.Message;
                         await logger.ErrorAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
                     else if (item.Level is "warn" or "warning")
@@ -1780,7 +1806,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 }
 
                 if (providerCheckLoad is long loadId)
-                    await CheckLoadedProviderAsync(loadId, cancellationToken).ConfigureAwait(false);
+                    providerResult = (loadId, await CheckLoadedProviderAsync(loadId, cancellationToken).ConfigureAwait(false));
                 await LogBluRayRuntimeAsync(cancellationToken).ConfigureAwait(false);
             }
         }
@@ -1790,24 +1816,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     }
 
     // Identifies the loaded AACS provider outside the gate (it lists modules and hashes a small
-    // file), then applies the result only if the same load is still current.
-    private async Task CheckLoadedProviderAsync(long loadId, CancellationToken cancellationToken)
+    // file). The next poll applies the result, and only if the same load is still current.
+    private async Task<bool> CheckLoadedProviderAsync(long loadId, CancellationToken cancellationToken)
     {
-        var module = LoadedProviderProbe.Inspect();
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (loadId != _bluRayObserver.Current.LoadId) return;
-            _bluRayObserver.OnProviderCheck(loadId, module.IsLibMmbd);
-            if (_bluRayObserver.Current != Snapshot.BluRayRuntime)
-                SetSnapshot(Snapshot with { BluRayRuntime = _bluRayObserver.Current });
-        }
-        finally
-        {
-            _gate.Release();
-        }
-
+        var module = _loadedProvider();
         await logger.InfoAsync($"Blu-ray runtime provider check (load {loadId}): {module.Detail}.", cancellationToken).ConfigureAwait(false);
+        return module.IsLibMmbd;
     }
 
     private async Task LogBluRayRuntimeAsync(CancellationToken cancellationToken)
@@ -1826,6 +1840,13 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         };
         if (meaning is not null)
             await logger.InfoAsync($"Blu-ray runtime observation (load {observation.LoadId}): {observation.State}; {meaning}.", cancellationToken).ConfigureAwait(false);
+        if (observation.EvidenceIncomplete)
+            await logger.InfoAsync(
+                $"Blu-ray runtime observation (load {observation.LoadId}): evidence is incomplete because libmpv events or messages were lost or could not be attributed to this load. " +
+                (observation.State == BluRayRuntimeState.PlaybackConfirmed
+                    ? "The earlier confirmation stands, but later playback is not covered."
+                    : "This load will not be confirmed; a new load can be.") +
+                " This is not a playback error.", cancellationToken).ConfigureAwait(false);
     }
 
     // Values present before Parallax touched them (for example a user-supplied libaacs), so a
@@ -1951,6 +1972,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await WithInitializedContextAsync(context =>
         {
             try { _library.Command(context, "stop"); } catch { }
+            _requests.EndRequest();
             _paused = false;
             _bluRayObserver.Reset();
         }, cancellationToken).ConfigureAwait(false);

@@ -28,6 +28,7 @@ internal sealed class BluRayRuntimeObserver
     private bool _loaded;
     private bool _errors;
     private bool _loadFailed;
+    private bool _incomplete;
     private bool _providerVerified;
     private bool _confirmed;
     private TimeSpan _progress;
@@ -43,7 +44,7 @@ internal sealed class BluRayRuntimeObserver
 
     /// <summary>Enough clean playback was seen; the module must be verified once more before it
     /// counts, so that identification and playback belong to the same moment and load.</summary>
-    public bool NeedsConfirmationCheck => _providerVerified && !_confirmed && !_errors && _progress >= ConfirmationThreshold;
+    public bool NeedsConfirmationCheck => _providerVerified && !_confirmed && !_errors && !_incomplete && _progress >= ConfirmationThreshold;
 
     public BluRayRuntimeObservation BeginLoad(string discKey)
     {
@@ -59,28 +60,46 @@ internal sealed class BluRayRuntimeObserver
         return Publish();
     }
 
-    /// <summary>Applies one engine event. Events queued before this load's own start event
-    /// belong to earlier playback and are ignored.</summary>
+    /// <summary>
+    /// Applies one engine event that <see cref="PlaybackRequestTracker"/> has attributed. Only
+    /// events proven to belong to this load are evidence for or against it. A lost history, or a
+    /// problem that cannot be attributed, makes the evidence for this load incomplete.
+    /// </summary>
     public void OnEvent(MpvDiagnosticEvent item)
     {
         if (_discKey is null) return;
+        if (IsHistoryLoss(item) ? item.Origin != PlaybackEventOrigin.Earlier
+            : item.Origin == PlaybackEventOrigin.Unknown && _started && IsPlaybackProblem(item))
+        {
+            _incomplete = true;
+            if (!_confirmed) _providerVerified = NeedsProviderCheck = false;
+            _progress = TimeSpan.Zero;
+            _previous = null;
+            Publish();
+            return;
+        }
+
+        if (item.Origin != PlaybackEventOrigin.Current) return;
         switch (item.Kind)
         {
             case "start-file":
+                // This load's history is complete from its own start event on, whatever was lost
+                // or ambiguous before it.
                 _started = true;
+                _incomplete = false;
                 ClearEvidence();
                 break;
             case "end-file" when _started:
-                // Ending a load that never loaded, with an error, is a failed open. Any other
-                // end belongs to a finished or superseded load, whose evidence is dropped.
-                var failedOpen = item.Level == "error" && !_loaded;
+                // Ending with an error before loading is a failed open, provided no event that
+                // could have reported the load was lost. Any other end finishes the load.
+                var failedOpen = item.Level == "error" && !_loaded && !_incomplete;
                 ClearEvidence();
                 _loadFailed = failedOpen;
                 _started = false;
                 break;
             case "file-loaded" when _started:
                 _loaded = true;
-                NeedsProviderCheck = true;
+                NeedsProviderCheck = !_incomplete;
                 break;
             case "log" when _started && IsPlaybackProblem(item):
                 _errors = true;
@@ -94,7 +113,7 @@ internal sealed class BluRayRuntimeObserver
     /// was requested for. A result for any other load is ignored.</summary>
     public void OnProviderCheck(long loadId, bool verified)
     {
-        if (loadId != _loadId || !_loaded) return;
+        if (loadId != _loadId || !_loaded || _incomplete) return;
         NeedsProviderCheck = false;
         if (_progress >= ConfirmationThreshold && _providerVerified && verified && !_errors) _confirmed = true;
         if (!verified) _progress = TimeSpan.Zero;
@@ -107,7 +126,7 @@ internal sealed class BluRayRuntimeObserver
 
     public void OnSample(BluRayPlaybackSample sample)
     {
-        if (!_loaded || _confirmed) return;
+        if (!_loaded || _confirmed || _incomplete) return;
         if (!sample.IsPlaying || sample.IsSeeking || sample.IsBuffering)
         {
             _previous = null;
@@ -125,20 +144,26 @@ internal sealed class BluRayRuntimeObserver
         _previous = sample;
     }
 
+    // Dropped events, or dropped log messages (libmpv reports those as an "overflow" log line).
+    // Either could have hidden an error, but neither is one.
+    internal static bool IsHistoryLoss(MpvDiagnosticEvent item) =>
+        item.Kind == "history-lost" || item is { Kind: "log", Prefix: "overflow" };
+
     // Any engine error counts, whatever its source: failed decryption can surface as decoder
-    // errors. Blu-ray read problems are only warnings. Lost log messages could hide either.
+    // errors. Blu-ray read problems are only warnings.
     private static bool IsPlaybackProblem(MpvDiagnosticEvent item) =>
-        item.Level is "error" or "fatal" ||
+        item.Kind == "log" && (item.Level is "error" or "fatal" ||
         (item.Prefix == "bd" && item.Level is "warn" or "warning" &&
          (item.Message.Contains("read error", StringComparison.OrdinalIgnoreCase) ||
           item.Message.Contains("AACS", StringComparison.OrdinalIgnoreCase) ||
-          item.Message.Contains("BD+", StringComparison.OrdinalIgnoreCase)));
+          item.Message.Contains("BD+", StringComparison.OrdinalIgnoreCase))));
 
     private void Clear()
     {
         _loadId++;
         _discKey = null;
         _started = false;
+        _incomplete = false;
         ClearEvidence();
     }
 
@@ -162,7 +187,7 @@ internal sealed class BluRayRuntimeObserver
             : _confirmed ? BluRayRuntimeState.PlaybackConfirmed
             : _providerVerified ? BluRayRuntimeState.ProviderLoaded
             : BluRayRuntimeState.NotObserved;
-        var next = new BluRayRuntimeObservation(state, _loadId, _discKey);
+        var next = new BluRayRuntimeObservation(state, _loadId, _discKey) { EvidenceIncomplete = _incomplete };
         if (next != Current) Current = next;
         return Current;
     }
