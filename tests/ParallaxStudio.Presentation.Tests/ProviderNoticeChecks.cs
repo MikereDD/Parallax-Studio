@@ -227,9 +227,123 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
+        await RunRuntimeNoticeAsync(protection, launched, Check);
+
         Check(launched.Count == launchedBeforeTransitions, "Provider transitions must never open the browser");
         Check(launched.Count == 1, "No other browser launch may occur");
         return passed;
+    }
+
+    // SUP-3 (1.0-dev.5.8): the notice follows runtime evidence for this disc and load only.
+    private static async Task RunRuntimeNoticeAsync(ProtectionDouble protection, List<Uri> launched, Action<bool, string> check)
+    {
+        const string keyA = "bd:film-a";
+        var load = 0L;
+        PlaybackSnapshot Observed(DiscSource disc, BluRayRuntimeState state, string? key, long id, PlaybackState playback = PlaybackState.Playing) =>
+            Playing($"{disc.KindLabel} disc • {disc.DriveRoot}", disc.DisplayName) with { State = playback, BluRayRuntime = new(state, id, key) };
+
+        // A visible notice is cleared by confirmed playback of that disc, and by nothing less.
+        protection.State = LibMmbdProviderState.StaticallyCompatible;
+        var (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "Control: a provider that is not staged raises the notice");
+            foreach (var state in new[] { BluRayRuntimeState.NotObserved, BluRayRuntimeState.ProviderLoaded, BluRayRuntimeState.PlaybackErrors, BluRayRuntimeState.LoadFailed })
+            {
+                backend.Publish(Observed(ProtectedDiscA, state, keyA, ++load));
+                check(vm.IsProviderNoticeVisible, $"{state} must not clear the notice");
+            }
+
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, "bd:film-b", ++load));
+            check(vm.IsProviderNoticeVisible, "Confirmation of another disc must not clear the notice");
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, null, ++load));
+            check(vm.IsProviderNoticeVisible, "Confirmation without a disc identity must not clear the notice");
+
+            var stale = Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, keyA, ++load);
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.NotObserved, keyA, ++load, PlaybackState.Loading));
+            backend.PublishStale(stale);
+            check(vm.IsProviderNoticeVisible, "A stale confirmation from an earlier load must not clear the notice");
+
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, keyA, ++load));
+            check(!vm.IsProviderNoticeVisible, "Confirmed playback of this disc must clear the notice");
+
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackErrors, keyA, load));
+            check(!vm.IsProviderNoticeVisible, "Later errors use normal error reporting and do not bring the notice back");
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A cleared notice must not be raised again for that disc in this session");
+            await PlayDiscAsync(vm, backend, ProtectedDiscB);
+            check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 2, "Confirmation of one disc must not suppress the notice for another");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // A restart forgets the confirmation.
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "Confirmation must not survive a restart");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // A staged provider raises nothing in advance; a disc that fails to open raises one notice.
+        foreach (var differs in new[] { false, true })
+        {
+            protection.State = LibMmbdProviderState.Staged;
+            protection.StagedDiffers = differs;
+            (vm, backend) = NewNoticeViewModel(protection, launched);
+            try
+            {
+                await PlayDiscAsync(vm, backend, ProtectedDiscA);
+                foreach (var state in new[] { BluRayRuntimeState.NotObserved, BluRayRuntimeState.ProviderLoaded, BluRayRuntimeState.PlaybackErrors })
+                {
+                    backend.Publish(Observed(ProtectedDiscA, state, keyA, ++load));
+                    check(!vm.IsProviderNoticeVisible, $"A staged provider must not raise the notice for {state} (differs: {differs})");
+                }
+
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, "bd:film-b", ++load, PlaybackState.Faulted));
+                check(!vm.IsProviderNoticeVisible, "A failure of another disc must not raise this disc's notice");
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+                check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A staged provider whose disc does not open raises the notice once");
+                check(vm.ProviderNoticeMessage.Contains("could not be opened", StringComparison.Ordinal) && !vm.ProviderNoticeMessage.Contains("cannot activate", StringComparison.Ordinal), "The failure wording must describe the failure");
+                check(!Regex.IsMatch(vm.ProviderNoticeMessage + vm.ProviderNoticeDetail, "rebuild|restage|reinstall|update MakeMKV|build\\.ps1", RegexOptions.IgnoreCase), "No recovery action may be recommended by default");
+                check(vm.ProviderNoticeDetail.Contains("differs from the installed MakeMKV version", StringComparison.Ordinal) == differs, "A version difference is mentioned only when there is one");
+                check(!differs || vm.ProviderNoticeDetail.Contains("not a confirmed cause", StringComparison.Ordinal), "A version difference must be presented as diagnostic information");
+
+                vm.DismissProviderNoticeCommand.Execute(null);
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, load, PlaybackState.Faulted) with { Volume = 41 });
+                await PlayDiscAsync(vm, backend, ProtectedDiscA);
+                backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+                check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A dismissed failure notice must stay dismissed for that disc");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // Once the disc has played, a later title that fails is not blamed on the provider.
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.PlaybackConfirmed, keyA, ++load));
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+            check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0, "A failed title after confirmed playback must not raise the provider notice");
+        }
+        finally { await vm.ShutdownAsync(); }
+
+        // Unprotected discs, and discs without a staged provider, never get the staged-failure notice.
+        protection.StagedDiffers = false;
+        (vm, backend) = NewNoticeViewModel(protection, launched);
+        try
+        {
+            await PlayDiscAsync(vm, backend, UnprotectedDisc);
+            backend.Publish(Observed(UnprotectedDisc, BluRayRuntimeState.LoadFailed, "bd:home-movie", ++load, PlaybackState.Faulted));
+            check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0, "An unprotected disc that fails to open must not blame the provider");
+            await PlayDiscAsync(vm, backend, ProtectedDiscA);
+            await vm.OpenPathAsync(@"C:\presentation-fixture\Local Film.mkv");
+            backend.Publish(Observed(ProtectedDiscA, BluRayRuntimeState.LoadFailed, keyA, ++load, PlaybackState.Faulted));
+            check(!vm.IsProviderNoticeVisible, "A late failure after leaving the disc must not raise the notice");
+        }
+        finally { await vm.ShutdownAsync(); }
     }
 
     private static (MainViewModel Vm, PlaybackDouble Backend) NewNoticeViewModel(ProtectionDouble protection, List<Uri> launched)
@@ -278,6 +392,7 @@ internal static partial class ViewModelChecks
     {
         public LibMmbdProviderState State { get; set; } = LibMmbdProviderState.Missing;
         public Dictionary<string, BluRayProtectionReport> Discs { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool StagedDiffers { get; set; }
         public int ProviderInspections { get; private set; }
         public int Classifications { get; private set; }
 
@@ -290,6 +405,9 @@ internal static partial class ViewModelChecks
                 LibMmbdProviderState.Missing => new(State, null, null, [provider], ["no libmmbd64.dll candidate exists"], []),
                 LibMmbdProviderState.PresentButUnusable => new(State, provider, null, [provider], ["x86 (32-bit) DLL; the x64 libmmbd64.dll is required"], []),
                 _ => new(State, provider, @"C:\Program Files (x86)\MakeMKV\makemkvcon64.exe", [provider], [], [])
+                {
+                    StagedDiffersFromInstalled = State == LibMmbdProviderState.Staged && StagedDiffers
+                }
             };
         }
 

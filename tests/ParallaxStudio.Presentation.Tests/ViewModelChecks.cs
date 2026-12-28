@@ -599,6 +599,8 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
     public void Publish(PlaybackSnapshot snapshot) { Snapshot = snapshot; _changed?.Invoke(this, new(snapshot)); }
+    /// <summary>Raises an event that was queued before the current snapshot was published.</summary>
+    public void PublishStale(PlaybackSnapshot snapshot) => _changed?.Invoke(this, new(snapshot));
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)

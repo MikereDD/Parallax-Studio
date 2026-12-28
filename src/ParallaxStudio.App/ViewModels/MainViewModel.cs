@@ -24,6 +24,9 @@ public sealed class MainViewModel : ObservableObject
     private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BluRayProtectionReport> _lastBluRayProtection = new(StringComparer.Ordinal);
     private string? _providerNoticeDiscKey;
+    // Set while the current Blu-ray relies on a staged provider, so that a failed open of
+    // exactly that disc can still be explained once.
+    private StagedProviderAttempt? _stagedProviderAttempt;
     private bool _isProviderNoticeVisible;
     private string _providerNoticeMessage = string.Empty;
     private string _providerNoticeDetail = string.Empty;
@@ -1165,6 +1168,7 @@ public sealed class MainViewModel : ObservableObject
         BluRayProtectionReport protection;
         LibMmbdProviderReport provider;
         var discKey = GetDiscIdentity(disc);
+        _stagedProviderAttempt = null;
         try
         {
             // A cached title-browser reopen must not touch the drive: it reuses this disc's earlier
@@ -1184,11 +1188,21 @@ public sealed class MainViewModel : ObservableObject
 
         await _logger.InfoAsync($"Blu-ray protection: {protection.Protection} ({protection.Reason}). Provider: {provider.State}: {provider.Summary}.");
 
+        var key = protection.DiscIdentityKey ?? discKey;
+        var detail = protection.Protection == BluRayProtection.Protected
+            ? "This disc has an AACS directory, so it is likely protected."
+            : $"This disc's protection could not be determined ({protection.Reason}).";
+
         if (provider.IsStaged)
         {
+            // Staged is static evidence. It avoids a warning in advance, but only the runtime
+            // observation can show whether this disc plays (see ApplyBluRayRuntime).
             HideProviderNotice();
             if (protection.Protection != BluRayProtection.Unprotected)
+            {
+                _stagedProviderAttempt = new(key, detail, provider.StagedDiffersFromInstalled);
                 StatusText = "Protected Blu-ray provider staged. Opening disc...";
+            }
             return;
         }
 
@@ -1198,7 +1212,6 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var key = protection.DiscIdentityKey ?? discKey;
         var message = provider.State switch
         {
             LibMmbdProviderState.PresentButUnusable =>
@@ -1207,10 +1220,11 @@ public sealed class MainViewModel : ObservableObject
                 $"A LibMMBD provider was found and passes static checks, but this Parallax Studio build cannot activate it. {ProviderNoticeAvailability}",
             _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
         };
-        var detail = protection.Protection == BluRayProtection.Protected
-            ? "This disc has an AACS directory, so it is likely protected."
-            : $"This disc's protection could not be determined ({protection.Reason}).";
+        RaiseOrUpdateProviderNotice(key, message, detail);
+    }
 
+    private void RaiseOrUpdateProviderNotice(string key, string message, string detail)
+    {
         if (!_providerNoticeDiscs.Add(key))
         {
             // Already raised for this disc in this session (title changes, browser reopen, replay):
@@ -1235,8 +1249,45 @@ public sealed class MainViewModel : ObservableObject
         IsProviderNoticeVisible = true;
     }
 
+    /// <summary>
+    /// Applies runtime evidence to the notice. Only the newest observation counts, so an event
+    /// queued by an earlier load cannot act, and it must name the same disc as the notice.
+    /// Anything less than confirmed playback leaves the notice as it is. The confirmation holds
+    /// for this disc in this session and is never saved.
+    /// </summary>
+    private void ApplyBluRayRuntime()
+    {
+        var observed = _playback.Snapshot.BluRayRuntime;
+        if (observed.DiscKey is null) return;
+
+        if (observed.State == BluRayRuntimeState.PlaybackConfirmed)
+        {
+            // The disc played, so a later title that fails to open is not a provider question.
+            if (string.Equals(_stagedProviderAttempt?.DiscKey, observed.DiscKey, StringComparison.Ordinal))
+                _stagedProviderAttempt = null;
+            if (!IsProviderNoticeVisible || !string.Equals(_providerNoticeDiscKey, observed.DiscKey, StringComparison.Ordinal)) return;
+            HideProviderNotice();
+            _ = _logger.InfoAsync("Blu-ray notice cleared: playback with an identified provider was confirmed for this disc in this session.");
+        }
+        else if (observed.State == BluRayRuntimeState.LoadFailed &&
+                 _stagedProviderAttempt is { } attempt &&
+                 string.Equals(attempt.DiscKey, observed.DiscKey, StringComparison.Ordinal))
+        {
+            _stagedProviderAttempt = null;
+            RaiseOrUpdateProviderNotice(
+                attempt.DiscKey,
+                "This Blu-ray could not be opened. A LibMMBD provider is staged with this build, but the disc did not load. Unprotected Blu-rays and other supported media remain available.",
+                attempt.DiffersFromInstalled
+                    ? $"{attempt.Detail} The staged provider differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
+                    : attempt.Detail);
+        }
+    }
+
+    private sealed record StagedProviderAttempt(string DiscKey, string Detail, bool DiffersFromInstalled);
+
     private void HideProviderNotice()
     {
+        _stagedProviderAttempt = null;
         _providerNoticeDiscKey = null;
         IsProviderNoticeVisible = false;
     }
@@ -1709,6 +1760,7 @@ public sealed class MainViewModel : ObservableObject
                 MetadataStatus = "Open media to see its details.";
                 MediaDetailsText = MetadataStatus;
             }
+            ApplyBluRayRuntime();
             PositionText = FormatTime(snapshot.Position);
             DurationText = FormatTime(snapshot.Duration);
             PositionSeconds = snapshot.Position.TotalSeconds;
