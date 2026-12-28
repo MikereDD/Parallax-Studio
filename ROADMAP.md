@@ -2,9 +2,9 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.8 Blu-ray provider capability reporting (SUP-3)
+## Current milestone — v1.0-dev.5.9 Blu-ray provider capability reporting and SUP-3 closure (SUP-3)
 
-See SUP-3 under Supplemental work items. The proposed streaming integration moves to v1.0-dev.5.9; its milestone gates are unchanged.
+See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SUP-3 closure (including delayed local-file completion `R4R-D1` and permanent regression coverage). The planned streaming integration moves to `v1.0-dev.5.10`; streaming integration is **not** implemented in `1.0-dev.5.9`, and its milestone gates remain unchanged.
 
 ## v1.0-dev.5.7 Interim LibMMBD detection and protected Blu-ray notice
 
@@ -185,7 +185,7 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: implemented in v1.0-dev.5.8. Findings F1 to F3 and R1-D1 of the independent reviews are corrected. Acceptance of public builds with and without an available provider, and closure review, are pending.
+Status: implemented across `v1.0-dev.5.8` and `v1.0-dev.5.9` (including delayed local-file completion `R4R-D1` and permanent regression coverage for `R4-Q1`, `R4R-O1`, `R4R-D1`, and `R5R-O3`). Findings F1 to F3, R1-D1, R2-D1, R3-D1 to R3-D5, R4R-D1, and R5R-D1 are addressed. Owner physical-disc acceptance, merge authorization, and public-release clearance (`PX-A02`) remain pending.
 
 - [x] Validate the staged `libaacs.dll`/`libbdplus.dll` themselves, so a MakeMKV update no longer makes a working provider look unusable
 - [x] Report a staged provider that differs from the installed MakeMKV version as diagnostic information, not as a failure
@@ -195,7 +195,28 @@ Status: implemented in v1.0-dev.5.8. Findings F1 to F3 and R1-D1 of the independ
 - [x] Report an installed provider that is not staged without predicting whether a disc plays (F1)
 - [x] Attribute playback events to a request by libmpv entry id (F2) and treat lost event history as incomplete evidence (F3)
 - [x] Use an error as the cause of a failure only when it belongs to the current request; keep and mark every other error in the log (R1-D1)
-- [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows
+- [x] Complete delayed local-file presentation and single-execution resume for owning requests without weakening cancellation or supersession (`R4R-D1`)
+- [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows (deferred)
+
+### Prioritized Defect Assignment (Scheduled After SUP-3 Closure, Before SUP-4): R5R-D2 — Saved-position integrity during file replacement
+
+Status: recorded and prioritized for a separate defect assignment after SUP-3 closure and before SUP-4. Not implemented in `1.0-dev.5.9`.
+
+- **Origin:** Pre-dates SUP-3 (dates from commit `98a88bf`, 2026-10-25; reproduces identically on R4 and R5).
+- **Affected behavior:** When opening a second local file while an earlier file (at least 30 s in) is playing, a poll of the earlier file can persist the old file's playback position under the new file's path, overwriting the new file's saved resume position and causing it to resume at the wrong timestamp.
+- **Architectural cause and source references:** `MainViewModel.cs:775` assigns `_activeResumePath` to the new file and resets `_lastResumePersistUtc` (line 776) *before* `await _playback.OpenFileAsync(...)` acquires the playback gate. If a poll snapshot of the old file publishes in that window, `Apply` (`MainViewModel.cs:1967-1970`) calls `PersistResumeCheckpointAsync` (`MainViewModel.cs:2067`), writing the old file's position under the new `_activeResumePath`.
+- **Independent reproduction evidence & limitations:** Demonstrated in `PxSUP3-R5-Review-1da168b` (`probes/adversarial`): `X03` (deterministic gate before `OpenFileAsync`: new file's saved 300 s overwritten with 1001 s on every run in both R4 and R5) and `X04` (forced poll contention: 4/25 and 1/25 on R4, 2/25 and 2/25 on R5). Real-world occurrence frequency was not measured.
+- **Recommended investigation & acceptance requirements:** Bind checkpoint persistence to the owning request identity (or snapshot source/request pairing) rather than a mutating `_activeResumePath` field; verify with deterministic gate reproduction (`X03`), contention stress (`X04`), and regression tests confirming neither file's resume checkpoint is corrupted on replacement or Stop.
+
+### Deferred Observations and Existing Deferred Scope
+
+- **R5R-O2 (deferred):** If one playlist entry fails and the next entry starts and loads in separate polls, `"File loading failed"` can remain displayed because `Apply` replaces it only on a direct `Faulted`-to-`Playing` transition (`X02`, pre-existing in R4 and R5).
+- **A5 / R3-D6:** Deferred to `SUP-4`.
+- **F4:** Deferred and unverified.
+- **P1.5:** Untested.
+- **PX-A02:** Remains a public-release blocker (bundled libmpv static-library license inventory).
+- **Owner physical-disc acceptance:** Pending on the final qualified build.
+- **Owner-profile TMDB cache cleanup (24 files from R4 review):** Separate authorization required.
 
 ### SUP-4 — Indexed Blu-ray titles without a playlist name
 

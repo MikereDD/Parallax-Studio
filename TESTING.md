@@ -1,4 +1,4 @@
-# Parallax Studio v1.0-dev.5.8 Test Guide
+# Parallax Studio v1.0-dev.5.9 Test Guide
 
 ## Playback outcome isolation
 

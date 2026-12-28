@@ -1,3 +1,11 @@
+## 1.0-dev.5.9 — Delayed File Completion and SUP-3 Qualification Closure
+
+- fixes slow-loading local files (taking longer than the initial 3-second navigation wait) staying on `Opening ...` and skipping saved-position resume (`R4R-D1`). Deferred completion binds to the owning request and cancellation intent, resumes at most once when the first owned `Playing` or `Paused` snapshot arrives, and is revoked on Stop, replacement, delayed failure, or shutdown
+- updates status text to `Playback stopped.` when the presented request transitions to `Stopped` without a failure across local and optical media (`R5R-O1`)
+- clarifies `docs/OPTICAL_MEDIA.md` incomplete-evidence behavior so identified failed opens are documented as reporting `Load failed` with incomplete evidence unless engine events themselves were lost (`R4R-O4`)
+- integrates permanent regression coverage for pending-playlist cleanup (`R4-Q1`), non-adjacent playlist rejection, sibling failure isolation, persistent `Faulted` state, dropped-log vs event-loss separation, view-model `NotObserved`/`LoadFailed` incomplete-evidence boundaries (`R4R-O1`), delayed file-load completion (`R4R-D1`), and resume cancellation / paused-arrival edge cases (`R5R-O3`)
+- retains `1.0-dev.5.9` for SUP-3 closure; planned streaming integration moves to `1.0-dev.5.10` and is not implemented in this build
+
 ## 1.0-dev.5.8 — Blu-ray Provider Capability Reporting
 
 - fixes a working staged LibMMBD being reported as one "this Parallax Studio build cannot activate" after a MakeMKV update. The staged `libaacs.dll`/`libbdplus.dll` pair is now validated on its own content, with the existing PE, export and backend checks, instead of being compared with the installed `libmmbd64.dll`. A difference is logged as diagnostic information

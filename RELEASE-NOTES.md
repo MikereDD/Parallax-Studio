@@ -1,11 +1,11 @@
-# Parallax Studio 1.0-dev.5.8 — Release Notes
+# Parallax Studio 1.0-dev.5.9 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.8-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.8-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.9-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.9-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation.
 
@@ -48,6 +48,8 @@ The suitability of these components and the right to use them are your responsib
 
 See `CHANGELOG.md` in the source repository for the full history. Highlights:
 
+- Delayed local-file loads now complete presentation and restore saved playback positions once playback starts, while keeping Stop, replacement, and failure isolation bound to the owning request
+- Status text now updates to `Playback stopped.` when the active request stops without a failure
 - Protected-Blu-ray notice clears after confirmed playback of the disc, and provider status is reported more accurately
 - Playback failures follow the current request. Native log lines without an owner stay in the log; the player may show a generic message instead of guessing a cause. Local playlist redirects now follow the active entry.
 - Nonblocking protected-Blu-ray notice with static LibMMBD provider checks; unprotected Blu-rays no longer require `KEYDB.cfg`
