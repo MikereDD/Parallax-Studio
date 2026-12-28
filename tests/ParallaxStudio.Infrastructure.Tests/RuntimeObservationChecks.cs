@@ -228,6 +228,7 @@ internal static partial class Program
         rig.Observer.BeginLoad("bd:b");
         foreach (var stale in new[] { ReadError, EndFailed, FileLoaded }) rig.Observer.OnEvent(stale);
         rig.Expect(BluRayRuntimeState.NotObserved, "Events from before this load");
+        Check(!rig.Observer.NeedsProviderCheck, "A load event from before this load must not request a provider check");
         rig.Observer.OnEvent(StartFile);
         rig.Observer.OnEvent(FileLoaded);
         rig.Verify();
