@@ -208,7 +208,7 @@ Status: implementation and independent review complete. Candidate `96d70b2` corr
 - **Independent reproduction evidence & limitations:** Demonstrated in `PxSUP3-R5-Review-1da168b` (`probes/adversarial`): `X03` (deterministic gate before `OpenFileAsync`: new file's saved 300 s overwritten with 1001 s on every run in both R4 and R5) and `X04` (forced poll contention: 4/25 and 1/25 on R4, 2/25 and 2/25 on R5). Real-world occurrence frequency was not measured.
 - **Original correction:** Each new intent revokes checkpoint ownership. A completed file open binds the requested path to its playback request ID after resume lookup and any seek. Polls and completion cleanup must match that owner. Stop captures the departing owner and snapshot before cancellation. See `TESTING.md` for the gated regression; retain X04 as a supplemental contention check.
 
-**Saved-position retention follow-up (unreleased):** Implemented locally; focused synthetic checks pass. Independent review and integration of this follow-up are pending. F3 was resolved in the original documentation update.
+**Saved-position retention follow-up (unreleased):** F1/F2/F4 implementation and independent review are complete for candidate `23c7722`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence. Owner-authorized local integration is pending; technical acceptance does not authorize integration or synchronization. F3 was resolved in the original documentation update. SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**; public release remains **BLOCKED by PX-A02**. See `TESTING.md` for the separately attributed qualification results, mutation distinctions and limitations.
 
 - **F1:** A refused control on settled playback reports an error without treating the command as an end-file event. Terminal failures still invalidate checkpoint ownership.
 - **F2:** Suspend writes during replacement. Restore only a completed file owner when the current attempt is refused and the same request and path remain active. Never grant ownership to a pending resume or to an optical title.
@@ -216,11 +216,31 @@ Status: implementation and independent review complete. Candidate `96d70b2` corr
 
 **Unverified observations, not confirmed defects:** A failed playlist entry might suppress saves for later entries. A race in `SetVolumeAsync` might pair an old position with a new request ID. Neither hypothesis was tested.
 
+### Deferred independent retention-review findings
+
+All four findings are nonblocking for the technically accepted candidate and deferred to separately authorized work; integration preparation includes no implementation:
+
+- **F-REV-01 — Informational, test gap:** Removing `intent.IsCancellationRequested` from `RestoreAfterRefusal` survived the committed outcome tests. The production guard is present and correct according to the independent review. Deferred test hardening should cancel an earlier refused replacement while a newer replacement remains pending.
+- **F-REV-02 — Low/Informational, pre-existing implementation defect:** `TogglePauseAsync` changes `_paused` before the native pause-property operation succeeds. Following a refusal, an immediate retry can write the opposite value before the next playback poll corrects the cached state; the independent probe observed `pauseWrites=[yes->no]`. The candidate's recoverable-command handling keeps playback active and makes this retry behavior reachable. Deferred playback-control correction; no saved-position integrity impact was demonstrated.
+- **F-REV-03 — Informational, test gap:** The committed `FakeMpv` property-setting stub does not exercise property-setting refusal. Independent edge-case probing verified recoverable property-setting failures. Deferred permanent test hardening.
+- **F-REV-04 — Informational, pre-existing behavior:** `BeginIntent` clears `_presentedRequest`, and `RestoreAfterRefusal` does not restore it. Later terminal events from the original request may not refresh `StatusText`. Checkpoint persistence and EOF cleanup remain unaffected according to the independent review. Deferred playback-status correction.
+
+### Remaining development sequence
+
+1. Complete F1/F2/F4 integration preparation.
+2. Obtain explicit owner authorization for local fast-forward integration.
+3. Verify local integration and preservation.
+4. Obtain separate owner authorization for private Forgejo synchronization.
+5. Address multi-digit development-version packaging compatibility before attempting the next development version.
+6. Proceed to streaming development under a separate assignment.
+
+This sequence does not expand existing milestones. SUP-4, UI redesign, fullscreen, floating Mini Player, Parallax Share and installer/updater work remain separate future scopes.
+
 ### Deferred Observations and Existing Deferred Scope
 
 - **R5R-O2 (deferred):** If one playlist entry fails and the next entry starts and loads in separate polls, `"File loading failed"` can remain displayed because `Apply` replaces it only on a direct `Faulted`-to-`Playing` transition (`X02`, pre-existing in R4 and R5).
 - **A5 / R3-D6:** Deferred to `SUP-4`.
-- **F4:** Deferred and unverified.
+- **SUP-3 F4 — provider-absent protected-playback qualification:** Deferred and unverified. This older qualification gap is distinct from the completed saved-position retention F4 shutdown-persistence coverage.
 - **P1.5:** Untested.
 - **PX-A02:** Remains a public-release blocker (bundled libmpv static-library license inventory).
 - **SUP-3 R5 owner physical-disc acceptance:** Closed with limits on 2026-12-28. R5R-D2 does not reopen it.

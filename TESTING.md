@@ -14,6 +14,46 @@ Run `dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release -- 
 - In the Presentation `--outcomes` group, verify that 100 seconds is still stored immediately before shutdown and 400 afterwards (normal, refused control, missing file or simulated disc refusal). B stays at 300. A cancelled or refused replacement can restore A's pause and completion handling only while A remains active. Check overlapping attempts, different request IDs, terminal events and interrupted resume lookup/seek. Removing the shutdown write must fail the normal case.
 - For native verification, use a disposable profile, generated audio, disabled online artwork and pinned libmpv. Compare no subtitle and valid subtitle with invalid and empty `.srt` files. Confirm the command failure and advancing engine position, then compare Stop and shutdown saves to the final position. Repeat with missing B and simulated disc refusal. A simulated refusal is not physical-disc qualification.
 
+### Completed retention qualification — candidate `23c7722`
+
+Implementation and independent review are complete. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence; owner-authorized integration remains pending. These are retained qualification results, not new runs for documentation reconciliation. Full evidence is recorded in `PxRetention-1798530425` (implementation) and `PxRetention-Review-23c7722` (independent review). SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**. Public release remains **BLOCKED by PX-A02**.
+
+**Implementation qualification (Astra):**
+
+- Debug and Release builds: PASS, zero warnings and errors.
+- Full automated suites: Presentation 305, Infrastructure 206, TMDB artwork 36 — **547 passed** total. Focused checks overlap these suites and are not added to this total.
+- Native libmpv candidate scenarios: **12/12 passed**; implementer mutations: **3/3 detected**.
+- Frozen source-to-commit identity: **152/152**; managed DLL hash checks: **77/77**.
+- Qualification replays following rate-limit recovery: **zero**.
+
+**Independent qualification (Gemini):**
+
+- Current and historical evidence available to the reviewer: **318/318 payloads verified**; the independent review then sealed its own **76 payloads**.
+- Native libmpv candidate scenarios: **12/12 passed**; focused infrastructure retention checks: **1/1**; focused presentation outcomes: **65/65**.
+- Retained D2 ownership checks: **18/18**; selected adversarial checks: **10/10**; independent edge-case probes: **11/11**.
+- X03: the incoming file retained its own **300-second** checkpoint and resumed from it.
+- X04: **zero observed overwrites and zero incorrect starting positions across 25 forced replacements**. This bounded observation is not proof that a race is impossible.
+- Three implementer mutations independently reproduced and detected; three additional independent guard mutations survived. Preservation postflight: PASS.
+- The reviewer reused the verified full implementation qualification matrix rather than repeating it. Independent focused checks are not another full-suite total.
+
+**Mutation distinctions and deferred hardening:**
+
+- `mut-command`, `mut-ended` and `mut-shutdown`: the three implementer mutations were detected independently as well as by the implementer.
+- `mut-restore-cancel`: meaningful surviving mutation and committed test gap (**F-REV-01**); the production cancellation guard is present and correct. Future coverage should cancel an earlier refused replacement while a newer replacement remains pending.
+- `mut-bind-clear`: surviving defense-in-depth guard mutation, equivalent under the reviewed real-service behavior; this is not universal equivalence across other backends.
+- `mut-stillplaying-path`: surviving mutation equivalent for single-file opens under the reviewed request-identity behavior; playlist redirects remain outside this assignment.
+- The committed `FakeMpv` property-setting stub does not exercise refusal (**F-REV-03**); the independent edge-case probe verified recoverable property-setting failures. Permanent test hardening remains deferred. See `ROADMAP.md` for all four F-REV findings, including the pre-existing pause-retry and playback-status behavior.
+
+**Qualification limitations — basis for ACCEPT WITH LIMITS:**
+
+- Disc refusals were simulated; no physical-disc qualification was performed.
+- Native subtitle-command checks used generated WAV media and bypassed the interactive UI/file picker. Other refused controls, including seek and property-setting controls, were checked synthetically rather than natively on libmpv.
+- Native probes used an in-memory resume store. JSON persistence implementation was unchanged and inspected; these probes did not exercise real profiles or installed-application playback.
+- Forced-replacement observations were bounded to 25 rounds, and the reviewer reused the verified full implementation matrix rather than rerunning it.
+- Windows exebox failed with access denied while pinning its temporary directory. This documented tooling limitation was addressed with explicit child-process isolation and preservation checks, not a successful exebox run or a system-security change.
+
+The older **SUP-3 F4** concerning provider-absent protected-playback qualification remains **deferred and unverified**; it is not the completed retention F4 shutdown-save regression coverage. No qualification is repeated merely to qualify these documentation changes.
+
 ## Public packaging validation
 
 Run the automated suites first, then build the public artifacts from a clean, committed tree:

@@ -1,6 +1,6 @@
 ## Unreleased
 
-- Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged.
+- Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged. F1/F2/F4 implementation and independent review are complete; Gemini's **ACCEPT WITH LIMITS** disposition has CD concurrence. Owner-authorized integration is pending. See `ROADMAP.md` and `TESTING.md` for deferred findings and qualification limits. Public release remains **BLOCKED by PX-A02**.
 
 - Fix R5R-D2: replacing a playing file no longer lets a late checkpoint or completion from the departing request overwrite or erase the incoming file's saved position.
 
