@@ -69,6 +69,14 @@ This builds the verified stage, the portable ZIP, the installer and `SHA256SUMS.
 
 Ledgers are written to `artifacts\package\<version>\gate-fixtures.json` and `release-verification.json`.
 
+Version mapping regression, needed after any change to version syntax or numeric file versions. It builds and installs nothing:
+
+```powershell
+.\packaging\Test-VersionMapping.ps1
+```
+
+It checks that issued versions keep their file versions, that every supported version is ordered and unique within Windows limits, that noncanonical and unsupported versions are refused, and that the project files agree with `VERSION`.
+
 Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed:
 
 ```powershell

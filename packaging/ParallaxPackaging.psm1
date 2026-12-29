@@ -31,19 +31,44 @@ function ConvertTo-PxRelativePath {
     return $rel.Replace('\', '/')
 }
 
+# Maps a canonical development version to its numeric Windows file version. This is the only
+# place the mapping is defined; docs\PACKAGING.md documents it and Test-VersionMapping.ps1 checks it.
+#
+# Syntax: 1.0-dev.A[.B[.C[.D]]], each component 0-99 without a leading zero. Omitted components
+# count as 0, so a trailing .0 is refused: it would name the same number as the shorter form.
+#   below 5.10 (issued scheme)  1.0.0.ABCD             5.9 -> 1.0.0.5900   (B, C, D single-digit)
+#   5.10 and later              1.0.(A*100+B).(C*100+D) 5.10 -> 1.0.510.0
+# The third field is 0 before the boundary and at least 510 after it, so numeric order follows
+# version order across it, and no field exceeds 9999 (Windows allows 65535).
+function ConvertTo-PxFileVersion {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Version)
+
+    if ($Version -cnotmatch '\A1\.0-dev\.((?:0|[1-9][0-9]?)(?:\.(?:0|[1-9][0-9]?)){0,3})\z') {
+        throw "VERSION '$Version' is not a supported development version. Expected 1.0-dev.A[.B[.C[.D]]] with components 0-99 and no leading zeros."
+    }
+    [int[]]$given = $Matches[1] -split '\.'
+    if ($given[-1] -eq 0) {
+        throw "VERSION '$Version' is not canonical: remove the trailing .0 component (omitted components already count as 0; 1.0-dev.0 is not a version)."
+    }
+    $a, $b, $c, $d = $given + (@(0) * (4 - $given.Count))
+
+    if ($a -gt 5 -or ($a -eq 5 -and $b -ge 10)) {
+        return "1.0.$($a * 100 + $b).$($c * 100 + $d)"
+    }
+    if ($b -gt 9 -or $c -gt 9 -or $d -gt 9) {
+        throw "VERSION '$Version' is not supported: versions below 1.0-dev.5.10 keep the issued numeric scheme, which has no room for multi-digit components."
+    }
+    return "1.0.0.$($a * 1000 + $b * 100 + $c * 10 + $d)"
+}
+
 # Reads VERSION and verifies that every version-bearing source location agrees with it.
-# Development versions map to a numeric file version: 1.0-dev.5.7 -> 1.0.0.5700.
 function Get-PxVersionInfo {
     param([Parameter(Mandatory)][string]$RepoRoot)
 
     $versionFile = Join-Path $RepoRoot 'VERSION'
     if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) { throw "VERSION file not found: $versionFile" }
     $version = (Get-Content -LiteralPath $versionFile -Raw).Trim()
-    if ($version -notmatch '^1\.0-dev\.(\d(?:\.\d){0,3})$') {
-        throw "VERSION '$version' is not a supported 1.0-dev.N[.N[.N[.N]]] development version (single-digit components)."
-    }
-    $digits = ($Matches[1] -replace '\.', '').PadRight(4, '0')
-    $fileVersion = "1.0.0.$([int]$digits)"
+    $fileVersion = ConvertTo-PxFileVersion -Version $version
 
     $problems = [Collections.Generic.List[string]]::new()
     $identity = Join-Path $RepoRoot 'src\ParallaxStudio.Core\AppIdentity.cs'
@@ -574,7 +599,7 @@ function Write-PxInstallerDirsInclude {
 }
 
 Export-ModuleMember -Function Get-PxIdentityManifestPath, Read-PxBuildIdentity, Test-PxEmbeddedExecutable,
-    Get-PxInstallerAppId, Get-PxExistingInstallation, Get-PxRepoRoot, Get-PxPolicy, Get-PxSha256, ConvertTo-PxRelativePath, Get-PxVersionInfo,
+    Get-PxInstallerAppId, Get-PxExistingInstallation, Get-PxRepoRoot, Get-PxPolicy, Get-PxSha256, ConvertTo-PxRelativePath, ConvertTo-PxFileVersion, Get-PxVersionInfo,
     Get-PxPeKind, Find-PxContentMarkers, Get-PxKnownProviderHashes, Get-PxDepsFiles, Get-PxComponentAllowlist,
     Get-PxRootDocumentTargets, Test-PxPublicStage, Assert-PxPublicStage, Get-PxStageManifest, Compare-PxTreeToManifest,
     Get-PxReleaseNames, Write-PxChecksumFile, Write-PxInstallerDirsInclude

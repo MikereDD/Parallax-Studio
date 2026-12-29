@@ -4,6 +4,10 @@
 
 - Fix R5R-D2: replacing a playing file no longer lets a late checkpoint or completion from the departing request overwrite or erase the incoming file's saved position.
 
+- Packaging accepts multi-digit development versions. `1.0-dev.5.10` maps to file version `1.0.510.0`, which sorts above `1.0-dev.5.9` (`1.0.0.5900`); versions up to `1.0-dev.5.9` keep their numbers. A trailing `.0`, leading zeros and other noncanonical spellings are refused. See `docs/PACKAGING.md`. Adds `packaging/Test-VersionMapping.ps1`. The development version stays `1.0-dev.5.9`.
+
+- `build.ps1` prints the version from `VERSION` instead of a stale fixed value.
+
 ## 1.0-dev.5.9 — Delayed File Completion and SUP-3 Qualification Closure
 
 - fixes slow-loading local files (taking longer than the initial 3-second navigation wait) staying on `Opening ...` and skipping saved-position resume (`R4R-D1`). Deferred completion binds to the owning request and cancellation intent, resumes at most once when the first owned `Playing` or `Paused` snapshot arrives, and is revoked on Stop, replacement, delayed failure, or shutdown

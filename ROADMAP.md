@@ -231,7 +231,7 @@ All four findings are nonblocking for the technically accepted candidate and def
 2. Obtain explicit owner authorization for local fast-forward integration.
 3. Verify local integration and preservation.
 4. Obtain separate owner authorization for private Forgejo synchronization.
-5. Address multi-digit development-version packaging compatibility before attempting the next development version.
+5. Address multi-digit development-version packaging compatibility before attempting the next development version. Implemented on a feature branch; independent review and integration pending.
 6. Proceed to streaming development under a separate assignment.
 
 This sequence does not expand existing milestones. SUP-4, UI redesign, fullscreen, floating Mini Player, Parallax Share and installer/updater work remain separate future scopes.
@@ -244,6 +244,7 @@ This sequence does not expand existing milestones. SUP-4, UI redesign, fullscree
 - **P1.5:** Untested.
 - **PX-A02:** Remains a public-release blocker (bundled libmpv static-library license inventory).
 - **SUP-3 R5 owner physical-disc acceptance:** Closed with limits on 2026-12-28. R5R-D2 does not reopen it.
+- **Stable-release numeric version (release-policy decision):** `1.0.0.0` would sort below every development build, so the numeric file version of stable `1.0` must be decided before that release. No stable mapping is implemented. See `docs/PACKAGING.md`, "Version numbers".
 - **Owner-profile TMDB cache cleanup (24 files from R4 review):** Separate authorization required.
 
 ### SUP-4 — Indexed Blu-ray titles without a playlist name

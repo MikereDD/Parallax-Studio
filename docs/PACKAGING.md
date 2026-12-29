@@ -17,6 +17,30 @@ All artifacts are written to `artifacts\release\<version>\`:
 
 The naming follows the Cadence Studio convention. `<version>` comes from the repository `VERSION` file, for example `1.0-dev.5.7`.
 
+## Version numbers
+
+Windows version resources hold four numbers, so each development version also has a numeric file version. `ConvertTo-PxFileVersion` in `packaging\ParallaxPackaging.psm1` defines the mapping. Every packaging step uses it, and packaging stops if the numbers committed in the project files disagree.
+
+**Syntax:** `1.0-dev.A[.B[.C[.D]]]`, lower case, in ASCII digits.
+
+| Range | Components allowed | Numeric file version | Example |
+| --- | --- | --- | --- |
+| Below `1.0-dev.5.10` (issued scheme) | each 0–9 | `1.0.0.ABCD` | `1.0-dev.5.9` → `1.0.0.5900` |
+| `1.0-dev.5.10` up to `1.0-dev.99.99.99.99` | each 0–99 | `1.0.(A×100+B).(C×100+D)` | `1.0-dev.5.10` → `1.0.510.0`, `1.0-dev.5.10.2.3` → `1.0.510.203` |
+
+- **Omitted components** count as 0. `1.0-dev.5.10` means A=5, B=10, C=0, D=0.
+- **One spelling per version.** A trailing `.0` is refused (`1.0-dev.5.9.0`, `1.0-dev.0`) because it would share a number with the shorter form. A zero in the middle is valid (`1.0-dev.5.10.0.1`).
+- **Also refused:** leading zeros (`5.09`), components above 99, more than four components, signs, suffixes, surrounding spaces, any other prefix (`v1.0-dev`, `1.1-dev`) and upper-case `DEV`.
+- **Multi-digit components below `5.10`** are refused (`1.0-dev.5.9.10`, `1.0-dev.4.10`). The issued scheme has no free numbers there: `5.9` through `5.9.9.9` already use 5900–5999. After `5.9.x`, continue with `5.10`.
+
+Numeric order follows version order over the whole range, and no two versions share a number. The largest field is 9999; Windows allows 65535. Versions issued up to `1.0-dev.5.9` keep their numbers. (Some early builds before `1.0-dev.5.3.1.1` carried smaller hand-set numbers; they predate the installer and were never packaged by these scripts.) `1.0-dev.6` and later were never issued and use the new scheme, because `1.0.0.6000` would sort below `1.0.510.0`.
+
+The installer does not compare version numbers: an upgrade replaces the installed files whatever their file version is. Installed `Apps & features` entries show the text version, such as `1.0-dev.5.10`. Tools that compare that text alphabetically would place `5.10` before `5.9`; use the numeric file version for ordering.
+
+`packaging\Test-VersionMapping.ps1` checks the mapping over the whole range, the refusals and the metadata agreement.
+
+**Open decision, stable releases:** no numeric version is defined for the stable `1.0` release. `1.0.0.0` would sort below every development build. Choosing the stable number is a release-policy decision to make before `1.0`; the packaging scripts accept development versions only.
+
 ## Building the release
 
 Requirements: .NET 10 SDK, Inno Setup 6.4 or newer, PowerShell 7.2 or newer, and the bootstrapped pinned `native\libmpv-2.dll` (`.\build.ps1 -Bootstrap`).
@@ -38,6 +62,7 @@ The individual steps can also be run on their own:
 | `packaging\Publish-ParallaxStudio.ps1` | Source snapshot → isolated publish → verified public stage |
 | `packaging\New-PortableRelease.ps1` | Verified stage → deterministic portable ZIP |
 | `packaging\New-Installer.ps1` | Verified stage → installer |
+| `packaging\Test-VersionMapping.ps1` | Version syntax and numeric file-version regression (builds nothing) |
 | `packaging\Test-PublicStageGate.ps1` | Contamination fixture suite |
 | `packaging\Test-ReleaseArtifacts.ps1` | Final artifact verification (12 checks) |
 

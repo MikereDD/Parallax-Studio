@@ -48,7 +48,8 @@ if ($Bootstrap) {
     Write-Host 'Native dependency bootstrap completed.' -ForegroundColor Green
 }
 
-Write-Host "Building Parallax Studio v1.0-dev.5.8 ($Configuration)..." -ForegroundColor Cyan
+$version = (Get-Content -LiteralPath (Join-Path $root 'VERSION') -Raw).Trim()
+Write-Host "Building Parallax Studio v$version ($Configuration)..." -ForegroundColor Cyan
 
 if ($Clean) {
     & dotnet clean $solution -c $Configuration
