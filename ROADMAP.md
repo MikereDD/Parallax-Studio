@@ -198,15 +198,15 @@ Status: implemented across `v1.0-dev.5.8` and `v1.0-dev.5.9` (including delayed 
 - [x] Complete delayed local-file presentation and single-execution resume for owning requests without weakening cancellation or supersession (`R4R-D1`)
 - [ ] Show an "Opening disc" state while a disc loads instead of the bare native surface, which paints gray on current Windows (deferred)
 
-### Prioritized Defect Assignment (Scheduled After SUP-3 Closure, Before SUP-4): R5R-D2 — Saved-position integrity during file replacement
+### R5R-D2 — Saved-position integrity during file replacement
 
-Status: recorded and prioritized for a separate defect assignment after SUP-3 closure and before SUP-4. Not implemented in `1.0-dev.5.9`.
+Status: corrected in an unreleased candidate after SUP-3 closure; independent review pending. The accepted `1.0-dev.5.9` artifacts are unchanged.
 
 - **Origin:** Pre-dates SUP-3 (dates from commit `98a88bf`, 2026-10-25; reproduces identically on R4 and R5).
 - **Affected behavior:** When opening a second local file while an earlier file (at least 30 s in) is playing, a poll of the earlier file can persist the old file's playback position under the new file's path, overwriting the new file's saved resume position and causing it to resume at the wrong timestamp.
-- **Architectural cause and source references:** `MainViewModel.cs:775` assigns `_activeResumePath` to the new file and resets `_lastResumePersistUtc` (line 776) *before* `await _playback.OpenFileAsync(...)` acquires the playback gate. If a poll snapshot of the old file publishes in that window, `Apply` (`MainViewModel.cs:1967-1970`) calls `PersistResumeCheckpointAsync` (`MainViewModel.cs:2067`), writing the old file's position under the new `_activeResumePath`.
+- **Cause:** The view model changed the checkpoint path and reset its throttle before the playback service acquired the open gate. The departing request could still publish a valid poll in that interval.
 - **Independent reproduction evidence & limitations:** Demonstrated in `PxSUP3-R5-Review-1da168b` (`probes/adversarial`): `X03` (deterministic gate before `OpenFileAsync`: new file's saved 300 s overwritten with 1001 s on every run in both R4 and R5) and `X04` (forced poll contention: 4/25 and 1/25 on R4, 2/25 and 2/25 on R5). Real-world occurrence frequency was not measured.
-- **Recommended investigation & acceptance requirements:** Bind checkpoint persistence to the owning request identity (or snapshot source/request pairing) rather than a mutating `_activeResumePath` field; verify with deterministic gate reproduction (`X03`), contention stress (`X04`), and regression tests confirming neither file's resume checkpoint is corrupted on replacement or Stop.
+- **Correction:** Each new intent revokes checkpoint ownership. A completed file open binds the requested path to its playback request ID after resume lookup and any seek. Polls and completion cleanup must match that owner. Stop captures the departing owner and snapshot before cancellation. See `TESTING.md` for the gated regression; retain X04 as a supplemental contention check.
 
 ### Deferred Observations and Existing Deferred Scope
 

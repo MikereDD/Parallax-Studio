@@ -130,6 +130,92 @@ internal static partial class ViewModelChecks
             return true;
         }
 
+        // R5R-D2 / X03: B is waiting to open, so A's poll is still the current snapshot.
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                backend.Tracks = Tracks("24 fps", "aac");
+                var a = Playing(slowFile, "A") with { RequestId = 1 };
+                var b = Playing(secondFile, "B") with { RequestId = 2 };
+                backend.Publish(a);
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(a with { Position = TimeSpan.FromSeconds(1000) });
+                Assert(resume.Entries[slowFile].PositionSeconds == 1000, "A must save its own checkpoint");
+                resume.Entries[secondFile] = new ResumeEntry(secondFile, 300, 3600, DateTimeOffset.UtcNow);
+                backend.FileOpenBarrier = gate.Task;
+                var opening = vm.OpenPathAsync(secondFile);
+                Assert(!opening.IsCompleted, "B must still be waiting for the playback gate");
+                backend.Publish(a with { Position = TimeSpan.FromSeconds(1001) });
+                var stored = resume.Entries[secondFile].PositionSeconds;
+                backend.Publish(b);
+                gate.SetResult();
+                await opening;
+                Assert(stored == 300 && backend.SeekPositions.SequenceEqual(new[] { 300d }),
+                    $"R5R-D2: expected B saved/seek=300; saved={stored}, seeks={string.Join(",", backend.SeekPositions)}");
+                backend.Publish(b with { State = PlaybackState.Paused, Position = TimeSpan.FromSeconds(400) });
+                Assert(resume.Entries[secondFile].PositionSeconds == 400, "Pause must save B");
+                backend.Publish(b with { Position = TimeSpan.FromSeconds(401) });
+                vm.StopCommand.Execute(null);
+                await WaitAsync(() => vm.StatusText == "Playback stopped.");
+                backend.Publish(b with { State = PlaybackState.Paused, Position = TimeSpan.FromSeconds(402) });
+                Assert(resume.Entries[secondFile].PositionSeconds == 401 && resume.Entries[slowFile].PositionSeconds == 1000,
+                    "Stop must force B's last checkpoint, reject subsequent polls and preserve A");
+            }
+            finally { gate.TrySetResult(); await vm.ShutdownAsync(); }
+        }
+
+        // Exercise forced writes and end-of-file removal while a replacement has no owner.
+        foreach (var action in new[] { "stop", "cancel", "fail", "shutdown", "replace" })
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                backend.Tracks = Tracks("24 fps", "aac");
+                var a = Playing(slowFile, "A") with { RequestId = 31 };
+                backend.Publish(a);
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(a with { Position = TimeSpan.FromSeconds(1000) });
+                var saved = new ResumeEntry(secondFile, 300, 3600, DateTimeOffset.UtcNow);
+                resume.Entries[secondFile] = saved;
+                backend.FileOpenBarrier = gate.Task;
+                var opening = vm.OpenPathAsync(secondFile);
+                switch (action)
+                {
+                    case "stop":
+                        vm.StopCommand.Execute(null);
+                        await WaitAsync(() => vm.StatusText == "Playback stopped.");
+                        break;
+                    case "cancel": gate.SetCanceled(); break;
+                    case "fail": gate.SetException(new InvalidOperationException("load failed")); break;
+                    case "shutdown": await vm.ShutdownAsync(); break;
+                    case "replace":
+                        // Retry A under a new request, then let B's cancelled open finish last.
+                        backend.FileOpenBarrier = null;
+                        backend.Publish(a with { RequestId = 33 });
+                        await vm.OpenPathAsync(slowFile);
+                        break;
+                }
+                gate.TrySetResult();
+                await opening;
+                backend.Publish(a with { State = PlaybackState.Paused, Position = TimeSpan.FromSeconds(1001) });
+                Assert(resume.Entries[secondFile] == saved && resume.Entries[slowFile].PositionSeconds == 1000,
+                    $"{action}: a late poll must not change either checkpoint");
+                backend.Publish(a with { State = PlaybackState.Stopped, Position = a.Duration });
+                Assert(resume.Entries.ContainsKey(secondFile) && resume.Entries.ContainsKey(slowFile),
+                    $"{action}: obsolete completion must not remove either checkpoint");
+                if (action == "replace")
+                {
+                    backend.Publish(a with { RequestId = 33, State = PlaybackState.Stopped, Position = a.Duration });
+                    Assert(!resume.Entries.ContainsKey(slowFile) && resume.Entries[secondFile] == saved,
+                        "Only the current request may clear A at completion");
+                }
+            }
+            finally { gate.TrySetResult(); await vm.ShutdownAsync(); }
+        }
+
         // 1. Delayed load with saved resume entry completes and seeks exactly once (explicit behavioral assertion).
         {
             var (vm, backend, resume) = NewSlowRig();

@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fix R5R-D2: replacing a playing file no longer lets a late checkpoint or completion from the departing request overwrite or erase the incoming file's saved position.
+
 ## 1.0-dev.5.9 — Delayed File Completion and SUP-3 Qualification Closure
 
 - fixes slow-loading local files (taking longer than the initial 3-second navigation wait) staying on `Opening ...` and skipping saved-position resume (`R4R-D1`). Deferred completion binds to the owning request and cancellation intent, resumes at most once when the first owned `Playing` or `Paused` snapshot arrives, and is revoked on Stop, replacement, delayed failure, or shutdown

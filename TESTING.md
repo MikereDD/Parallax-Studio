@@ -4,6 +4,10 @@
 
 Run the Infrastructure `R4:` group and Presentation `--outcomes` checks, then the complete suites. These fixtures use synthetic optical requests. Check separate and combined log/end ordering, lost events, delayed diagnostics, an identified error with a different code, Stop/retry and stale continuations. In the playlist tests a redirect names its descendants explicitly; a numerically adjacent but unlisted start must not qualify. For isolated native checks use only generated local media, with the pinned libmpv, and verify actual playback state and the active entry, not elapsed time alone.
 
+### R5R-D2 — saved-position ownership (unreleased)
+
+Run `dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release -- --outcomes` with an isolated test profile. The in-memory resume store must apply both writes and removals. Hold B's open behind a gate with B saved at 300 seconds; publish A at 1001 seconds before allowing B to open. Both the saved value and B's single seek must be 300. Check pause and forced Stop, cancellation, failed open, shutdown, and rapid A → B → A replacement with a distinct request ID. Only the current request may clear a completed entry. Keep the delayed-load and cancellation checks enabled.
+
 ## Public packaging validation
 
 Run the automated suites first, then build the public artifacts from a clean, committed tree:

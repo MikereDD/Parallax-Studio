@@ -576,8 +576,16 @@ internal static partial class ViewModelChecks
             if (LookupGate is { } gate) await gate.Task.ConfigureAwait(false);
             return Entries.TryGetValue(path, out var entry) ? entry : null;
         }
-        public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default) => Task.CompletedTask;
-        public Task RemoveAsync(string path, CancellationToken token = default) => Task.CompletedTask;
+        public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default)
+        {
+            Entries[entry.Path] = entry;
+            return Task.CompletedTask;
+        }
+        public Task RemoveAsync(string path, CancellationToken token = default)
+        {
+            Entries.Remove(path);
+            return Task.CompletedTask;
+        }
     }
     private sealed class DiscDouble : IDiscService
     {

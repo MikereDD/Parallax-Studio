@@ -74,7 +74,8 @@ public sealed class MainViewModel : ObservableObject
     private bool _isCinemaSidebarHidden;
     private PlaybackState _currentPlaybackState = PlaybackState.Stopped;
     private bool? _sidebarHiddenOverride;
-    private string? _activeResumePath;
+    private sealed record ResumeOwner(string Path, long RequestId);
+    private ResumeOwner? _resumeOwner;
     private DateTimeOffset _lastResumePersistUtc = DateTimeOffset.MinValue;
     private bool _hasActiveMedia;
     private readonly LocalArtworkService _artworkService = new();
@@ -111,6 +112,7 @@ public sealed class MainViewModel : ObservableObject
         var next = new CancellationTokenSource();
         _playbackIntent = next;
         _presentedRequest = null;
+        _resumeOwner = null;
         ClearPendingFileCompletion();
         previous?.Cancel();
         previous?.Dispose();
@@ -743,7 +745,7 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
-        await PersistResumeCheckpointAsync(force: true).ConfigureAwait(false);
+        await PersistResumeCheckpointAsync(_resumeOwner, _playback.Snapshot, force: true).ConfigureAwait(false);
         if (_settings.RememberVolume)
             _settings.Volume = Volume;
         await PersistSettingsAsync().ConfigureAwait(false);
@@ -772,10 +774,8 @@ public sealed class MainViewModel : ObservableObject
             SelectedBluRayTitle = null;
             BluRayTitleSummary = "Select a Blu-ray or DVD to discover titles, episodes, playlists, and extras.";
             _settings.LastOpenDirectory = Path.GetDirectoryName(path);
-            _activeResumePath = Path.GetFullPath(path);
-            _lastResumePersistUtc = DateTimeOffset.MinValue;
+            var resumePath = Path.GetFullPath(path);
             StatusText = $"Opening {Path.GetFileName(path)}...";
-            var resumePath = _activeResumePath;
             await _playback.OpenFileAsync(path, intent);
             if (intent.IsCancellationRequested) return;
             BindOutcome(null);
@@ -812,6 +812,10 @@ public sealed class MainViewModel : ObservableObject
             if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
             var resumedAt = await TryResumeFileAsync(resumePath, intent);
             if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
+            // A poll can still belong to the departing file while OpenFileAsync waits.
+            // Enable checkpoints only after the owning open has consumed its saved position.
+            _resumeOwner = new ResumeOwner(resumePath, requestId);
+            _lastResumePersistUtc = DateTimeOffset.MinValue;
             StatusText = resumedAt is double seconds
                 ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
                 : "Playback active. Tracks, subtitles, and chapters are ready.";
@@ -1036,7 +1040,6 @@ public sealed class MainViewModel : ObservableObject
         {
             CancelBluRayTitleDiscovery();
             _activeDisc = disc;
-            _activeResumePath = null;
             StatusText = $"Opening {disc.KindLabel} from {disc.DriveRoot}...";
             IsTracksPanelOpen = false;
             IsBluRayPanelOpen = false;
@@ -1180,7 +1183,6 @@ public sealed class MainViewModel : ObservableObject
         try
         {
             SelectedBluRayTitle = title;
-            _activeResumePath = null;
             if (disc.Kind == DiscKind.Dvd)
             {
                 _lastDvdReconciliationUiSource = string.Empty;
@@ -1697,11 +1699,13 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task StopAsync()
     {
+        var owner = _resumeOwner;
+        var snapshot = _playback.Snapshot;
         var intent = BeginIntent();
         _providerAttempt = null;
         try
         {
-            await PersistResumeCheckpointAsync(force: true);
+            await PersistResumeCheckpointAsync(owner, snapshot, force: true);
             if (intent.IsCancellationRequested) return;
             await _playback.StopAsync(intent);
             if (!intent.IsCancellationRequested) StatusText = "Playback stopped.";
@@ -1964,18 +1968,20 @@ public sealed class MainViewModel : ObservableObject
                 _ = RefreshBluRayTitlesAsync(cancellationToken: CancellationToken.None);
             }
 
-            if (_activeResumePath is not null &&
-                snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+            if (_resumeOwner is { } owner && owner.RequestId == snapshot.RequestId)
             {
-                _ = PersistResumeCheckpointAsync(force: snapshot.State == PlaybackState.Paused);
-            }
-            else if (_activeResumePath is not null &&
-                     _settings.ResumePlayback &&
-                     snapshot.State == PlaybackState.Stopped &&
-                     snapshot.Duration > TimeSpan.Zero &&
-                     snapshot.Position >= snapshot.Duration - TimeSpan.FromSeconds(_settings.ResumeCompletionThresholdSeconds))
-            {
-                _ = _resumeStore.RemoveAsync(_activeResumePath);
+                if (snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted)
+                {
+                    _resumeOwner = null;
+                    if (_settings.ResumePlayback && snapshot.State == PlaybackState.Stopped &&
+                        snapshot.FailureDetail is null && snapshot.Duration > TimeSpan.Zero &&
+                        snapshot.Position >= snapshot.Duration - TimeSpan.FromSeconds(_settings.ResumeCompletionThresholdSeconds))
+                        _ = _resumeStore.RemoveAsync(owner.Path);
+                }
+                else if (snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+                {
+                    _ = PersistResumeCheckpointAsync(owner, snapshot, force: snapshot.State == PlaybackState.Paused);
+                }
             }
 
             // DVD reconciliation happens on the isolated playback polling thread just
@@ -2064,12 +2070,12 @@ public sealed class MainViewModel : ObservableObject
         return entry.PositionSeconds;
     }
 
-    private async Task PersistResumeCheckpointAsync(bool force = false)
+    private async Task PersistResumeCheckpointAsync(ResumeOwner? owner, PlaybackSnapshot snapshot, bool force)
     {
-        var path = _activeResumePath;
-        if (!_settings.ResumePlayback || string.IsNullOrWhiteSpace(path)) return;
+        if (!_settings.ResumePlayback || owner is null || owner.RequestId != snapshot.RequestId ||
+            snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused) || snapshot.FailureDetail is not null) return;
 
-        var snapshot = _playback.Snapshot;
+        var path = owner.Path;
         var position = snapshot.Position.TotalSeconds;
         var duration = snapshot.Duration.TotalSeconds;
         if (duration <= 0 || position < _settings.ResumeMinimumSeconds) return;
