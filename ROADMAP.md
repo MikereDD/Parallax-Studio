@@ -208,7 +208,7 @@ Status: implementation and independent review complete. Candidate `96d70b2` corr
 - **Independent reproduction evidence & limitations:** Demonstrated in `PxSUP3-R5-Review-1da168b` (`probes/adversarial`): `X03` (deterministic gate before `OpenFileAsync`: new file's saved 300 s overwritten with 1001 s on every run in both R4 and R5) and `X04` (forced poll contention: 4/25 and 1/25 on R4, 2/25 and 2/25 on R5). Real-world occurrence frequency was not measured.
 - **Original correction:** Each new intent revokes checkpoint ownership. A completed file open binds the requested path to its playback request ID after resume lookup and any seek. Polls and completion cleanup must match that owner. Stop captures the departing owner and snapshot before cancellation. See `TESTING.md` for the gated regression; retain X04 as a supplemental contention check.
 
-**Saved-position retention follow-up (unreleased):** F1/F2/F4 implementation and independent review are complete for candidate `23c7722`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence. Owner-authorized local integration is pending; technical acceptance does not authorize integration or synchronization. F3 was resolved in the original documentation update. SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**; public release remains **BLOCKED by PX-A02**. See `TESTING.md` for the separately attributed qualification results, mutation distinctions and limitations.
+**Saved-position retention follow-up (unreleased):** F1/F2/F4 implementation and independent review are complete for candidate `23c7722`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence. Integrated on private `main` at `ff3b3a2` by owner-authorized fast-forward and synchronized to private Forgejo on 2026-12-29. F3 was resolved in the original documentation update. SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**; public release remains **BLOCKED by PX-A02**. See `TESTING.md` for the separately attributed qualification results, mutation distinctions and limitations.
 
 - **F1:** A refused control on settled playback reports an error without treating the command as an end-file event. Terminal failures still invalidate checkpoint ownership.
 - **F2:** Suspend writes during replacement. Restore only a completed file owner when the current attempt is refused and the same request and path remain active. Never grant ownership to a pending resume or to an optical title.
@@ -218,20 +218,38 @@ Status: implementation and independent review complete. Candidate `96d70b2` corr
 
 ### Deferred independent retention-review findings
 
-All four findings are nonblocking for the technically accepted candidate and deferred to separately authorized work; integration preparation includes no implementation:
+All four findings are nonblocking for the technically accepted candidate and deferred to separately authorized work; integration included no implementation of them:
 
 - **F-REV-01 — Informational, test gap:** Removing `intent.IsCancellationRequested` from `RestoreAfterRefusal` survived the committed outcome tests. The production guard is present and correct according to the independent review. Deferred test hardening should cancel an earlier refused replacement while a newer replacement remains pending.
 - **F-REV-02 — Low/Informational, pre-existing implementation defect:** `TogglePauseAsync` changes `_paused` before the native pause-property operation succeeds. Following a refusal, an immediate retry can write the opposite value before the next playback poll corrects the cached state; the independent probe observed `pauseWrites=[yes->no]`. The candidate's recoverable-command handling keeps playback active and makes this retry behavior reachable. Deferred playback-control correction; no saved-position integrity impact was demonstrated.
 - **F-REV-03 — Informational, test gap:** The committed `FakeMpv` property-setting stub does not exercise property-setting refusal. Independent edge-case probing verified recoverable property-setting failures. Deferred permanent test hardening.
 - **F-REV-04 — Informational, pre-existing behavior:** `BeginIntent` clears `_presentedRequest`, and `RestoreAfterRefusal` does not restore it. Later terminal events from the original request may not refresh `StatusText`. Checkpoint persistence and EOF cleanup remain unaffected according to the independent review. Deferred playback-status correction.
 
+### Multi-digit development-version packaging (unreleased)
+
+Status on 2026-12-29: implementation and independent review complete for candidate `e1618b2`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, accepted by CD, with no material production defects. Integration into `main` had not been authorized when this entry was written; it and private Forgejo synchronization each need separate owner authorization. The development version stays `1.0-dev.5.9`. Public release remains **BLOCKED by PX-A02**. See `docs/PACKAGING.md`, "Version numbers", for the mapping and `TESTING.md` for qualification results and limits.
+
+All four review findings are nonblocking:
+
+- **F-VER-01 — documentation reconciled, test deferred:** The converter refuses surrounding whitespace, while the `VERSION` file reader trims it first. `docs/PACKAGING.md` now states both. A regression check that reads padded `VERSION` files through `Get-PxVersionInfo` is deferred.
+- **F-VER-02 — documentation reconciled:** Statements that early versions were never packaged now give the evidence and its limits. The historical count is eight application versions, seven project-file informational versions and five numeric file versions.
+- **F-VER-03 — deferred test improvement:** The regression test places a non-ASCII digit only in the first position of a component, so a fault that accepts one in the second position (such as `1.0-dev.5.1` followed by U+0669) survives. The production pattern is ASCII-only and refuses both. Add that input, and make the malformed-input check depend less on exact error text, so that it shows whether an older module accepts bad input.
+- **F-VER-04 — deferred qualification improvements:** In a future installer qualification, cover:
+  - unowned files checked by content and through uninstall after an upgrade;
+  - a populated profile with settings and resume positions;
+  - application exit codes and error or warning log lines;
+  - application launch and preservation checks after the `1.0-dev.5.6` upgrade, after a downgrade and after returning to the newer version;
+  - upgrades from `1.0-dev.5.7`, `1.0-dev.5.8` and the previously accepted `1.0-dev.5.9`;
+  - custom installation folders and upgrades while the application is running;
+  - the remaining registration values and Start Menu shortcut targets.
+
 ### Remaining development sequence
 
-1. Complete F1/F2/F4 integration preparation.
-2. Obtain explicit owner authorization for local fast-forward integration.
-3. Verify local integration and preservation.
-4. Obtain separate owner authorization for private Forgejo synchronization.
-5. Address multi-digit development-version packaging compatibility before attempting the next development version. Implemented on a feature branch; independent review and integration pending.
+1. F1/F2/F4 integration preparation: complete.
+2. F1/F2/F4 owner-authorized local fast-forward integration: complete at `ff3b3a2`.
+3. F1/F2/F4 local integration and preservation verification: complete within its recorded limits.
+4. F1/F2/F4 private Forgejo synchronization: complete at `ff3b3a2`.
+5. Multi-digit development-version packaging, required before the next development version: implemented and independently reviewed. Owner-authorized integration and synchronization are the remaining steps; see the section above.
 6. Proceed to streaming development under a separate assignment.
 
 This sequence does not expand existing milestones. SUP-4, UI redesign, fullscreen, floating Mini Player, Parallax Share and installer/updater work remain separate future scopes.

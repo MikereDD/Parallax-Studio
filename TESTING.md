@@ -16,7 +16,7 @@ Run `dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release -- 
 
 ### Completed retention qualification — candidate `23c7722`
 
-Implementation and independent review are complete. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence; owner-authorized integration remains pending. These are retained qualification results, not new runs for documentation reconciliation. Full evidence is recorded in `PxRetention-1798530425` (implementation) and `PxRetention-Review-23c7722` (independent review). SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**. Public release remains **BLOCKED by PX-A02**.
+Implementation and independent review are complete. Gemini's technical disposition is **ACCEPT WITH LIMITS**, with CD concurrence. The work is integrated on private `main` at `ff3b3a2`. These are retained qualification results, not new runs for documentation reconciliation. Full evidence is recorded in `PxRetention-1798530425` (implementation) and `PxRetention-Review-23c7722` (independent review). SUP-3 R5 and R5R-D2 remain closed as **ACCEPT WITH LIMITS**. Public release remains **BLOCKED by PX-A02**.
 
 **Implementation qualification (Astra):**
 
@@ -76,6 +76,33 @@ Version mapping regression, needed after any change to version syntax or numeric
 ```
 
 It checks that issued versions keep their file versions, that every supported version is ordered and unique within Windows limits, that noncanonical and unsupported versions are refused, and that the project files agree with `VERSION`.
+
+### Completed version-packaging qualification — candidate `e1618b2`
+
+Independent technical disposition: **ACCEPT WITH LIMITS**, accepted by CD. These are retained results, not new runs for documentation reconciliation. Full evidence is recorded in `PxVersion-1798556000` (implementation) and `PxVersion-Review-1798556000` (independent review). Integration status and deferred findings F-VER-01 to F-VER-04 are in `ROADMAP.md`.
+
+**Implementation qualification (Claude):**
+
+- Mapping: 5,999 issued-scheme and 94,900,000 extended versions strictly increasing; 44,979 module calls match that arithmetic. The previous module fails 4 of 7 checks; 9/9 deliberate faults detected.
+- Isolated `1.0-dev.5.9` and `1.0-dev.5.10` packages: 12/12 release checks and 23/23 gate cases for each.
+- Offline Windows Sandbox: 26/26 checks, including `5.9` to `5.10` and `5.6` to `5.10` upgrades and both portable packages.
+
+**Independent qualification (Gemini):**
+
+- Mapping test repeated in an isolated clone: 7/7. Separate enumeration, 6,000 interior versions, 13 boundary cases and 30 refusals: passed.
+- Five of six additional faults detected; the survivor is F-VER-03.
+- Package identities and embedded versions checked directly. Sandbox evidence was inspected, not rerun.
+
+**Qualification limitations — basis for ACCEPT WITH LIMITS:**
+
+- No upgrade was tested from `1.0-dev.5.7`, `1.0-dev.5.8` or the previously accepted `1.0-dev.5.9` installer. The `5.9` input was a fresh build of the candidate.
+- The `1.0-dev.5.10` input was a disposable clone with only its version strings changed, not a real `5.10` release.
+- The sandbox profile held three files. Populated settings or resume data, media playback, in-use upgrades and custom installation folders were not tested.
+- The uninstall-ownership, infrastructure and presentation suites were not rerun, because `src` and `installer/ParallaxStudio.iss` are unchanged.
+- Installing `5.9` over `5.10` succeeds. This is existing installer behavior and is unchanged.
+- The numeric file version of stable `1.0` remains an open release-policy decision. Public release remains **BLOCKED by PX-A02**.
+
+### Uninstall ownership and manual installer checks
 
 Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed:
 

@@ -1,10 +1,10 @@
 ## Unreleased
 
-- Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged. F1/F2/F4 implementation and independent review are complete; Gemini's **ACCEPT WITH LIMITS** disposition has CD concurrence. Owner-authorized integration is pending. See `ROADMAP.md` and `TESTING.md` for deferred findings and qualification limits. Public release remains **BLOCKED by PX-A02**.
+- Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged. F1/F2/F4 implementation and independent review are complete; Gemini's **ACCEPT WITH LIMITS** disposition has CD concurrence. Integrated on private `main` at `ff3b3a2`. See `ROADMAP.md` and `TESTING.md` for deferred findings and qualification limits. Public release remains **BLOCKED by PX-A02**.
 
 - Fix R5R-D2: replacing a playing file no longer lets a late checkpoint or completion from the departing request overwrite or erase the incoming file's saved position.
 
-- Packaging accepts multi-digit development versions. `1.0-dev.5.10` maps to file version `1.0.510.0`, which sorts above `1.0-dev.5.9` (`1.0.0.5900`); versions up to `1.0-dev.5.9` keep their numbers. A trailing `.0`, leading zeros and other noncanonical spellings are refused. See `docs/PACKAGING.md`. Adds `packaging/Test-VersionMapping.ps1`. The development version stays `1.0-dev.5.9`.
+- Packaging accepts multi-digit development versions. `1.0-dev.5.10` maps to file version `1.0.510.0`, which sorts above `1.0-dev.5.9` (`1.0.0.5900`); versions committed with issued-scheme numbers (`1.0-dev.5.3.1.1` to `1.0-dev.5.9`) keep them. A trailing `.0`, leading zeros and other noncanonical spellings are refused. See `docs/PACKAGING.md`. Adds `packaging/Test-VersionMapping.ps1`. The development version stays `1.0-dev.5.9`. Independent review of `e1618b2`: **ACCEPT WITH LIMITS**, accepted by CD. See `ROADMAP.md` for deferred findings and `TESTING.md` for qualification limits. Public release remains **BLOCKED by PX-A02**.
 
 - `build.ps1` prints the version from `VERSION` instead of a stale fixed value.
 
@@ -49,7 +49,7 @@
 - fixes uninstall deleting unrelated files (independent review PX-A01): uninstall now removes only installer-owned files, and destinations overlapping `%LOCALAPPDATA%\ParallaxStudio` are refused (see 1.0-dev.5.6 below for the regression test)
 
 
-First packaged build. `1.0-dev.5.5.6` was used as the development label from `a04c063` onward and was never packaged; the changes accumulated under it are listed below.
+First version with the installer and packaging scripts. `1.0-dev.5.5.6` was used as the development label from `a04c063` onward. Its commits predate those scripts and no `1.0-dev.5.5.6` package was found on the build machine, which does not prove that none was made by other means. The changes accumulated under it are listed below.
 
 ### Installer and packaging
 

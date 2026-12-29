@@ -30,10 +30,28 @@ Windows version resources hold four numbers, so each development version also ha
 
 - **Omitted components** count as 0. `1.0-dev.5.10` means A=5, B=10, C=0, D=0.
 - **One spelling per version.** A trailing `.0` is refused (`1.0-dev.5.9.0`, `1.0-dev.0`) because it would share a number with the shorter form. A zero in the middle is valid (`1.0-dev.5.10.0.1`).
-- **Also refused:** leading zeros (`5.09`), components above 99, more than four components, signs, suffixes, surrounding spaces, any other prefix (`v1.0-dev`, `1.1-dev`) and upper-case `DEV`.
+- **Also refused:** leading zeros (`5.09`), components above 99, more than four components, signs, suffixes, surrounding whitespace, any other prefix (`v1.0-dev`, `1.1-dev`) and upper-case `DEV`.
 - **Multi-digit components below `5.10`** are refused (`1.0-dev.5.9.10`, `1.0-dev.4.10`). The issued scheme has no free numbers there: `5.9` through `5.9.9.9` already use 5900–5999. After `5.9.x`, continue with `5.10`.
+- **Whitespace in the `VERSION` file.** The refusals above apply to the text passed to `ConvertTo-PxFileVersion`, which trims nothing. `Get-PxVersionInfo` first removes all leading and trailing whitespace from the file contents (line endings, blank lines, spaces and tabs), then calls the converter. A `VERSION` file with such padding is therefore accepted, and names and metadata use the trimmed version. The staged copy of `VERSION` keeps its original bytes. Write the file as the version followed by one line ending.
 
-Numeric order follows version order over the whole range, and no two versions share a number. The largest field is 9999; Windows allows 65535. Versions issued up to `1.0-dev.5.9` keep their numbers. (Some early builds before `1.0-dev.5.3.1.1` carried smaller hand-set numbers; they predate the installer and were never packaged by these scripts.) `1.0-dev.6` and later were never issued and use the new scheme, because `1.0.0.6000` would sort below `1.0.510.0`.
+Within this mapping, numeric order follows version order over the whole range, and no two versions share a number. The largest field is 9999; Windows allows 65535. The 12 versions committed with issued-scheme numbers, `1.0-dev.5.3.1.1` to `1.0-dev.5.9`, keep them. Git history and the changelog contain no `1.0-dev.6` or later version; those use the new scheme, because `1.0.0.6000` would sort below `1.0.510.0`.
+
+**Early hand-set numbers.** Before `1.0-dev.5.3.1.1`, the project files carried smaller numbers that do not follow the mapping. Eight commits, all dated 2026-08-01, introduced them:
+
+| Application version (`AppIdentity.cs`) | Project-file informational version | Numeric file version |
+| --- | --- | --- |
+| `1.0-dev.4.1` | `1.0-dev.4.1` | `1.0.0.300` |
+| `1.0-dev.4.2` | `1.0-dev.4.2` | `1.0.0.300` |
+| `1.0-dev.4.3` | `1.0-dev.4.3` | `1.0.0.300` |
+| `1.0-dev.5` | `1.0-dev.4.3` | `1.0.0.300` |
+| `1.0-dev.5.1.2` | `1.0-dev.5.1.2` | `1.0.0.512` |
+| `1.0-dev.5.1.4.1` | `1.0-dev.5.1.4.1` | `1.0.0.513` |
+| `1.0-dev.5.2.1` | `1.0-dev.5.2.1` | `1.0.0.521` |
+| `1.0-dev.5.3` | `1.0-dev.5.3` | `1.0.0.530` |
+
+That is eight application versions, seven project-file informational versions and five numeric file versions. All five numbers sort below every issued-scheme number listed above.
+
+**What is known about early packages.** The packaging scripts, the installer script and `VERSION` first appear in commit `0f2f3ad` (`1.0-dev.5.6`, 2026-11-21); no earlier commit in its history contains them. No package of an earlier version was found on the build machine. This does not prove that none was ever made by other means or kept elsewhere.
 
 The installer does not compare version numbers: an upgrade replaces the installed files whatever their file version is. Installed `Apps & features` entries show the text version, such as `1.0-dev.5.10`. Tools that compare that text alphabetically would place `5.10` before `5.9`; use the numeric file version for ordering.
 
