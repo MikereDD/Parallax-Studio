@@ -68,15 +68,35 @@ internal static partial class Program
 
         Is(MediaEntryKind.Local, @"C:\a.mkv", @"\\server\share\a.mkv", "relative/a.mp3", "file:///C:/a.mkv", "archive://C:/a.zip|/b.mkv", "C:/odd%3A//name.mkv");
         Is(MediaEntryKind.Optical, "bd://longest", "bd://3", "dvd://1", "dvdnav://");
-        Is(MediaEntryKind.Network, "http://example.com/a", "https://example.com/a", "HTTPS://example.com/a.m3u8");
-        Is(MediaEntryKind.Refused, "https://u:p@example.com/a", "ftp://example.com/a", "rtsp://example.com/a", "smb://example.com/a", "udp://239.0.0.1:1", "ytdl://abc",
-            "lavf://http://example.com/a", "ffmpeg://https://example.com/a", "edl://https://example.com/a,0,5", "slice://0-9@https://example.com/a", "archive://https://example.com/a.zip|/b", "unknown://x", " ftp://example.com/a");
+        Is(MediaEntryKind.Network, "http://example.com/a", "https://example.com/a", "HTTPS://example.com/a.m3u8",
+            " https://example.com/a.m3u8", "\tHTTPS://Example.com/a.m3u8 ", "  http://example.com/a.mp4  ");
+        Is(MediaEntryKind.Refused, "", "   ", "\t\n", "https://u:p@example.com/a", " https://u:p@example.com/a ", "ftp://example.com/a", "rtsp://example.com/a",
+            "smb://example.com/a", "udp://239.0.0.1:1", "ytdl://abc", "lavf://http://example.com/a", "ffmpeg://https://example.com/a",
+            "edl://https://example.com/a,0,5", "slice://0-9@https://example.com/a", "archive://https://example.com/a.zip|/b", "unknown://x",
+            " ftp://example.com/a ", "https://exa mple.com/a");
 
         var secure = NetworkPolicy.OptionsFor(NetworkPolicy.Classify("https://example.com/a")).ToDictionary(o => o.Name, o => o.Value);
         Check(secure["demuxer"] == "lavf" && secure["curl-max-redirects"] == "0" && secure.Count == 3, "The profile is only safe as a whole");
         Check(secure["demuxer-lavf-o"] == "protocol_whitelist=[https,tls,tcp,crypto,data],format_whitelist=[hls,mpegts,mov,mp4,matroska,webm,mp3,aac,flac,ogg,wav]", "This is the qualified P1 profile");
+        foreach (var paddedHttps in new[] { " https://example.com/a.m3u8", "\tHTTPS://Example.com/a.m3u8#frag " })
+        {
+            var entry = NetworkPolicy.Classify(paddedHttps);
+            Check(entry.Kind == MediaEntryKind.Network && entry.Address == "https://example.com/a.m3u8", $"HTTPS address must normalize cleanly: '{entry.Address}'");
+            var opts = NetworkPolicy.OptionsFor(entry).ToDictionary(o => o.Name, o => o.Value);
+            Check(opts["demuxer-lavf-o"] == secure["demuxer-lavf-o"], $"Whitespace around HTTPS must never allow plain HTTP: {opts["demuxer-lavf-o"]}");
+        }
         var plain = NetworkPolicy.OptionsFor(NetworkPolicy.Classify("http://example.com/a")).ToDictionary(o => o.Name, o => o.Value);
         Check(plain["demuxer-lavf-o"].StartsWith("protocol_whitelist=[http,https,tls,tcp,crypto,data],", StringComparison.Ordinal), "An HTTP source may use HTTP and nothing local");
+        var paddedPlainEntry = NetworkPolicy.Classify("  HTTP://Example.com/a.mp4  ");
+        Check(paddedPlainEntry.Address == "http://example.com/a.mp4", $"HTTP address must normalize cleanly: '{paddedPlainEntry.Address}'");
+        var paddedPlain = NetworkPolicy.OptionsFor(paddedPlainEntry).ToDictionary(o => o.Name, o => o.Value);
+        Check(paddedPlain["demuxer-lavf-o"] == plain["demuxer-lavf-o"], "Whitespace around HTTP must keep the HTTP profile");
+        // Fail closed when protocol selection receives an untrimmed or uncertain address directly.
+        foreach (var uncertain in new[] { " https://example.com/a.m3u8", "", "not-a-valid-url", "https://u:p@example.com/a" })
+        {
+            var opts = NetworkPolicy.OptionsFor(new MediaEntry(MediaEntryKind.Network, uncertain)).ToDictionary(o => o.Name, o => o.Value);
+            Check(opts["demuxer-lavf-o"] == secure["demuxer-lavf-o"], $"Uncertain protocol selection must fail closed to HTTPS-only: '{uncertain}' -> {opts["demuxer-lavf-o"]}");
+        }
         Check(NetworkPolicy.OptionsFor(NetworkPolicy.Classify("bd://longest")).Count == 0, "Optical loads stay untouched");
         Check(NetworkPolicy.OptionsFor(NetworkPolicy.Classify(@"C:\a.m3u8")).Single() == ("demuxer-lavf-o", "protocol_whitelist=[file,crypto,data]"), "A local manifest stays local");
     }

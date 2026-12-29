@@ -42,6 +42,7 @@ internal static partial class ViewModelChecks
         }
 
         await StreamPresentationAsync(Check);
+        SeekConfirmationLogicChecks(Check);
         await StreamSeekingAsync(Check);
         await StreamPrivacyAsync(Check);
         await StreamResumeIsolationAsync(Check);
@@ -127,6 +128,76 @@ internal static partial class ViewModelChecks
         finally { await vm.ShutdownAsync(); }
     }
 
+    private static void SeekConfirmationLogicChecks(Action<bool, string> check)
+    {
+        static PlaybackSnapshot At(PlaybackState state, double pos, double speed = 1, bool seeking = false, bool buffering = false) =>
+            new(state, StreamSource, "media.example.com", TimeSpan.FromSeconds(pos), TimeSpan.FromSeconds(600), 68, false)
+            {
+                RequestId = 7,
+                Network = new NetworkStreamState(7) { HasFixedDuration = true, CanSeek = true, PlaybackSpeed = speed, IsSeeking = seeking, IsBuffering = buffering }
+            };
+
+        // Non-moving short forward seeks must never be confirmed by linear playback across speeds.
+        foreach (var (speed, reportedSpeed) in new[] { (1.0, 1.0), (0.5, 0.5), (2.0, 2.0), (2.0, 1.0) })
+        {
+            var c = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 10, reportedSpeed), 15);
+            var pos = 10.0;
+            for (var tick = 0; tick < 60; tick++)
+            {
+                pos += speed * 0.25;
+                check(!c.Observe(At(PlaybackState.Playing, pos, reportedSpeed), 0.25), $"Linear playback at {speed}x (reported {reportedSpeed}x) must not confirm a +5s seek");
+            }
+            check(c.ReachedWithoutJump, $"Linear playback at {speed}x should record ReachedWithoutJump");
+        }
+
+        // Non-moving forward seek interrupted by buffering still must not confirm.
+        {
+            var c = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 10), 15);
+            check(!c.Observe(At(PlaybackState.Playing, 10.25), 0.25), "Tick 1");
+            check(!c.Observe(At(PlaybackState.Playing, 10.25, buffering: true), 0.25), "Buffering");
+            check(!c.Observe(At(PlaybackState.Playing, 10.50), 0.25), "Recovered without jump");
+            for (var t = 0; t < 24; t++)
+                check(!c.Observe(At(PlaybackState.Playing, 10.50 + (t + 1) * 0.25), 0.25), "Linear drift after buffering must not confirm");
+        }
+
+        // Non-moving paused seek and non-moving backward seek must not confirm.
+        {
+            var paused = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Paused, 10), 15);
+            for (var t = 0; t < 20; t++) check(!paused.Observe(At(PlaybackState.Paused, 10), 0.25), "Non-moving paused seek");
+            check(!paused.ReachedWithoutJump, "Stationary paused stream never reached target");
+
+            var back = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 20), 15);
+            for (var t = 0; t < 20; t++) check(!back.Observe(At(PlaybackState.Playing, 20 + (t + 1) * 0.25), 0.25), "Non-moving backward seek");
+        }
+
+        // Genuine forward and backward seeks across speeds (0.5x, 1x, 2x) must confirm.
+        foreach (var speed in new[] { 0.5, 1.0, 2.0 })
+        {
+            var fwd = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 10, speed), 15);
+            check(fwd.Observe(At(PlaybackState.Playing, 15 + speed * 0.25, speed), 0.25), $"Genuine +5s forward seek at {speed}x must confirm");
+
+            var back = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 20, speed), 15);
+            check(back.Observe(At(PlaybackState.Playing, 15 + speed * 0.25, speed), 0.25), $"Genuine -5s backward seek at {speed}x must confirm");
+        }
+
+        // Genuine paused forward and backward seeks must confirm.
+        {
+            var pausedFwd = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Paused, 10), 15);
+            check(pausedFwd.Observe(At(PlaybackState.Paused, 15), 0.25), "Paused forward seek must confirm");
+
+            var pausedBack = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Paused, 20), 15);
+            check(pausedBack.Observe(At(PlaybackState.Paused, 15), 0.25), "Paused backward seek must confirm");
+        }
+
+        // Genuine seek that buffers before settling must confirm.
+        {
+            var buffered = new MainViewModel.NetworkSeekConfirmation(At(PlaybackState.Playing, 10), 15);
+            check(!buffered.Observe(At(PlaybackState.Playing, 15, seeking: true), 0.25), "Seeking is not yet settled");
+            check(!buffered.Observe(At(PlaybackState.Playing, 15, buffering: true), 0.25), "Buffering is not yet settled");
+            check(buffered.Observe(At(PlaybackState.Playing, 15.2), 0.25), "Settled jump after buffering must confirm");
+        }
+    }
+
     private static async Task StreamSeekingAsync(Action<bool, string> check)
     {
         var (vm, backend, _, _, _) = await NewStreamViewModelAsync();
@@ -156,8 +227,46 @@ internal static partial class ViewModelChecks
             await WaitAsync(() => vm.StatusText == "Seeked to 01:40.");
             check(true, "Arrival is reported");
 
+            // Genuine backward seek confirms.
+            vm.SeekStepSeconds = 10;
+            vm.SeekBackCommand.Execute(null);
+            check(vm.StatusText == "Seeking to 01:30...", $"Backward seek requested: {vm.StatusText}");
+            backend.Publish(Stream(PlaybackState.Playing, position: 90.2, length: 600));
+            await WaitAsync(() => vm.StatusText == "Seeked to 01:30.");
+            check(true, "Backward seek arrival is reported");
+
+            // Genuine paused forward seek confirms.
+            backend.Publish(Stream(PlaybackState.Paused, position: 10, length: 600));
+            await vm.CommitSeekAsync(15);
+            backend.Publish(Stream(PlaybackState.Paused, position: 15, length: 600));
+            await WaitAsync(() => vm.StatusText == "Seeked to 00:15.");
+            check(true, "Paused forward seek arrival is reported");
+
+            // Non-moving short forward seek must not be falsely confirmed by linear 1x playback.
+            backend.Publish(Stream(PlaybackState.Playing, position: 10, length: 600));
+            vm.SeekStepSeconds = 5;
             vm.SeekForwardCommand.Execute(null);
-            check(backend.RelativeSeeks == 1 && vm.StatusText.StartsWith("Seeking to 01:50", StringComparison.Ordinal), vm.StatusText);
+            check(vm.StatusText == "Seeking to 00:15...", $"Short forward seek requested: {vm.StatusText}");
+            for (var tick = 1; tick <= 16; tick++)
+            {
+                await Task.Delay(250);
+                backend.Publish(Stream(PlaybackState.Playing, position: 10 + tick * 0.25, length: 600));
+            }
+            await Task.Delay(300);
+            check(!vm.StatusText.StartsWith("Seeked", StringComparison.Ordinal), $"Linear playback must not falsely confirm a non-moving forward seek: {vm.StatusText}");
+
+            // Stop cancels an in-flight seek confirmation without later status corruption.
+            await vm.StopAndSettleAsync();
+            await Task.Delay(400);
+            check(vm.StatusText == "Playback stopped.", $"Stop during seek confirmation must stay stopped: {vm.StatusText}");
+
+            // Replacement cancels an in-flight seek confirmation.
+            backend.Publish(Stream(PlaybackState.Playing, position: 100, length: 600));
+            await vm.OpenNetworkAsync(StreamAddress);
+            backend.Publish(Stream(PlaybackState.Playing, position: 100, length: 600));
+            vm.SeekStepSeconds = 10;
+            vm.SeekForwardCommand.Execute(null);
+            check(vm.StatusText.StartsWith("Seeking to 01:50", StringComparison.Ordinal), vm.StatusText);
             backend.Publish(Stream(PlaybackState.Loading, request: 20));
             await vm.OpenNetworkAsync(StreamAddress);
             backend.Publish(Stream(PlaybackState.Playing, request: 20, position: 110, length: 600));

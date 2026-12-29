@@ -31,5 +31,8 @@ public sealed record NetworkStreamState(long Entry)
 
     public bool CanSeek { get; init; }
 
+    /// <summary>Reported playback rate (1.0 = normal speed). Defaults to 1 when unknown.</summary>
+    public double PlaybackSpeed { get; init; } = 1;
+
     public NetworkStreamEnding Ending { get; init; }
 }

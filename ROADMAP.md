@@ -4,13 +4,13 @@ Parallax Studio uses its own version line. Development builds remain under the `
 
 ## Current milestone — v1.0-dev.5.10 Native network playback
 
-Status: implementation candidate (PX-510-NET-IMPLEMENTATION). Independent review and owner acceptance are pending. This replaces the earlier WebView2 streaming plan for `5.10`.
+Status: corrected implementation candidate (`PX-510-NET-CORRECTION`, following `PX-510-NET-REVIEW` **ACCEPT WITH LIMITS**; `REV-510-01` and `REV-510-02` corrected). Independent correction verification and owner acceptance are pending. This replaces the earlier WebView2 streaming plan for `5.10`.
 
 - [x] Direct HTTP/HTTPS media, HLS on demand, live HLS and live audio through libmpv
 - [x] Security policy enforced for every engine entry, including entries of local playlists
 - [x] 45-second loading limit, buffering, truthful length, seeking and ending
 - [x] No saved addresses, positions, history or online lookups for network streams
-- [ ] Independent review and owner acceptance
+- [ ] Independent correction verification and owner acceptance
 
 Deferred, each needs its own decision:
 
@@ -19,6 +19,7 @@ Deferred, each needs its own decision:
 - MPEG-DASH. The pinned engine hangs when a DASH stream is interrupted; revisit with a newer libmpv
 - Remote M3U/PLS playlists, URL history, reconnecting and DVR
 - Local files opened after a paused or finished local file can start paused. This is existing behavior and was not changed
+- Actual packaged executable profile isolation (`REV-510-03`, pre-existing `AppPaths` / `SpecialFolder.LocalApplicationData` behavior; remains an owner-acceptance check)
 
 ## v1.0-dev.5.9 Blu-ray provider capability reporting and SUP-3 closure (SUP-3)
 

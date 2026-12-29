@@ -347,6 +347,7 @@ internal static partial class Program
                  {
                      ("redirect", $"{https}/redirect/x?{http}/clip/target", NetworkPolicy.OpenFailed),
                      ("manifest", $"{https}/doc/hostile", NetworkPolicy.UnsupportedFormat),
+                     ("manifest-padded", $" {https}/doc/hostile ", NetworkPolicy.UnsupportedFormat),
                      ("remote-list", $"{https}/doc/list", NetworkPolicy.UnsupportedFormat),
                      ("dash", $"{https}/doc/dash", NetworkPolicy.UnsupportedFormat),
                      ("ftp", $"{rig.Server.Ftp}/target", NetworkPolicy.UnsupportedAddress),

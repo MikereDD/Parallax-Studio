@@ -2001,12 +2001,14 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return (PlaybackState.Stopped, TimeSpan.Zero, TimeSpan.Zero);
         }
 
+        var speed = ParseDouble(_library.GetProperty(context, "speed"));
         stream.State = stream.State with
         {
             IsBuffering = IsYes(_library.GetProperty(context, "paused-for-cache")),
             IsSeeking = IsYes(_library.GetProperty(context, "seeking")),
             HasFixedDuration = isFixed,
-            CanSeek = isFixed && IsYes(_library.GetProperty(context, "seekable"))
+            CanSeek = isFixed && IsYes(_library.GetProperty(context, "seekable")),
+            PlaybackSpeed = speed > 0 ? speed : 1
         };
         return (state, position, isFixed ? duration : TimeSpan.Zero);
     }

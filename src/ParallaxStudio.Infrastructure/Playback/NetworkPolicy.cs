@@ -53,6 +53,9 @@ internal static partial class NetworkPolicy
 
     public static MediaEntry Classify(string name)
     {
+        if (string.IsNullOrWhiteSpace(name))
+            return new(MediaEntryKind.Refused, string.Empty, UnsupportedAddress);
+
         var match = Scheme().Match(name);
         if (!match.Success) return new(MediaEntryKind.Local, name);
 
@@ -64,8 +67,8 @@ internal static partial class NetworkPolicy
                 : new(MediaEntryKind.Refused, name, UnsupportedAddress);
         if (!scheme.Equals("http", StringComparison.OrdinalIgnoreCase) && !scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
             return new(MediaEntryKind.Refused, name, UnsupportedAddress);
-        return NetworkMediaUrl.TryCreate(name, out _, out var problem)
-            ? new(MediaEntryKind.Network, name)
+        return NetworkMediaUrl.TryCreate(name, out var valid, out var problem)
+            ? new(MediaEntryKind.Network, NetworkMediaUrl.ToEngineAddress(valid!))
             : new(MediaEntryKind.Refused, name, name.Contains('@') ? CredentialsRefused : problem);
     }
 
@@ -85,11 +88,12 @@ internal static partial class NetworkPolicy
         _ => []
     };
 
-    // A secure source must not be able to pull in unencrypted content.
+    // A secure source must not be able to pull in unencrypted content. Fail closed: only an
+    // unambiguously validated plain HTTP address may allow HTTP in the whitelist.
     private static string Protocols(string address) =>
-        address.StartsWith("https:", StringComparison.OrdinalIgnoreCase)
-            ? "https,tls,tcp,crypto,data"
-            : "http,https,tls,tcp,crypto,data";
+        NetworkMediaUrl.TryCreate(address, out var uri, out _) && uri!.Scheme == Uri.UriSchemeHttp
+            ? "http,https,tls,tcp,crypto,data"
+            : "https,tls,tcp,crypto,data";
 
     public static string DescribeFailure(int error) => error switch
     {

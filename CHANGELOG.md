@@ -1,12 +1,12 @@
 ## 1.0-dev.5.10 — Native Network Playback
 
 - opens direct HTTP and HTTPS video and audio, HLS on demand, live HLS and live audio through the existing libmpv engine. **Open network stream** is below **Open video**; the shortcut is `Ctrl+U`
-- adds a policy that every playlist entry and address passes before the engine opens it: HTTP and HTTPS only, no user name or password, no redirects (including HTTPS to HTTPS), no unencrypted content from a secure source, no local files or other protocols from a remote manifest, and a fixed list of formats. Certificate and host name checks stay on. Everything else is refused
+- adds a policy that every playlist entry and address passes before the engine opens it: HTTP and HTTPS only, no user name or password, no redirects (including HTTPS to HTTPS), no unencrypted content from a secure source, no local files or other protocols from a remote manifest, and a fixed list of formats. Addresses are normalized after validation before protocol selection, which fails closed to HTTPS-only when uncertain (`REV-510-01`). Certificate and host name checks stay on. Everything else is refused
 - applies the same policy to local playlists. Until now a local `.m3u` or `.m3u8` could reach the network without these restrictions. A local HLS manifest with network segments now plays those segments one by one as network entries; manifests with only local segments are unchanged. Entries with other network protocols, such as `ftp://` or `rtsp://`, are refused
 - disables the engine's automatic start of an external downloader (`yt-dlp`)
 - gives up on a server that does not start a stream within 45 seconds. The limit belongs to its own request
 - shows loading and buffering, and reports a finished, interrupted or ended stream instead of a pause. For live streams it says only that the stream ended, because the engine cannot tell a normal end from a lost connection
-- offers seeking only when the server supports it and the length is proven to be fixed, and reports a seek as done only when playback has arrived. Live streams have no timeline; DVR is not supported
+- offers seeking only when the server supports it and the length is proven to be fixed, and reports a seek as done only when playback demonstrates actual seek movement onto the target rather than ordinary linear progression across playback speeds, pause states, and buffering (`REV-510-02`). Live streams have no timeline; DVR is not supported
 - never writes, applies or removes a saved position for a network stream, and never looks up artwork or plots for one
 - reduces network addresses to scheme and server in the log, status text, tooltips and error messages
 - does not support HLS streams that carry WebVTT subtitles: the whole stream is refused. The format list was deliberately not extended

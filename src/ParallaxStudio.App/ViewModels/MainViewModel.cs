@@ -119,6 +119,7 @@ public sealed class MainViewModel : ObservableObject
         var next = new CancellationTokenSource();
         _playbackIntent = next;
         _presentedRequest = null;
+        _networkSeek++;
         // Keep a completed file owner in reserve across overlapping open attempts.
         // It cannot write, clear an entry, or participate in Stop/shutdown while suspended.
         var previousOwner = _resumeOwner ?? _suspendedResumeOwner;
@@ -1032,9 +1033,15 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            var stream = _playback.Snapshot.Network;
+            var before = _playback.Snapshot;
             await _playback.SeekAbsoluteAsync(seconds);
-            if (stream is not null) ConfirmNetworkSeek(seconds);
+            if (before.Network is not null)
+            {
+                var target = before.Duration > TimeSpan.Zero
+                    ? Math.Clamp(seconds, 0, before.Duration.TotalSeconds)
+                    : Math.Max(0, seconds);
+                ConfirmNetworkSeek(before, target);
+            }
             else StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(seconds))}.";
         }
         catch (Exception ex)
@@ -1044,26 +1051,117 @@ public sealed class MainViewModel : ObservableObject
     }
 
     // The engine accepts seeks that a server then does not deliver. Success is reported only when
-    // playback has arrived. Runs detached so that further seeks and Stop stay available.
-    private async void ConfirmNetworkSeek(double target)
+    // playback shows actual seek movement onto the target, not ordinary linear progression. Runs
+    // detached so that further seeks and Stop stay available.
+    private async void ConfirmNetworkSeek(PlaybackSnapshot before, double target)
     {
         var seek = ++_networkSeek;
-        var before = _playback.Snapshot;
+        var confirmation = new NetworkSeekConfirmation(before, target);
         StatusText = $"Seeking to {FormatTime(TimeSpan.FromSeconds(target))}...";
+        var lastTick = Stopwatch.GetTimestamp();
         for (var attempt = 0; attempt < 60; attempt++)
         {
             await Task.Delay(250);
+            var tick = Stopwatch.GetTimestamp();
+            var dt = Stopwatch.GetElapsedTime(lastTick, tick).TotalSeconds;
+            lastTick = tick;
             var now = _playback.Snapshot;
             if (_shutdown || seek != _networkSeek || now.RequestId != before.RequestId ||
                 now.Network?.Entry != before.Network?.Entry || now.State is not (PlaybackState.Playing or PlaybackState.Paused)) return;
-            if (now.Network is { IsSeeking: true } or { IsBuffering: true }) continue;
-            var position = now.Position.TotalSeconds;
-            if (position < target - 2 || position > target + 2 + (attempt + 1) * 0.25) continue;
-            StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(target))}.";
-            return;
+            if (confirmation.Observe(now, dt))
+            {
+                StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(target))}.";
+                return;
+            }
         }
 
-        StatusText = "The stream did not reach the requested position.";
+        StatusText = confirmation.ReachedWithoutJump
+            ? $"Seek to {FormatTime(TimeSpan.FromSeconds(target))} could not be confirmed."
+            : "The stream did not reach the requested position.";
+    }
+
+    /// <summary>
+    /// Evaluates settled playback samples after a network seek to distinguish genuine seek movement
+    /// from normal linear playback across pause states, buffering, and playback speeds.
+    /// </summary>
+    internal sealed class NetworkSeekConfirmation
+    {
+        private const double ArrivalToleranceSeconds = 2.0;
+        private const double MinForwardJumpSeconds = 1.0;
+        private const double MinBackwardJumpSeconds = 0.75;
+        private const double MaxJumpThresholdSeconds = 2.0;
+
+        private readonly double _target;
+        private readonly double _delta;
+        private double _settledPosition;
+        private bool _wasPlayingSettled;
+
+        public NetworkSeekConfirmation(PlaybackSnapshot before, double target)
+        {
+            _target = target;
+            _settledPosition = before.Position.TotalSeconds;
+            _delta = target - _settledPosition;
+            _wasPlayingSettled = IsPlayingSettled(before);
+        }
+
+        /// <summary>True when playback reached the target window without confirmed seek movement.</summary>
+        public bool ReachedWithoutJump { get; private set; }
+
+        public bool Observe(PlaybackSnapshot now, double elapsedSinceLastSampleSeconds)
+        {
+            if (now.Network is { IsSeeking: true } or { IsBuffering: true })
+            {
+                _wasPlayingSettled = false;
+                return false;
+            }
+
+            var position = now.Position.TotalSeconds;
+            var dt = Math.Max(0, elapsedSinceLastSampleSeconds);
+            var speed = EffectiveSpeed(now.Network?.PlaybackSpeed);
+            var playingNow = now.State == PlaybackState.Playing;
+            var expectedAdvance = _wasPlayingSettled && playingNow ? speed * dt : 0;
+
+            var inArrivalWindow = position >= _target - ArrivalToleranceSeconds &&
+                position <= _target + ArrivalToleranceSeconds + (playingNow ? speed * Math.Max(dt, 0.25) : 0);
+
+            if (inArrivalWindow)
+            {
+                if (HasConfirmedJump(position, expectedAdvance))
+                    return true;
+                ReachedWithoutJump = true;
+            }
+
+            _settledPosition = position;
+            _wasPlayingSettled = playingNow;
+            return false;
+        }
+
+        private bool HasConfirmedJump(double position, double expectedAdvance)
+        {
+            var absDelta = Math.Abs(_delta);
+            if (_delta > 0)
+            {
+                var threshold = Math.Clamp(absDelta * 0.5, MinForwardJumpSeconds, MaxJumpThresholdSeconds);
+                var excessForward = (position - _settledPosition) - expectedAdvance;
+                return excessForward >= threshold;
+            }
+
+            if (_delta < 0)
+            {
+                var threshold = Math.Clamp(absDelta * 0.5, MinBackwardJumpSeconds, MaxJumpThresholdSeconds);
+                var excessBackward = (_settledPosition + expectedAdvance) - position;
+                return position < _settledPosition - 0.25 && excessBackward >= threshold;
+            }
+
+            return false;
+        }
+
+        private static bool IsPlayingSettled(PlaybackSnapshot snapshot) =>
+            snapshot.State == PlaybackState.Playing &&
+            snapshot.Network is not ({ IsSeeking: true } or { IsBuffering: true });
+
+        private static double EffectiveSpeed(double? speed) =>
+            speed is double value && double.IsFinite(value) && value > 0 ? value : 1.0;
     }
 
     private async Task<bool> RefreshMediaNavigationAsync()
@@ -1890,7 +1988,7 @@ public sealed class MainViewModel : ObservableObject
             var before = _playback.Snapshot;
             await _playback.SeekRelativeAsync(seconds);
             if (before.Network is not null)
-                ConfirmNetworkSeek(Math.Clamp(before.Position.TotalSeconds + seconds, 0, before.Duration.TotalSeconds));
+                ConfirmNetworkSeek(before, Math.Clamp(before.Position.TotalSeconds + seconds, 0, before.Duration.TotalSeconds));
             else StatusText = $"Seeked {(seconds < 0 ? "back" : "forward")} {Math.Abs(seconds):0} seconds.";
         }
         catch (Exception ex)
