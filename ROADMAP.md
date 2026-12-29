@@ -185,7 +185,7 @@ Purchasing another optical drive is deferred until the existing hardware has bee
 
 ### SUP-3 — Blu-ray provider reporting and loading feedback
 
-Status: implemented across `v1.0-dev.5.8` and `v1.0-dev.5.9` (including delayed local-file completion `R4R-D1` and permanent regression coverage for `R4-Q1`, `R4R-O1`, `R4R-D1`, and `R5R-O3`). Findings F1 to F3, R1-D1, R2-D1, R3-D1 to R3-D5, R4R-D1, and R5R-D1 are addressed. Owner physical-disc acceptance, merge authorization, and public-release clearance (`PX-A02`) remain pending.
+Status: implemented across `v1.0-dev.5.8` and `v1.0-dev.5.9` (including delayed local-file completion `R4R-D1` and permanent regression coverage for `R4-Q1`, `R4R-O1`, `R4R-D1`, and `R5R-O3`). Findings F1 to F3, R1-D1, R2-D1, R3-D1 to R3-D5, R4R-D1, and R5R-D1 are addressed. SUP-3 R5 closed on 2026-12-28 as **ACCEPT WITH LIMITS** and is on private `main`. Public release remains **BLOCKED by PX-A02**.
 
 - [x] Validate the staged `libaacs.dll`/`libbdplus.dll` themselves, so a MakeMKV update no longer makes a working provider look unusable
 - [x] Report a staged provider that differs from the installed MakeMKV version as diagnostic information, not as a failure
@@ -200,13 +200,21 @@ Status: implemented across `v1.0-dev.5.8` and `v1.0-dev.5.9` (including delayed 
 
 ### R5R-D2 — Saved-position integrity during file replacement
 
-Status: corrected in an unreleased candidate after SUP-3 closure; independent review pending. The accepted `1.0-dev.5.9` artifacts are unchanged.
+Status: implementation and independent review complete. Candidate `96d70b2` corrects the cross-file saved-position corruption described below. Independent verdict: **ACCEPT WITH LIMITS**. Integration into private `main` awaits explicit owner authorization. The accepted `1.0-dev.5.9` artifacts are unchanged.
 
 - **Origin:** Pre-dates SUP-3 (dates from commit `98a88bf`, 2026-10-25; reproduces identically on R4 and R5).
 - **Affected behavior:** When opening a second local file while an earlier file (at least 30 s in) is playing, a poll of the earlier file can persist the old file's playback position under the new file's path, overwriting the new file's saved resume position and causing it to resume at the wrong timestamp.
 - **Cause:** The view model changed the checkpoint path and reset its throttle before the playback service acquired the open gate. The departing request could still publish a valid poll in that interval.
 - **Independent reproduction evidence & limitations:** Demonstrated in `PxSUP3-R5-Review-1da168b` (`probes/adversarial`): `X03` (deterministic gate before `OpenFileAsync`: new file's saved 300 s overwritten with 1001 s on every run in both R4 and R5) and `X04` (forced poll contention: 4/25 and 1/25 on R4, 2/25 and 2/25 on R5). Real-world occurrence frequency was not measured.
 - **Correction:** Each new intent revokes checkpoint ownership. A completed file open binds the requested path to its playback request ID after resume lookup and any seek. Polls and completion cleanup must match that owner. Stop captures the departing owner and snapshot before cancellation. See `TESTING.md` for the gated regression; retain X04 as a supplemental contention check.
+
+**Independent review follow-up:** F3 is resolved here by correcting the SUP-3 acceptance entries. Schedule F1, F2 and F4 together as one bounded saved-position follow-up, separate from integration:
+
+- [ ] **F1 (Low, new regression):** Restore legitimate Stop and shutdown saves after a failed player command without allowing cross-file writes.
+- [ ] **F2 (Low, pre-existing):** Preserve checkpointing for the file still playing when an open is refused.
+- [ ] **F4 (coverage gap):** Add a committed regression test for saving the current file's position on shutdown.
+
+**Unverified observations, not confirmed defects:** A failed playlist entry might suppress saves for later entries. A race in `SetVolumeAsync` might pair an old position with a new request ID. Neither hypothesis was tested.
 
 ### Deferred Observations and Existing Deferred Scope
 
@@ -215,7 +223,7 @@ Status: corrected in an unreleased candidate after SUP-3 closure; independent re
 - **F4:** Deferred and unverified.
 - **P1.5:** Untested.
 - **PX-A02:** Remains a public-release blocker (bundled libmpv static-library license inventory).
-- **Owner physical-disc acceptance:** Pending on the final qualified build.
+- **SUP-3 R5 owner physical-disc acceptance:** Closed with limits on 2026-12-28. R5R-D2 does not reopen it.
 - **Owner-profile TMDB cache cleanup (24 files from R4 review):** Separate authorization required.
 
 ### SUP-4 — Indexed Blu-ray titles without a playlist name
