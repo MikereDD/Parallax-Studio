@@ -166,8 +166,86 @@ internal static partial class ViewModelChecks
             finally { gate.TrySetResult(); await vm.ShutdownAsync(); }
         }
 
+        // A periodic save must not mask a missing forced save: move within the ten-second window.
+        foreach (var action in new[] { "normal", "command", "missing", "disc", "terminal", "reopened" })
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            try
+            {
+                backend.Tracks = Tracks("24 fps", "aac");
+                var a = Playing(slowFile, "A") with { RequestId = 51 };
+                backend.Publish(a);
+                await vm.OpenPathAsync(slowFile);
+                backend.Publish(a with { Position = TimeSpan.FromSeconds(100) });
+                var saved = new ResumeEntry(secondFile, 300, 3600, DateTimeOffset.UtcNow);
+                resume.Entries[secondFile] = saved;
+                switch (action)
+                {
+                    case "command":
+                        // The service reports the refusal to the caller, not as an end-file event.
+                        backend.SeekGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        backend.SeekGate.SetException(new InvalidOperationException("seek refused"));
+                        await vm.CommitSeekAsync(200);
+                        Assert(vm.StatusText == "seek refused", "The control error must reach the caller");
+                        break;
+                    case "missing":
+                        backend.OpenFailure = new System.IO.FileNotFoundException("missing B");
+                        await vm.OpenPathAsync(secondFile);
+                        Assert(vm.StatusText == "missing B", "B must be refused before replacing A");
+                        break;
+                    case "disc":
+                        backend.OpenFailure = new InvalidOperationException("synthetic refusal");
+                        vm.PlayDiscCommand.Execute(ProtectedDiscA);
+                        await WaitAsync(() => backend.BluRayOpens == 1 && vm.StatusText.Contains("could not be opened"));
+                        break;
+                    case "terminal":
+                        backend.Publish(a with { State = PlaybackState.Faulted, Position = TimeSpan.FromSeconds(250) });
+                        break;
+                    case "reopened":
+                        backend.Publish(a with { RequestId = 52 });
+                        await vm.OpenPathAsync(slowFile);
+                        break;
+                }
+                // A terminal request cannot re-acquire ownership. Nor can a previous ID for the same path.
+                backend.Publish(a with { Position = TimeSpan.FromSeconds(400) });
+                Assert(resume.Entries[slowFile].PositionSeconds == 100, $"{action}: expected original checkpoint before close");
+                await vm.ShutdownAsync();
+                var expected = action is "terminal" or "reopened" ? 100 : 400;
+                Assert(resume.Entries[slowFile].PositionSeconds == expected && resume.Entries[secondFile] == saved,
+                    $"{action}: shutdown must save only active A; expected {expected}, got {resume.Entries[slowFile].PositionSeconds}");
+            }
+            finally { await vm.ShutdownAsync(); }
+        }
+
+        // No checkpoint is eligible until lookup and any resume seek have both completed.
+        foreach (var lookup in new[] { true, false })
+        {
+            var (vm, backend, resume) = NewSlowRig();
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                backend.Tracks = Tracks("24 fps", "aac");
+                var saved = new ResumeEntry(slowFile, 120, 3600, DateTimeOffset.UtcNow);
+                resume.Entries[slowFile] = saved;
+                if (lookup) { resume.LookupEntered = entered; resume.LookupGate = gate; }
+                else { backend.SeekEntered = entered; backend.SeekGate = gate; }
+                var a = Playing(slowFile, "A") with { RequestId = 53 };
+                backend.Publish(a);
+                var opening = vm.OpenPathAsync(slowFile);
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                backend.Publish(a with { State = PlaybackState.Paused, Position = TimeSpan.FromSeconds(500) });
+                await vm.ShutdownAsync();
+                gate.TrySetResult();
+                await opening;
+                Assert(resume.Entries[slowFile] == saved && (lookup ? backend.SeekTokens.Count == 0 : backend.SeekTokens.Single().IsCancellationRequested),
+                    $"Shutdown during resume {(lookup ? "lookup" : "seek")} must cancel the open and preserve 120");
+            }
+            finally { gate.TrySetResult(); await vm.ShutdownAsync(); }
+        }
+
         // Exercise forced writes and end-of-file removal while a replacement has no owner.
-        foreach (var action in new[] { "stop", "cancel", "fail", "shutdown", "replace" })
+        foreach (var action in new[] { "stop", "cancel", "fail", "shutdown", "replace", "ended", "accepted", "overlap" })
         {
             var (vm, backend, resume) = NewSlowRig();
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -188,6 +266,19 @@ internal static partial class ViewModelChecks
                         vm.StopCommand.Execute(null);
                         await WaitAsync(() => vm.StatusText == "Playback stopped.");
                         break;
+                    case "ended":
+                        backend.Publish(a with { State = PlaybackState.Faulted });
+                        backend.Publish(a);
+                        gate.SetException(new InvalidOperationException("refused after A ended"));
+                        break;
+                    case "accepted":
+                        backend.Publish(Playing(secondFile, "B") with { RequestId = 32, State = PlaybackState.Loading });
+                        gate.SetException(new InvalidOperationException("failed after submission"));
+                        break;
+                    case "overlap":
+                        backend.FileOpenBarrier = Task.FromException(new InvalidOperationException("second refusal"));
+                        await vm.OpenPathAsync(secondFile);
+                        break;
                     case "cancel": gate.SetCanceled(); break;
                     case "fail": gate.SetException(new InvalidOperationException("load failed")); break;
                     case "shutdown": await vm.ShutdownAsync(); break;
@@ -201,11 +292,12 @@ internal static partial class ViewModelChecks
                 gate.TrySetResult();
                 await opening;
                 backend.Publish(a with { State = PlaybackState.Paused, Position = TimeSpan.FromSeconds(1001) });
-                Assert(resume.Entries[secondFile] == saved && resume.Entries[slowFile].PositionSeconds == 1000,
-                    $"{action}: a late poll must not change either checkpoint");
+                var retained = action is "cancel" or "fail" or "overlap";
+                Assert(resume.Entries[secondFile] == saved && resume.Entries[slowFile].PositionSeconds == (retained ? 1001 : 1000),
+                    $"{action}: only a refused open with A still active can checkpoint A");
                 backend.Publish(a with { State = PlaybackState.Stopped, Position = a.Duration });
-                Assert(resume.Entries.ContainsKey(secondFile) && resume.Entries.ContainsKey(slowFile),
-                    $"{action}: obsolete completion must not remove either checkpoint");
+                Assert(resume.Entries[secondFile] == saved && resume.Entries.ContainsKey(slowFile) == !retained,
+                    $"{action}: only the active owner can clear A at completion");
                 if (action == "replace")
                 {
                     backend.Publish(a with { RequestId = 33, State = PlaybackState.Stopped, Position = a.Duration });

@@ -8,6 +8,12 @@ Run the Infrastructure `R4:` group and Presentation `--outcomes` checks, then th
 
 Run `dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release -- --outcomes` with an isolated test profile. The in-memory resume store must apply both writes and removals. Hold B's open behind a gate with B saved at 300 seconds; publish A at 1001 seconds before allowing B to open. Both the saved value and B's single seek must be 300. Check pause and forced Stop, cancellation, failed open, shutdown, and rapid A → B → A replacement with a distinct request ID. Only the current request may clear a completed entry. Keep the delayed-load and cancellation checks enabled.
 
+### Saved-position retention follow-up (F1/F2/F4)
+
+- Run `dotnet run --project tests/ParallaxStudio.Infrastructure.Tests -c Release -- retention:`. The synthetic libmpv must reject `sub-add` and `seek` without ending an advancing file. A subsequent engine error must still produce a terminal failure.
+- In the Presentation `--outcomes` group, verify that 100 seconds is still stored immediately before shutdown and 400 afterwards (normal, refused control, missing file or simulated disc refusal). B stays at 300. A cancelled or refused replacement can restore A's pause and completion handling only while A remains active. Check overlapping attempts, different request IDs, terminal events and interrupted resume lookup/seek. Removing the shutdown write must fail the normal case.
+- For native verification, use a disposable profile, generated audio, disabled online artwork and pinned libmpv. Compare no subtitle and valid subtitle with invalid and empty `.srt` files. Confirm the command failure and advancing engine position, then compare Stop and shutdown saves to the final position. Repeat with missing B and simulated disc refusal. A simulated refusal is not physical-disc qualification.
+
 ## Public packaging validation
 
 Run the automated suites first, then build the public artifacts from a clean, committed tree:

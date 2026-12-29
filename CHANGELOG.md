@@ -1,5 +1,7 @@
 ## Unreleased
 
+- Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged.
+
 - Fix R5R-D2: replacing a playing file no longer lets a late checkpoint or completion from the departing request overwrite or erase the incoming file's saved position.
 
 ## 1.0-dev.5.9 — Delayed File Completion and SUP-3 Qualification Closure

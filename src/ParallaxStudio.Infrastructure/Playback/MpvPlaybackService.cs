@@ -1404,7 +1404,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         if (Snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Loading))
             return;
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _paused = !_paused;
             _library.SetProperty(context, "pause", _paused ? "yes" : "no");
@@ -1462,7 +1462,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _bluRayObserver.OnDiscontinuity();
             _library.Command(context, "seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "relative+exact");
@@ -1477,7 +1477,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _bluRayObserver.OnDiscontinuity();
             _library.Command(context, "seek", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture), "absolute+exact");
@@ -1493,7 +1493,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _library.SetProperty(context, "mute", muted ? "yes" : "no");
             SetSnapshot(Snapshot with { IsMuted = muted });
@@ -1511,7 +1511,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         }
         if (!IsInitialized) return;
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
             _library.SetProperty(context, "volume", volume.ToString("0.##", CultureInfo.InvariantCulture)),
             cancellationToken).ConfigureAwait(false);
     }
@@ -1616,7 +1616,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             var property = track.Kind switch
             {
@@ -1637,7 +1637,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _bluRayObserver.OnDiscontinuity();
             _library.SetProperty(context, "chapter", Math.Max(0, chapterIndex).ToString(CultureInfo.InvariantCulture));
@@ -1656,7 +1656,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context => _library.Command(context, "sub-add", fullPath, "select"), cancellationToken)
+        await RunPlayerCommandAsync(context => _library.Command(context, "sub-add", fullPath, "select"), cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -1668,7 +1668,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
             _library.SetProperty(context, "sub-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture)),
             cancellationToken).ConfigureAwait(false);
     }
@@ -2266,7 +2266,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         _pollTask ??= PollPlaybackAsync(_pollCancellation.Token);
     }
 
-    private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken)
+    // These controls cannot submit or end a request. A refusal still reaches the caller,
+    // but only playback events should end an already playing/paused file in this case.
+    private Task RunPlayerCommandAsync(Action<nint> action, CancellationToken cancellationToken) =>
+        WithInitializedContextAsync(action, cancellationToken, playerCommand: true);
+
+    private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken, bool playerCommand = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -2277,7 +2282,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         }
         catch (Exception ex)
         {
-            SetSnapshot(Snapshot with { State = PlaybackState.Faulted });
+            if (!playerCommand || ex is not InvalidOperationException || !IsInitialized ||
+                Snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused))
+                SetSnapshot(Snapshot with { State = PlaybackState.Faulted });
             await logger.ErrorAsync("libmpv operation failed.", ex, cancellationToken).ConfigureAwait(false);
             throw;
         }

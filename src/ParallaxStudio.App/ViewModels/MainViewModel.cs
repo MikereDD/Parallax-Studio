@@ -76,6 +76,7 @@ public sealed class MainViewModel : ObservableObject
     private bool? _sidebarHiddenOverride;
     private sealed record ResumeOwner(string Path, long RequestId);
     private ResumeOwner? _resumeOwner;
+    private ResumeOwner? _suspendedResumeOwner;
     private DateTimeOffset _lastResumePersistUtc = DateTimeOffset.MinValue;
     private bool _hasActiveMedia;
     private readonly LocalArtworkService _artworkService = new();
@@ -106,12 +107,17 @@ public sealed class MainViewModel : ObservableObject
         _pendingFileIntent = default;
     }
 
-    private CancellationToken BeginIntent()
+    private CancellationToken BeginIntent(bool replacing = false)
     {
         var previous = _playbackIntent;
         var next = new CancellationTokenSource();
         _playbackIntent = next;
         _presentedRequest = null;
+        // Keep a completed file owner in reserve across overlapping open attempts.
+        // It cannot write, clear an entry, or participate in Stop/shutdown while suspended.
+        var previousOwner = _resumeOwner ?? _suspendedResumeOwner;
+        _suspendedResumeOwner = replacing && previousOwner is not null && StillPlaying(previousOwner, _playback.Snapshot)
+            ? previousOwner : null;
         _resumeOwner = null;
         ClearPendingFileCompletion();
         previous?.Cancel();
@@ -119,8 +125,21 @@ public sealed class MainViewModel : ObservableObject
         return next.Token;
     }
 
+    private static bool StillPlaying(ResumeOwner owner, PlaybackSnapshot snapshot) =>
+        owner.RequestId == snapshot.RequestId && snapshot.State is PlaybackState.Playing or PlaybackState.Paused &&
+        snapshot.FailureDetail is null && string.Equals(owner.Path, snapshot.Source, StringComparison.OrdinalIgnoreCase);
+
+    private void RestoreAfterRefusal(CancellationToken intent)
+    {
+        if (_shutdown || intent.IsCancellationRequested || _suspendedResumeOwner is not { } owner) return;
+        _suspendedResumeOwner = null;
+        if (StillPlaying(owner, _playback.Snapshot))
+            _resumeOwner = owner;
+    }
+
     private void BindOutcome(DiscKind? kind)
     {
+        _suspendedResumeOwner = null;
         _presentedKind = kind;
         _presentedRequest = _playback.Snapshot.RequestId;
     }
@@ -763,7 +782,7 @@ public sealed class MainViewModel : ObservableObject
 
     public async Task OpenPathAsync(string path)
     {
-        var intent = BeginIntent();
+        var intent = BeginIntent(replacing: true);
         try
         {
             CancelBluRayTitleDiscovery();
@@ -794,10 +813,12 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = "File open cancelled.";
         }
         catch (Exception ex)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = ex.Message;
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
         }
@@ -1035,7 +1056,7 @@ public sealed class MainViewModel : ObservableObject
     private async Task PlayDiscAsync(DiscSource? disc)
     {
         if (disc is null) return;
-        var intent = BeginIntent();
+        var intent = BeginIntent(replacing: true);
         try
         {
             CancelBluRayTitleDiscovery();
@@ -1061,6 +1082,7 @@ public sealed class MainViewModel : ObservableObject
             }
             else
             {
+                RestoreAfterRefusal(intent);
                 StatusText = "This optical-disc type is not yet playable.";
                 return;
             }
@@ -1074,10 +1096,12 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = "Disc open cancelled.";
         }
         catch (Exception ex)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.";
             await _logger.ErrorAsync($"Could not open {disc.KindLabel} from {disc.DriveRoot}", ex);
         }
@@ -1177,7 +1201,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         var disc = _activeDisc;
-        var intent = BeginIntent();
+        var intent = BeginIntent(replacing: true);
         CancelBluRayTitleDiscovery();
 
         try
@@ -1214,10 +1238,12 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = "Title open cancelled.";
         }
         catch (OpticalTitleUnavailableException ex)
         {
+            RestoreAfterRefusal(intent);
             if (intent.IsCancellationRequested) return;
             // An explained refusal (for example an ambiguous DVD title map), not a playback
             // failure: show the reason, keep current playback, and log it once per message.
@@ -1231,6 +1257,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            RestoreAfterRefusal(intent);
             if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} title {title.DisplayNumber} could not be opened.";
             await _logger.ErrorAsync(StatusText, ex);
         }
@@ -1844,6 +1871,8 @@ public sealed class MainViewModel : ObservableObject
         {
             var snapshot = e.Snapshot;
             if (_shutdown || snapshot != _playback.Snapshot) return;
+            if (_suspendedResumeOwner is { } suspended && !StillPlaying(suspended, snapshot))
+                _suspendedResumeOwner = null;
             if (_presentedRequest == snapshot.RequestId)
             {
                 if (snapshot.State == PlaybackState.Faulted || snapshot.FailureDetail is not null)

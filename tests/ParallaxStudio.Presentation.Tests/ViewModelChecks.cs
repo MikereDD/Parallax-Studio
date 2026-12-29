@@ -651,6 +651,7 @@ public class PlaybackDouble : DispatchProxy
             case "OpenFileAsync": return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
             case "OpenBluRayAsync":
                 BluRayOpens++;
+                if (OpenFailure is not null) return Task.FromException(OpenFailure);
                 if (Snapshot.State == PlaybackState.Faulted) Snapshot = Snapshot with { FailureDetail = LastPlaybackError };
                 return Task.CompletedTask;
             case "OpenBluRayTitleAsync": BluRayTitleOpens++; return Task.CompletedTask;

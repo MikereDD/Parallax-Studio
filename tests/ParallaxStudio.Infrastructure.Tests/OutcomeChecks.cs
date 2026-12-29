@@ -8,6 +8,7 @@ internal static partial class Program
 {
     private static (string Name, Func<Task> Run)[] OutcomeChecks =>
     [
+        ("retention: refused controls do not end an active file; engine failure still does", RefusedPlayerCommandsAsync),
         ("R4: ordered identified failure independent of log timing", OrderedFailureAsync),
         ("R4: uncertainty wording and full severity marks", DiagnosticOwnershipAsync),
         ("R4: non-expiring diagnostic isolation", Sync(ArbitraryDelay)),
@@ -21,6 +22,36 @@ internal static partial class Program
         ("R4: earlier event loss resets at owning load start", EventLossBeforeStartResetsAsync),
         ("R4: unowned redirect cannot adopt the next start", RejectUnknownRedirectAsync)
     ];
+
+    private static async Task RefusedPlayerCommandsAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        var file = typeof(Program).Assembly.Location;
+        var service = rig.Service;
+        await service.OpenFileAsync(file);
+        var entry = rig.Mpv.LastEntry;
+        rig.Mpv.Start(entry);
+        rig.Mpv.Loaded();
+        await rig.UntilAsync(() => service.Snapshot.State == PlaybackState.Playing, "active file");
+        var active = service.Snapshot;
+        foreach (var command in new[] { "sub-add", "seek" })
+        {
+            rig.Mpv.RefusedCommand = command;
+            var error = await CaptureAsync<InvalidOperationException>(() => command == "sub-add"
+                ? service.LoadExternalSubtitleAsync(file) : service.SeekAbsoluteAsync(100));
+            Check(error.Message.Contains($"command {command}"), "Caller must receive the command error");
+            await rig.Mpv.DrainedAsync(2);
+            var current = service.Snapshot;
+            Check(current.RequestId == active.RequestId && current.Source == file && current.State == PlaybackState.Playing &&
+                  current.Position > active.Position && current.FailureDetail is null,
+                $"{command} refusal must keep the advancing request active, got {current.State}");
+        }
+
+        rig.Mpv.FailWith(entry, -13);
+        await rig.Mpv.DrainedAsync(3);
+        Check(service.Snapshot.State == PlaybackState.Faulted && service.Snapshot.FailureDetail is not null,
+            "An engine end-file error after a refused control must remain terminal");
+    }
 
     private static async Task OrderedFailureAsync()
     {
