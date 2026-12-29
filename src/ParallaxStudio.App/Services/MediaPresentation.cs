@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using ParallaxStudio.Core;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
 
@@ -10,10 +11,13 @@ public sealed record MediaDetailRow(string Label, string Value);
 // Presentation only: never infer a disc title mapping, HDR format, or audio profile.
 public static class MediaPresentation
 {
+    public const string NetworkKind = "Network";
+
     public static string SourceKind(string? source) => source switch
     {
         { } s when s.StartsWith("Blu-ray disc", StringComparison.OrdinalIgnoreCase) => "Blu-ray",
         { } s when s.StartsWith("DVD disc", StringComparison.OrdinalIgnoreCase) => "DVD",
+        { } s when NetworkMediaUrl.IsNetworkSource(s) => NetworkKind,
         { Length: > 0 } => "Local file",
         _ => string.Empty
     };

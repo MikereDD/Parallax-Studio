@@ -2,9 +2,27 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.9 Blu-ray provider capability reporting and SUP-3 closure (SUP-3)
+## Current milestone — v1.0-dev.5.10 Native network playback
 
-See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SUP-3 closure (including delayed local-file completion `R4R-D1` and permanent regression coverage). The planned streaming integration moves to `v1.0-dev.5.10`; streaming integration is **not** implemented in `1.0-dev.5.9`, and its milestone gates remain unchanged.
+Status: implementation candidate (PX-510-NET-IMPLEMENTATION). Independent review and owner acceptance are pending. This replaces the earlier WebView2 streaming plan for `5.10`.
+
+- [x] Direct HTTP/HTTPS media, HLS on demand, live HLS and live audio through libmpv
+- [x] Security policy enforced for every engine entry, including entries of local playlists
+- [x] 45-second loading limit, buffering, truthful length, seeking and ending
+- [x] No saved addresses, positions, history or online lookups for network streams
+- [ ] Independent review and owner acceptance
+
+Deferred, each needs its own decision:
+
+- WebVTT subtitles in HLS. The qualified format list refuses such streams completely
+- Redirects. Many media links use them; all are refused for now
+- MPEG-DASH. The pinned engine hangs when a DASH stream is interrupted; revisit with a newer libmpv
+- Remote M3U/PLS playlists, URL history, reconnecting and DVR
+- Local files opened after a paused or finished local file can start paused. This is existing behavior and was not changed
+
+## v1.0-dev.5.9 Blu-ray provider capability reporting and SUP-3 closure (SUP-3)
+
+See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SUP-3 closure (including delayed local-file completion `R4R-D1` and permanent regression coverage). Network playback is not part of `1.0-dev.5.9`.
 
 ## v1.0-dev.5.7 Interim LibMMBD detection and protected Blu-ray notice
 
@@ -285,7 +303,7 @@ MakeMKV names some bonus titles by their stream file (`.m2ts`) instead of a play
 
 ## Parked until after v1.0
 
-- Network streams and URL history UI
+- URL history UI
 - Shader profile management
 - Advanced video/audio filters
 - Playlist and media-library features

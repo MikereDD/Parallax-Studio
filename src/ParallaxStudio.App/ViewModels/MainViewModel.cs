@@ -66,6 +66,9 @@ public sealed class MainViewModel : ObservableObject
     private Task? _discWatchTask;
     private string _discSnapshotKey = string.Empty;
     private readonly RelayCommand _cancelBluRayTitleDiscoveryCommand;
+    private readonly AsyncRelayCommand _seekBackCommand;
+    private readonly AsyncRelayCommand _seekForwardCommand;
+    private bool _canSeek = true;
     private bool _dvdReconciliationUiRefreshPending;
     private string _lastDvdReconciliationUiSource = string.Empty;
     private string? _lastTitleUnavailableMessage;
@@ -95,6 +98,9 @@ public sealed class MainViewModel : ObservableObject
     // submission. Source paths alone cannot distinguish retries of the same file or disc.
     private CancellationTokenSource? _playbackIntent;
     private long? _presentedRequest;
+    private long _presentedNetworkEntry;
+    private string? _networkActivity;
+    private long _networkSeek;
     private DiscKind? _presentedKind;
     private string? _pendingFileResumePath;
     private long? _pendingFileRequestId;
@@ -150,7 +156,9 @@ public sealed class MainViewModel : ObservableObject
         if (snapshot.State == PlaybackState.Faulted ||
             (snapshot.State == PlaybackState.Stopped && snapshot.FailureDetail is not null))
         {
-            StatusText = _presentedKind switch
+            StatusText = snapshot.Network is not null
+                ? snapshot.FailureDetail ?? "The stream could not be opened. Open the Parallax Studio log for details."
+                : _presentedKind switch
             {
                 DiscKind.BluRay => FormatBluRayFailure(snapshot.FailureDetail),
                 DiscKind.Dvd => FormatDvdFailure(snapshot.FailureDetail),
@@ -162,7 +170,13 @@ public sealed class MainViewModel : ObservableObject
         }
         if (snapshot.State == PlaybackState.Stopped)
         {
-            StatusText = "Playback stopped.";
+            StatusText = snapshot.Network?.Ending switch
+            {
+                NetworkStreamEnding.Finished => "Playback finished.",
+                NetworkStreamEnding.EndedEarly => "Playback stopped before the end. The connection may have been lost.",
+                NetworkStreamEnding.Ended => "The stream ended.",
+                _ => "Playback stopped."
+            };
             return true;
         }
         return snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused);
@@ -201,6 +215,7 @@ public sealed class MainViewModel : ObservableObject
             () => IsBluRayTitleDiscoveryBusy);
 
         OpenCommand = new AsyncRelayCommand(OpenAsync);
+        OpenNetworkStreamCommand = new AsyncRelayCommand(OpenNetworkStreamAsync);
         DismissProviderNoticeCommand = new RelayCommand(HideProviderNotice);
         OpenMakeMkvWebsiteCommand = new RelayCommand(OpenMakeMkvWebsite);
         ScanDiscsCommand = new AsyncRelayCommand(ScanDiscsAsync);
@@ -211,8 +226,8 @@ public sealed class MainViewModel : ObservableObject
         ToggleBluRayPanelCommand = new RelayCommand(ToggleBluRayPanel);
         PlayPauseCommand = new AsyncRelayCommand(PlayPauseAsync);
         StopCommand = new AsyncRelayCommand(StopAsync);
-        SeekBackCommand = new AsyncRelayCommand(() => SeekAsync(-SeekStepSeconds));
-        SeekForwardCommand = new AsyncRelayCommand(() => SeekAsync(SeekStepSeconds));
+        SeekBackCommand = _seekBackCommand = new AsyncRelayCommand(() => SeekAsync(-SeekStepSeconds), () => CanSeek);
+        SeekForwardCommand = _seekForwardCommand = new AsyncRelayCommand(() => SeekAsync(SeekStepSeconds), () => CanSeek);
         ToggleTracksCommand = new AsyncRelayCommand(ToggleTracksAsync);
         ToggleFullscreenCommand = new RelayCommand(ToggleFullscreen);
         ToggleSettingsCommand = new RelayCommand(ToggleSettingsPanel);
@@ -301,6 +316,7 @@ public sealed class MainViewModel : ObservableObject
     public string SeekForwardToolTip => $"Forward {SeekStepSeconds} seconds (→)";
 
     public ICommand OpenCommand { get; }
+    public ICommand OpenNetworkStreamCommand { get; }
     public ICommand DismissProviderNoticeCommand { get; }
     public ICommand OpenMakeMkvWebsiteCommand { get; }
     public ICommand ScanDiscsCommand { get; }
@@ -408,6 +424,21 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(MuteGlyph));
         }
     }
+
+    /// <summary>False only while the current network stream cannot be sought, or is not yet known to allow it.</summary>
+    public bool CanSeek
+    {
+        get => _canSeek;
+        private set
+        {
+            if (!SetProperty(ref _canSeek, value)) return;
+            OnPropertyChanged(nameof(TimelineToolTip));
+            _seekBackCommand.RaiseCanExecuteChanged();
+            _seekForwardCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string TimelineToolTip => CanSeek ? "Click or drag to seek" : "Seeking is not available for this stream";
 
     public double DurationSeconds
     {
@@ -824,6 +855,78 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Asks for a stream address; returns null when the user cancels.</summary>
+    internal Func<Uri?> NetworkAddressPrompt { get; set; } = OpenNetworkStreamWindow.Prompt;
+
+    private async Task OpenNetworkStreamAsync()
+    {
+        if (NetworkAddressPrompt() is { } address) await OpenNetworkAsync(address);
+    }
+
+    public async Task OpenNetworkAsync(Uri address)
+    {
+        var intent = BeginIntent(replacing: true);
+        try
+        {
+            CancelBluRayTitleDiscovery();
+            HideProviderNotice();
+            _activeDisc = null;
+            IsBluRayPanelOpen = false;
+            BluRayTitles.Clear();
+            SelectedBluRayTitle = null;
+            BluRayTitleSummary = "Select a Blu-ray or DVD to discover titles, episodes, playlists, and extras.";
+            _networkActivity = null;
+            StatusText = $"Connecting to {address.Host}...";
+            await _playback.OpenNetworkAsync(address, intent);
+            if (intent.IsCancellationRequested) return;
+            // No resume owner: positions of network streams are never saved. Loading continues in the
+            // background, so Stop and another open stay available.
+            BindOutcome(null);
+            PresentNetworkActivity(_playback.Snapshot);
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Stream open cancelled.";
+        }
+        catch (Exception ex)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = NetworkMediaUrl.Redact(ex.Message);
+            await _logger.ErrorAsync($"Could not open {NetworkMediaUrl.SourceLabel(address.OriginalString)}", ex);
+        }
+    }
+
+    // Reports loading, buffering, playing and the outcome of a stream once per change, so that other
+    // status messages stay readable in between.
+    private void PresentNetworkActivity(PlaybackSnapshot snapshot)
+    {
+        if (snapshot.Network is not { } stream || _presentedRequest != snapshot.RequestId)
+        {
+            _networkActivity = null;
+            return;
+        }
+
+        var activity = snapshot.State switch
+        {
+            PlaybackState.Loading => $"Connecting to {snapshot.Title}...",
+            PlaybackState.Playing when stream.IsBuffering => "Buffering...",
+            PlaybackState.Playing => "Stream playing.",
+            PlaybackState.Paused => "Stream paused.",
+            _ => null
+        };
+        if (activity is null)
+        {
+            _networkActivity = null;
+            PresentTerminal(snapshot);
+        }
+        else if (activity != _networkActivity)
+        {
+            _networkActivity = activity;
+            StatusText = activity;
+        }
+    }
+
     private async Task CompleteFileOpenAsync(string resumePath, long requestId, CancellationToken intent)
     {
         try
@@ -900,6 +1003,12 @@ public sealed class MainViewModel : ObservableObject
     public async Task SelectChapterAsync(MediaChapter? chapter)
     {
         if (chapter is null) return;
+        if (!CanSeek)
+        {
+            StatusText = "This stream does not support seeking.";
+            return;
+        }
+
         try
         {
             await _playback.SelectChapterAsync(chapter.Index);
@@ -915,15 +1024,46 @@ public sealed class MainViewModel : ObservableObject
 
     public async Task CommitSeekAsync(double seconds)
     {
+        if (!CanSeek)
+        {
+            ScrubPosition = 0;
+            return;
+        }
+
         try
         {
+            var stream = _playback.Snapshot.Network;
             await _playback.SeekAbsoluteAsync(seconds);
-            StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(seconds))}.";
+            if (stream is not null) ConfirmNetworkSeek(seconds);
+            else StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(seconds))}.";
         }
         catch (Exception ex)
         {
             StatusText = ex.Message;
         }
+    }
+
+    // The engine accepts seeks that a server then does not deliver. Success is reported only when
+    // playback has arrived. Runs detached so that further seeks and Stop stay available.
+    private async void ConfirmNetworkSeek(double target)
+    {
+        var seek = ++_networkSeek;
+        var before = _playback.Snapshot;
+        StatusText = $"Seeking to {FormatTime(TimeSpan.FromSeconds(target))}...";
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            await Task.Delay(250);
+            var now = _playback.Snapshot;
+            if (_shutdown || seek != _networkSeek || now.RequestId != before.RequestId ||
+                now.Network?.Entry != before.Network?.Entry || now.State is not (PlaybackState.Playing or PlaybackState.Paused)) return;
+            if (now.Network is { IsSeeking: true } or { IsBuffering: true }) continue;
+            var position = now.Position.TotalSeconds;
+            if (position < target - 2 || position > target + 2 + (attempt + 1) * 0.25) continue;
+            StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(target))}.";
+            return;
+        }
+
+        StatusText = "The stream did not reach the requested position.";
     }
 
     private async Task<bool> RefreshMediaNavigationAsync()
@@ -1747,8 +1887,11 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
+            var before = _playback.Snapshot;
             await _playback.SeekRelativeAsync(seconds);
-            StatusText = $"Seeked {(seconds < 0 ? "back" : "forward")} {Math.Abs(seconds):0} seconds.";
+            if (before.Network is not null)
+                ConfirmNetworkSeek(Math.Clamp(before.Position.TotalSeconds + seconds, 0, before.Duration.TotalSeconds));
+            else StatusText = $"Seeked {(seconds < 0 ? "back" : "forward")} {Math.Abs(seconds):0} seconds.";
         }
         catch (Exception ex)
         {
@@ -1899,10 +2042,15 @@ public sealed class MainViewModel : ObservableObject
                     StatusText = "Playback active.";
                 }
             }
+            PresentNetworkActivity(snapshot);
+            var networkEntry = snapshot.Network?.Entry ?? 0;
             if (snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused &&
                 (!string.Equals(_presentationSource, snapshot.Source, StringComparison.Ordinal) ||
+                 // Two streams from one server have the same source text.
+                 (networkEntry != 0 && networkEntry != _presentedNetworkEntry) ||
                  (snapshot.State == PlaybackState.Loading && _currentPlaybackState != PlaybackState.Loading)))
                 ResetMediaPresentation(snapshot.Source);
+            _presentedNetworkEntry = networkEntry;
             HasActiveMedia = snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused;
             NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
             SourceText = HasActiveMedia ? MediaPresentation.SourceSummary(snapshot.Source) : "Open a video to begin";
@@ -1917,7 +2065,7 @@ public sealed class MainViewModel : ObservableObject
                  _artworkLookupDuration <= TimeSpan.Zero &&
                  snapshot.Duration > TimeSpan.Zero);
 
-            if (HasActiveMedia && artworkIdentityChanged)
+            if (HasActiveMedia && artworkIdentityChanged && snapshot.Network is null)
             {
                 // Optical metadata can refine the provisional disc label after load.
                 // Restart artwork once when the authoritative title changes.
@@ -1954,10 +2102,12 @@ public sealed class MainViewModel : ObservableObject
             }
             ApplyBluRayRuntime();
             PositionText = FormatTime(snapshot.Position);
-            DurationText = FormatTime(snapshot.Duration);
+            var hasLength = snapshot.Network is null or { HasFixedDuration: true };
+            DurationText = hasLength ? FormatTime(snapshot.Duration) : "--:--";
             PositionSeconds = snapshot.Position.TotalSeconds;
             DurationSeconds = snapshot.Duration.TotalSeconds;
-            if (!IsScrubbing) ScrubPosition = snapshot.Position.TotalSeconds;
+            CanSeek = snapshot.Network is null or { CanSeek: true };
+            if (!IsScrubbing || !CanSeek) ScrubPosition = hasLength ? snapshot.Position.TotalSeconds : 0;
             IsMuted = snapshot.IsMuted;
             // Loading shows "Pause": the backend was left unpaused, so playback will begin
             // once the load completes and pausing is the action the button would take.
@@ -2003,7 +2153,7 @@ public sealed class MainViewModel : ObservableObject
                 {
                     _resumeOwner = null;
                     if (_settings.ResumePlayback && snapshot.State == PlaybackState.Stopped &&
-                        snapshot.FailureDetail is null && snapshot.Duration > TimeSpan.Zero &&
+                        snapshot.FailureDetail is null && snapshot.Network is null && snapshot.Duration > TimeSpan.Zero &&
                         snapshot.Position >= snapshot.Duration - TimeSpan.FromSeconds(_settings.ResumeCompletionThresholdSeconds))
                         _ = _resumeStore.RemoveAsync(owner.Path);
                 }
@@ -2080,7 +2230,7 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task<double?> TryResumeFileAsync(string path, CancellationToken intent)
     {
-        if (!_settings.ResumePlayback) return null;
+        if (!_settings.ResumePlayback || _playback.Snapshot.Network is not null) return null;
 
         var entry = await _resumeStore.GetAsync(path).ConfigureAwait(false);
         if (intent.IsCancellationRequested || entry is null || entry.PositionSeconds < _settings.ResumeMinimumSeconds)
@@ -2101,6 +2251,8 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task PersistResumeCheckpointAsync(ResumeOwner? owner, PlaybackSnapshot snapshot, bool force)
     {
+        // A local playlist can lead to a network entry; its position says nothing about the local file.
+        if (snapshot.Network is not null) return;
         if (!_settings.ResumePlayback || owner is null || owner.RequestId != snapshot.RequestId ||
             snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused) || snapshot.FailureDetail is not null) return;
 
@@ -2156,7 +2308,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void RestartArtworkLookup()
     {
-        if (!HasActiveMedia) return;
+        if (!HasActiveMedia || _playback.Snapshot.Network is not null) return;
 
         _artworkCancellation?.Cancel();
         _artworkCancellation?.Dispose();
@@ -2187,6 +2339,9 @@ public sealed class MainViewModel : ObservableObject
         long artworkRequestId,
         CancellationToken cancellationToken)
     {
+        // Never derive an online lookup from the address or metadata of a network stream.
+        if (MediaPresentation.SourceKind(source) == MediaPresentation.NetworkKind) return;
+
         try
         {
             ImageSource? artwork = null;
@@ -2263,6 +2418,7 @@ public sealed class MainViewModel : ObservableObject
         NowPlayingStateText = snapshot.State switch
         {
             PlaybackState.Loading => "LOADING",
+            PlaybackState.Playing when snapshot.Network is { IsBuffering: true } => "BUFFERING",
             PlaybackState.Playing => "PLAYING",
             PlaybackState.Paused => "PAUSED",
             PlaybackState.Faulted => "UNAVAILABLE",
@@ -2271,7 +2427,9 @@ public sealed class MainViewModel : ObservableObject
         var knownRuntime = HasActiveMedia && snapshot.Duration > TimeSpan.Zero;
         NowPlayingProgress = knownRuntime ? Math.Clamp(snapshot.Position.TotalSeconds / snapshot.Duration.TotalSeconds * 100, 0, 100) : 0;
         ProgressText = !HasActiveMedia ? "Ready for your next screening" : knownRuntime
-            ? $"{FormatTime(snapshot.Position)} / {FormatTime(snapshot.Duration)}" : "Reading runtime…";
+            ? $"{FormatTime(snapshot.Position)} / {FormatTime(snapshot.Duration)}"
+            : snapshot.Network is not null && snapshot.State is PlaybackState.Playing or PlaybackState.Paused
+                ? "Live or unknown length" : "Reading runtime…";
         RemainingText = knownRuntime ? $"{FormatTime(snapshot.Duration > snapshot.Position ? snapshot.Duration - snapshot.Position : TimeSpan.Zero)} left" : string.Empty;
         if (!HasActiveMedia) return;
         ReplaceIfChanged(MediaBadges, MediaPresentation.Badges(snapshot.Source, _presentationTracks));

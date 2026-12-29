@@ -616,6 +616,9 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayOpens { get; private set; }
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
+    public List<Uri> NetworkOpens { get; } = [];
+    public int RelativeSeeks { get; private set; }
+    public int Stops { get; private set; }
     public List<double> SeekPositions { get; } = [];
     public List<CancellationToken> SeekTokens { get; } = [];
     public TaskCompletionSource? SeekEntered { get; set; }
@@ -648,6 +651,11 @@ public class PlaybackDouble : DispatchProxy
             case "GetChaptersAsync": return Task.FromResult<IReadOnlyList<MediaChapter>>([]);
             case "GetBluRayTitlesAsync": case "GetDvdTitlesAsync":
                 DiscoveryCalls++; return Task.FromResult(TitlesToReturn);
+            case "OpenNetworkAsync":
+                NetworkOpens.Add((Uri)args![0]!);
+                return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "SeekRelativeAsync": RelativeSeeks++; return Task.CompletedTask;
+            case "StopAsync": Stops++; return Task.CompletedTask;
             case "OpenFileAsync": return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
             case "OpenBluRayAsync":
                 BluRayOpens++;

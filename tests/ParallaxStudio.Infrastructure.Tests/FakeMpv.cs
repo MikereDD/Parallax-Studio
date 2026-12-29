@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ParallaxStudio.Infrastructure.Playback;
@@ -33,10 +34,14 @@ internal sealed class FakeMpv : IDisposable
         {
             ["mpv_create"] = new LibMpvLibrary.MpvCreate(() => 1),
             ["mpv_initialize"] = new LibMpvLibrary.MpvInitialize(_ => 0),
-            ["mpv_terminate_destroy"] = new LibMpvLibrary.MpvTerminateDestroy(_ => { }),
-            ["mpv_set_option_string"] = new LibMpvLibrary.MpvSetOptionString((_, _, _) => 0),
-            ["mpv_set_property_string"] = new LibMpvLibrary.MpvSetPropertyString((_, _, _) => 0),
-            ["mpv_get_property_string"] = new LibMpvLibrary.MpvGetPropertyString((_, name) => Marshal.StringToCoTaskMemUTF8(Property(Marshal.PtrToStringUTF8(name)!))),
+            ["mpv_terminate_destroy"] = new LibMpvLibrary.MpvTerminateDestroy(_ => _hooks.CompleteAdding()),
+            ["mpv_set_option_string"] = new LibMpvLibrary.MpvSetOptionString((_, name, value) => Record("option", name, value)),
+            ["mpv_set_property_string"] = new LibMpvLibrary.MpvSetPropertyString((_, name, value) => Record("set", name, value)),
+            ["mpv_get_property_string"] = new LibMpvLibrary.MpvGetPropertyString((_, name) =>
+            {
+                var property = Marshal.PtrToStringUTF8(name)!;
+                return Marshal.StringToCoTaskMemUTF8(Properties.TryGetValue(property, out var value) ? value : Property(property));
+            }),
             ["mpv_free"] = new LibMpvLibrary.MpvFree(Marshal.FreeCoTaskMem),
             ["mpv_command"] = new LibMpvLibrary.MpvCommand((_, arguments) =>
             {
@@ -50,9 +55,59 @@ internal sealed class FakeMpv : IDisposable
             ["mpv_client_api_version"] = new LibMpvLibrary.MpvClientApiVersion(() => (2UL << 16) | 6),
             ["mpv_error_string"] = new LibMpvLibrary.MpvErrorString(_ => 0),
             ["mpv_request_log_messages"] = new LibMpvLibrary.MpvRequestLogMessages((_, _) => 0),
-            ["mpv_wait_event"] = new LibMpvLibrary.MpvWaitEvent((_, _) => Next())
+            ["mpv_wait_event"] = new LibMpvLibrary.MpvWaitEvent((client, _) => client == PolicyClient ? NextHook() : Next()),
+            ["mpv_create_client"] = new LibMpvLibrary.MpvCreateClient((_, _) => PolicyClient),
+            ["mpv_destroy"] = new LibMpvLibrary.MpvDestroy(_ => { }),
+            ["mpv_hook_add"] = new LibMpvLibrary.MpvHookAdd((_, _, _, _) => 0),
+            ["mpv_hook_continue"] = new LibMpvLibrary.MpvHookContinue((_, _) => { _hookAnswered.Release(); return 0; })
         };
         Library = new LibMpvLibrary(name => Marshal.GetFunctionPointerForDelegate(_exports[name]));
+    }
+
+    // The network policy's own client: a blocking queue of load hooks, ended by the player's shutdown.
+    private const nint PolicyClient = 2;
+    private readonly BlockingCollection<bool> _hooks = new();
+    private readonly SemaphoreSlim _hookAnswered = new(0);
+    private readonly nint _hookEvent = Marshal.AllocHGlobal(64);
+    private readonly nint _hookData = Marshal.AllocHGlobal(64);
+
+    private nint NextHook()
+    {
+        Marshal.Copy(new byte[64], 0, _hookEvent, 64);
+        if (!_hooks.TryTake(out _, Timeout.Infinite))
+        {
+            Marshal.WriteInt32(_hookEvent, 1); // MPV_EVENT_SHUTDOWN
+            return _hookEvent;
+        }
+
+        Marshal.WriteInt64(_hookData, 8, 77);
+        Marshal.WriteInt32(_hookEvent, 25); // MPV_EVENT_HOOK
+        Marshal.WriteIntPtr(_hookEvent, 16, _hookData);
+        return _hookEvent;
+    }
+
+    /// <summary>Imitates libmpv about to open <paramref name="name"/>; returns once the policy answered.</summary>
+    public async Task OpeningAsync(string name, long entry)
+    {
+        Properties["stream-open-filename"] = name;
+        Properties["playlist-playing-pos"] = "0";
+        Properties["playlist/0/id"] = entry.ToString();
+        _hooks.Add(true);
+        if (!await _hookAnswered.WaitAsync(TimeSpan.FromSeconds(5))) throw new TimeoutException("The load hook was not answered.");
+        Properties.TryRemove("playlist-playing-pos", out _);
+        Properties.TryRemove("playlist/0/id", out _);
+    }
+
+    /// <summary>Overrides what the fake reports for a property.</summary>
+    public ConcurrentDictionary<string, string> Properties { get; } = new();
+
+    /// <summary>Every option, property and command in call order, for example "set pause=no".</summary>
+    public ConcurrentQueue<string> Calls { get; } = new();
+
+    private int Record(string kind, nint name, nint value)
+    {
+        Calls.Enqueue($"{kind} {Marshal.PtrToStringUTF8(name)}={Marshal.PtrToStringUTF8(value)}");
+        return 0;
     }
 
     public LibMpvLibrary Library { get; }
@@ -143,6 +198,7 @@ internal sealed class FakeMpv : IDisposable
     private long Run(nint arguments)
     {
         var command = Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(arguments));
+        Calls.Enqueue($"command {command}");
         lock (_sync)
         {
             if (command is "loadfile" or "stop") _playingSince = null;
@@ -232,6 +288,8 @@ internal sealed class FakeMpv : IDisposable
     {
         Marshal.FreeHGlobal(_event);
         Marshal.FreeHGlobal(_data);
+        Marshal.FreeHGlobal(_hookEvent);
+        Marshal.FreeHGlobal(_hookData);
         foreach (var pointer in _strings) Marshal.FreeCoTaskMem(pointer);
     }
 }

@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.9-2d2d2d" alt="version 1.0-dev.5.9">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.10-2d2d2d" alt="version 1.0-dev.5.10">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -30,6 +30,7 @@ Parallax Studio pairs a restrained cinematic shell with native video playback: d
 - **Fullscreen:** the cinema surface fills the window, with floating controls in a separate owned window above the native video surface. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds and the previous maximized state are restored on exit.
 - **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
 - **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
+- **Network streams:** open a direct media file, an HLS stream or live audio by its HTTP or HTTPS address (`Ctrl+U`). Live streams are shown without a length and cannot be sought. Redirects, MPEG-DASH, remote playlists and HLS streams with WebVTT subtitles are not supported. Addresses, positions and history are not saved.
 - **Player Experience v2:** a cinematic idle screen, local-file resume, selectable 5/10/15/30-second seek intervals, optional volume persistence, and optional double-click fullscreen. By default, resume starts after 30 seconds of playback and discards positions within the last minute of a title.
 - **Appearance:** six themes—Dark Monochrome, OLED Black, Graphite, Midnight Indigo, Obsidian Gold, and Aurora Pulse—with Cadence, Precision, and Clear typography profiles. Appearance settings include reduced motion and comfortable/compact layout density.
 - **Optical intelligence:** automatic drive/disc-change detection, cancellable title discovery, Blu-ray playback through libmpv/libbluray, and isolated DVD playback with runtime-based title reconciliation.
@@ -169,6 +170,7 @@ Ready Blu-ray and DVD sources appear automatically as drives change. Scans are s
 | Up / Down | Change volume by 5% |
 | M | Mute/unmute |
 | F | Toggle fullscreen |
+| Ctrl+U | Open a network stream |
 | Escape | Leave fullscreen, when enabled in Settings |
 
 Selectors, text fields, toggles, and sliders retain their own keyboard navigation.

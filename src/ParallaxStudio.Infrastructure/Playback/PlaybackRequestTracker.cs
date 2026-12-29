@@ -30,6 +30,7 @@ internal sealed class PlaybackRequestTracker
     private readonly HashSet<long> _pendingEntries = [];
     private bool _fileRequest;
     public bool IsPlaylist { get; private set; }
+    public bool HasRequest => _hasRequest;
 
     public void BeginFileRequest(long? entryId)
     {

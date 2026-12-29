@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using ParallaxStudio.Core;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Events;
 using ParallaxStudio.Core.Models;
@@ -75,6 +76,29 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private long _endedRequests; // changes whenever a request ends; read by the poll loop while logging
     private readonly BluRayRuntimeObserver _bluRayObserver = new();
     private BluRayRuntimeObservation _loggedBluRayRuntime = BluRayRuntimeObservation.None;
+
+    // ----- Network streams. All of this is used only while holding _gate. -----
+    private sealed class NetworkLoad(long entry)
+    {
+        public long Started { get; } = Stopwatch.GetTimestamp();
+        public NetworkTimeline Timeline { get; } = new();
+        public string? Refusal { get; init; }
+        public NetworkStreamState State { get; set; } = new(entry);
+    }
+
+    private NetworkPolicyGuard? _networkGuard;
+    private readonly NetworkMessageRedactor _networkRedactor = new();
+    // The current stream belongs to one request (or one playlist entry) and is dropped with it, so
+    // its loading deadline can never act on a newer request.
+    private NetworkLoad? _network;
+    // libmpv keeps "pause" across files. A stream that ended or was paused must not start the next source paused.
+    private bool _clearPause;
+
+    /// <summary>The time a stream may take until it is loaded. Only tests shorten it.</summary>
+    internal TimeSpan NetworkLoadLimit { get; set; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>Test seam: extra engine options, for example null outputs or a fixture's certificate authority.</summary>
+    internal IReadOnlyDictionary<string, string> EngineOptionsForTesting { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Test seam: supplies the DVD host client (for example one pointing at a stub host).</summary>
     internal MpvPlaybackService(IAppLogger logger, Func<IAppLogger, DvdPlaybackHostClient> dvdHostFactory)
@@ -150,7 +174,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 _library.SetOption(_context, "force-window", "no");
                 _library.SetOption(_context, "input-default-bindings", "no");
                 _library.SetOption(_context, "input-vo-keyboard", "no");
+                // By default libmpv runs an external downloader when an address fails to load.
+                _library.SetOption(_context, "ytdl", "no");
+                foreach (var option in EngineOptionsForTesting) _library.SetOption(_context, option.Key, option.Value);
                 _library.Initialize(_context);
+                _networkGuard = new NetworkPolicyGuard(_library, _context, _networkRedactor);
                 _library.RequestLogMessages(_context, "info");
                 _library.SetProperty(_context, "volume", Snapshot.Volume.ToString("0.##", CultureInfo.InvariantCulture));
 
@@ -164,8 +192,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             }
             catch
             {
-                _library.TerminateDestroy(_context);
-                _context = nint.Zero;
+                DestroyEngine();
                 throw;
             }
         }
@@ -195,11 +222,63 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 BluRayRuntime = _bluRayObserver.Reset()
             });
 
-            _requests.BeginFileRequest(_library.LoadFile(context, fullPath));
+            _requests.BeginFileRequest(LoadSource(context, fullPath));
             _paused = false;
         }, cancellationToken).ConfigureAwait(false);
 
         await logger.InfoAsync($"Opened media: {fullPath}", cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task OpenNetworkAsync(Uri address, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        // Checked again here, before current playback is touched. The policy guard repeats it for the engine.
+        if (!NetworkMediaUrl.TryCreate(address.OriginalString, out var valid, out var problem))
+            throw new ArgumentException(problem, nameof(address));
+        var target = NetworkMediaUrl.ToEngineAddress(valid!);
+        var label = NetworkMediaUrl.SourceLabel(target);
+
+        await StopDvdHostIfActiveAsync(cancellationToken).ConfigureAwait(false);
+        await WithInitializedContextAsync(context =>
+        {
+            EndPlaybackRequest();
+            _networkRedactor.Remember(target);
+            _network = new NetworkLoad(0);
+            _clearPause = true;
+            SetSnapshot(Snapshot with
+            {
+                State = PlaybackState.Loading,
+                Source = label,
+                Title = NetworkMediaUrl.Host(target),
+                Position = TimeSpan.Zero,
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = _bluRayObserver.Reset()
+            });
+
+            var entry = LoadSource(context, target);
+            // A stream is one entry. It must not become a playlist.
+            _requests.BeginRequest(entry);
+            _network = new NetworkLoad(entry ?? 0);
+            _paused = false;
+        }, cancellationToken).ConfigureAwait(false);
+
+        await logger.InfoAsync($"Opened {label}", cancellationToken).ConfigureAwait(false);
+    }
+
+    // The pause is cleared after the load command: keep-open pauses a finished file again, so
+    // clearing it before the load is unreliable.
+    private long? LoadSource(nint context, string source)
+    {
+        var entry = _library.LoadFile(context, source);
+        ClearNetworkPause(context);
+        return entry;
+    }
+
+    private void ClearNetworkPause(nint context)
+    {
+        if (!_clearPause) return;
+        _clearPause = false;
+        _library.SetProperty(context, "pause", "no");
     }
 
     public async Task OpenBluRayAsync(DiscSource disc, CancellationToken cancellationToken = default)
@@ -237,7 +316,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _requests.BeginRequest(_library.LoadFile(context, "bd://longest"));
+                _requests.BeginRequest(LoadSource(context, "bd://longest"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -316,7 +395,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _requests.BeginRequest(_library.LoadFile(context, $"bd://{resolution.Selector}"));
+                _requests.BeginRequest(LoadSource(context, $"bd://{resolution.Selector}"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -1429,6 +1508,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             _library.Command(context, "stop");
             EndPlaybackRequest();
+            ClearNetworkPause(context);
             _paused = false;
             SetSnapshot(Snapshot with
             {
@@ -1454,8 +1534,15 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             cancellationToken).ConfigureAwait(false);
     }
 
+    // libmpv reports success for a seek that a stream cannot perform.
+    private void ThrowIfNotSeekable()
+    {
+        if (Snapshot.Network is { CanSeek: false }) throw new InvalidOperationException("This stream does not support seeking.");
+    }
+
     public async Task SeekRelativeAsync(double seconds, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SeekRelativeAsync(seconds, cancellationToken).ConfigureAwait(false);
@@ -1471,6 +1558,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
     public async Task SeekAbsoluteAsync(double seconds, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SeekAbsoluteAsync(seconds, cancellationToken).ConfigureAwait(false);
@@ -1631,6 +1719,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
     public async Task SelectChapterAsync(int chapterIndex, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SelectChapterAsync(chapterIndex, cancellationToken).ConfigureAwait(false);
@@ -1733,12 +1822,28 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     if (_requests.IsPlaylist && (childStart >= 0 || fileLoaded))
                     {
                         var path = _library.GetProperty(_context, "path");
-                        if (!string.IsNullOrWhiteSpace(path))
+                        var entry = childStart >= 0 ? diagnosticEvents[childStart].EntryId ?? 0 : _network?.State.Entry ?? 0;
+                        // The guard still knows a refused or failed entry when "path" is already empty.
+                        var remote = _networkGuard?.Find(entry)
+                            ?? (string.IsNullOrWhiteSpace(path) ? null : NetworkPolicy.Classify(path));
+                        if (remote is { IsRemote: true })
                         {
+                            if (childStart >= 0 || _network is null)
+                                _network = new NetworkLoad(entry) { Refusal = remote.Refusal };
+                            playbackSource = NetworkMediaUrl.SourceLabel(remote.Address);
+                            playbackTitle = NetworkMediaUrl.Host(remote.Address);
+                        }
+                        else if (!string.IsNullOrWhiteSpace(path))
+                        {
+                            LeaveNetworkEntry();
                             playbackSource = path;
                             playbackTitle = Path.GetFileNameWithoutExtension(path);
                         }
                     }
+
+                    // libmpv's own text says nothing useful here, and the log lines around it cannot be attributed.
+                    if (failed is { Origin: PlaybackEventOrigin.Current } && _network is { } failedStream)
+                        LastPlaybackError = failedStream.Refusal ?? NetworkPolicy.DescribeFailure(failed.ErrorCode);
                     if (Snapshot.Source?.StartsWith(
                             "Blu-ray disc",
                             StringComparison.OrdinalIgnoreCase) == true)
@@ -1764,6 +1869,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                             // Preserve the failure across idle polls. Only a new open, item or Stop ends it.
                             state = PlaybackState.Faulted;
                         }
+                        else if (Snapshot.State == PlaybackState.Stopped && !_requests.HasRequest)
+                        {
+                            // libmpv needs a moment to become idle after a stop.
+                            state = PlaybackState.Stopped;
+                        }
                         else if ((Snapshot.State == PlaybackState.Loading || childStart >= 0) && !fileLoaded)
                         {
                             // Do not report Playing until mpv has completed the final file/title load.
@@ -1776,6 +1886,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                                 : _paused ? PlaybackState.Paused : PlaybackState.Playing;
                         }
                     }
+
+                    if (_network is not null)
+                        (state, position, duration) = UpdateNetworkStream(_context, state, position, duration);
 
                     // A provider result counts only after everything libmpv reported up to now, so
                     // an error or a lost history during the check still prevents a confirmation.
@@ -1805,7 +1918,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         BluRayRuntime = _bluRayObserver.Current
                     };
 
-                    if (next != Snapshot) SetSnapshot(next);
+                    if (next with { Network = _network?.State } != Snapshot) SetSnapshot(next);
 
                     if (fileLoaded && _bluRayVerificationPending)
                     {
@@ -1829,7 +1942,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                 foreach (var item in diagnosticEvents)
                 {
-                    var message = $"mpv[{item.Prefix}/{item.Level}] {item.Message}";
+                    var message = $"mpv[{item.Prefix}/{item.Level}] {_networkRedactor.Redact(item.Message)}";
                     var logOrigin = item.Kind == "log" ? DescribeOrigin(item, false) : string.Empty;
                     if (item.Level is "error" or "fatal")
                     {
@@ -1851,6 +1964,74 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
+    }
+
+    /// <summary>
+    /// Applies what is known about the current network stream to one poll: the loading deadline,
+    /// buffering, the proven length and the end. libmpv has no reliable load timeout for these
+    /// streams, and with keep-open it reports an ended stream as an ordinary pause.
+    /// </summary>
+    private (PlaybackState State, TimeSpan Position, TimeSpan Duration) UpdateNetworkStream(
+        nint context, PlaybackState state, TimeSpan position, TimeSpan duration)
+    {
+        var stream = _network!;
+        if (state == PlaybackState.Loading)
+        {
+            if (Stopwatch.GetElapsedTime(stream.Started) < NetworkLoadLimit) return (state, TimeSpan.Zero, TimeSpan.Zero);
+            EndNetworkStream(context, stream, NetworkStreamEnding.None);
+            LastPlaybackError = NetworkPolicy.LoadTimedOut(NetworkLoadLimit);
+            return (PlaybackState.Faulted, TimeSpan.Zero, TimeSpan.Zero);
+        }
+
+        if (state is not (PlaybackState.Playing or PlaybackState.Paused)) return (state, TimeSpan.Zero, TimeSpan.Zero);
+
+        stream.Timeline.Observe(new NetworkSample(
+            duration.TotalSeconds,
+            ParseDouble(_library.GetProperty(context, "demuxer-cache-time")),
+            // A node property; its string form is JSON.
+            _library.GetProperty(context, "demuxer-cache-state")?.Contains("\"eof\":true", StringComparison.Ordinal) == true,
+            string.Equals(_library.GetProperty(context, "file-format"), "hls", StringComparison.OrdinalIgnoreCase)));
+        var isFixed = stream.Timeline.IsFixed;
+
+        if (IsYes(_library.GetProperty(context, "eof-reached")) && IsLastEntry(context))
+        {
+            EndNetworkStream(context, stream, !isFixed ? NetworkStreamEnding.Ended
+                : stream.Timeline.ReachedEnd(position.TotalSeconds, duration.TotalSeconds) ? NetworkStreamEnding.Finished
+                : NetworkStreamEnding.EndedEarly);
+            return (PlaybackState.Stopped, TimeSpan.Zero, TimeSpan.Zero);
+        }
+
+        stream.State = stream.State with
+        {
+            IsBuffering = IsYes(_library.GetProperty(context, "paused-for-cache")),
+            IsSeeking = IsYes(_library.GetProperty(context, "seeking")),
+            HasFixedDuration = isFixed,
+            CanSeek = isFixed && IsYes(_library.GetProperty(context, "seekable"))
+        };
+        return (state, position, isFixed ? duration : TimeSpan.Zero);
+    }
+
+    // Between two playlist entries the engine can report the end of the first one for a moment.
+    private bool IsLastEntry(nint context) =>
+        !_requests.IsPlaylist ||
+        ParseInt(_library.GetProperty(context, "playlist-playing-pos"), -1) == ParseInt(_library.GetProperty(context, "playlist/count")) - 1;
+
+    // The outcome still belongs to the request that opened the stream.
+    private void EndNetworkStream(nint context, NetworkLoad stream, NetworkStreamEnding ending)
+    {
+        _library.Command(context, "stop");
+        EndPlaybackRequest(preserveOutcome: true);
+        ClearNetworkPause(context);
+        _paused = false;
+        stream.State = new NetworkStreamState(stream.State.Entry) { Ending = ending };
+        _network = stream;
+    }
+
+    private void LeaveNetworkEntry()
+    {
+        if (_network is null) return;
+        _network = null;
+        _clearPause = true;
     }
 
     // Only an error proven to belong to the current request explains its failure. libmpv's report
@@ -2042,6 +2223,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private void EndPlaybackRequest(bool preserveOutcome = false)
     {
         _requests.EndRequest();
+        LeaveNetworkEntry();
         var generation = Interlocked.Increment(ref _endedRequests);
         // A verification failure terminates native playback, but its explanation still
         // belongs to the title that initiated it, not to a new presentation request.
@@ -2056,6 +2238,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             try { _library.Command(context, "stop"); } catch { }
             EndPlaybackRequest();
+            ClearNetworkPause(context);
             _paused = false;
             _bluRayObserver.Reset();
         }, cancellationToken).ConfigureAwait(false);
@@ -2299,10 +2482,20 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         snapshot = snapshot with
         {
             RequestId = Interlocked.Read(ref _outcomeId),
+            Network = _network?.State,
             FailureDetail = snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted ? LastPlaybackError : null
         };
         Snapshot = snapshot;
         StateChanged?.Invoke(this, new PlaybackStateChangedEventArgs(snapshot));
+    }
+
+    private void DestroyEngine()
+    {
+        _library.TerminateDestroy(_context);
+        _context = nint.Zero;
+        // The guard thread has left libmpv only when it ends. The library is unloaded after this.
+        _networkGuard?.Join(TimeSpan.FromSeconds(5));
+        _networkGuard = null;
     }
 
     public async ValueTask DisposeAsync()
@@ -2341,8 +2534,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 try { _library.Command(_context, "stop"); }
                 catch { /* Destruction below must proceed even if stop fails. */ }
 
-                _library.TerminateDestroy(_context);
-                _context = nint.Zero;
+                DestroyEngine();
             }
             _library.Dispose();
         }

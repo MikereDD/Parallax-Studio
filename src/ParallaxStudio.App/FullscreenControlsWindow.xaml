@@ -39,7 +39,8 @@
                         LostKeyboardFocus="TimelineSlider_LostKeyboardFocus"
                         primitives:Thumb.DragStarted="TimelineSlider_DragStarted"
                         primitives:Thumb.DragCompleted="TimelineSlider_DragCompleted"
-                        ToolTip="Seek" />
+                        IsEnabled="{Binding CanSeek}" ToolTipService.ShowOnDisabled="True"
+                        ToolTip="{Binding TimelineToolTip}" />
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Content="{Binding MuteGlyph}" Style="{StaticResource IconButton}" Command="{Binding ToggleMuteCommand}" ToolTip="Mute or unmute" Margin="0,0,8,0" />

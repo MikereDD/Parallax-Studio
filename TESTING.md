@@ -1,4 +1,22 @@
-# Parallax Studio v1.0-dev.5.9 Test Guide
+# Parallax Studio v1.0-dev.5.10 Test Guide
+
+## Network playback
+
+```powershell
+dotnet run --project tests/ParallaxStudio.Infrastructure.Tests -c Release -- network
+dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release
+```
+
+The first command takes about four minutes. The `network engine:` checks run the production service with `native\libmpv-2.dll` against a scripted server on the loopback interface; without that file they print `SKIP`, which is not a pass. They need no internet access, use no certificate store and write only to a temporary folder. Optional environment variables:
+
+- `PARALLAX_TEST_REAL_VIDEO=1` renders into a hidden window. Some pause and end behavior depends on a real video output.
+- `PARALLAX_TEST_FULL_DEADLINE=1` adds one check that waits for the full 45 seconds.
+
+Covered: address validation, redaction, hostile manifests and playlists, redirects, certificates, byte ranges, live length, buffering, interruption, deadlines, replacement, shutdown, pause across sources, saved-position isolation, seek confirmation, the dialog and the shortcut.
+
+Not covered automatically: audible output, `Ctrl+U` pressed on a real keyboard, fullscreen with a stream, physical discs before or after a stream, real internet radio and live services, proxies, IPv6 and slow or changing connections.
+
+Manual check with a stream you may use: open it with `Ctrl+U`, watch loading, pause, seek if offered, stop, then open a local file and confirm that it starts playing and resumes at its own saved position. Close the application while a stream plays. The log must show only the server name.
 
 ## Playback outcome isolation
 

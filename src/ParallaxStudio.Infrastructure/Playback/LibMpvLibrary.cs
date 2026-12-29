@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ParallaxStudio.Core;
 
 namespace ParallaxStudio.Infrastructure.Playback;
 
@@ -46,6 +47,18 @@ internal sealed class LibMpvLibrary : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     internal delegate nint MpvWaitEvent(nint context, double timeout);
 
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate nint MpvCreateClient(nint context, nint name);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate void MpvDestroy(nint client);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int MpvHookAdd(nint client, ulong replyUserdata, nint name, int priority);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    internal delegate int MpvHookContinue(nint client, ulong id);
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MpvEventNative
     {
@@ -72,6 +85,13 @@ internal sealed class LibMpvLibrary : IDisposable
         public long PlaylistEntryId;
         public long PlaylistInsertId;
         public int PlaylistInsertNumEntries;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MpvEventHookNative
+    {
+        public nint Name;
+        public ulong Id;
     }
 
     // mpv_node and mpv_node_list, as far as the loadfile result needs them.
@@ -108,6 +128,10 @@ internal sealed class LibMpvLibrary : IDisposable
     private MpvErrorString? _errorString;
     private MpvRequestLogMessages? _requestLogMessages;
     private MpvWaitEvent? _waitEvent;
+    private MpvCreateClient? _createClient;
+    private MpvDestroy? _destroy;
+    private MpvHookAdd? _hookAdd;
+    private MpvHookContinue? _hookContinue;
 
     private readonly Func<string, nint>? _exportResolver;
 
@@ -181,6 +205,45 @@ internal sealed class LibMpvLibrary : IDisposable
         InvokeWithUtf8(name, value, (namePointer, valuePointer) =>
             Check(_setPropertyString!(context, namePointer, valuePointer), $"set property {name}"));
 
+    /// <summary>For callers that decide themselves what a refused property means.</summary>
+    public bool TrySetProperty(nint context, string name, string value)
+    {
+        var result = -1;
+        InvokeWithUtf8(name, value, (namePointer, valuePointer) => result = _setPropertyString!(context, namePointer, valuePointer));
+        return result >= 0;
+    }
+
+    /// <summary>Creates a second client of the same player with its own event queue. It must be
+    /// released with <see cref="DestroyClient"/>, or destroying the player never returns.</summary>
+    public nint CreateClient(nint context, string name)
+    {
+        var client = nint.Zero;
+        InvokeWithUtf8(name, string.Empty, (namePointer, _) => client = _createClient!(context, namePointer));
+        return client != nint.Zero ? client : throw new InvalidOperationException("mpv_create_client returned a null client.");
+    }
+
+    public void DestroyClient(nint client) => _destroy!(client);
+
+    /// <summary>Makes libmpv wait for this client before it opens any file.</summary>
+    public void AddLoadHook(nint client) =>
+        InvokeWithUtf8("on_load", string.Empty, (namePointer, _) => Check(_hookAdd!(client, 0, namePointer, 0), "add the load hook"));
+
+    /// <summary>Blocks until libmpv is about to open a file. Null means the player is shutting down.</summary>
+    public ulong? WaitForLoadHook(nint client)
+    {
+        while (true)
+        {
+            var eventPointer = _waitEvent!(client, -1);
+            if (eventPointer == nint.Zero) return null;
+            var nativeEvent = Marshal.PtrToStructure<MpvEventNative>(eventPointer);
+            if (nativeEvent.EventId == 1) return null; // MPV_EVENT_SHUTDOWN
+            if (nativeEvent.EventId == 25 && nativeEvent.Data != nint.Zero) // MPV_EVENT_HOOK
+                return Marshal.PtrToStructure<MpvEventHookNative>(nativeEvent.Data).Id;
+        }
+    }
+
+    public void ContinueHook(nint client, ulong id) => _hookContinue!(client, id);
+
     public void Initialize(nint context) => Check(_initialize!(context), "initialize libmpv");
 
     public void RequestLogMessages(nint context, string minimumLevel)
@@ -237,6 +300,7 @@ internal sealed class LibMpvLibrary : IDisposable
                             "player",
                             $"Media ended. reason={end.Reason}, error={end.Error} ({errorText}).")
                         {
+                            ErrorCode = end.Error,
                             EntryId = end.PlaylistEntryId,
                             InsertId = end.Reason == 5 ? end.PlaylistInsertId : 0,
                             InsertCount = end.Reason == 5 ? end.PlaylistInsertNumEntries : 0
@@ -292,7 +356,7 @@ internal sealed class LibMpvLibrary : IDisposable
         {
             Marshal.StructureToPtr(default(MpvNodeNative), node, false);
             WithArguments(["loadfile", source, "replace"], arguments =>
-                Check(_commandRet!(context, arguments, node), $"command loadfile {source} replace"));
+                Check(_commandRet!(context, arguments, node), $"command loadfile {NetworkMediaUrl.Redact(source)} replace"));
             try
             {
                 return ReadEntryId(Marshal.PtrToStructure<MpvNodeNative>(node));
@@ -323,7 +387,7 @@ internal sealed class LibMpvLibrary : IDisposable
     }
 
     public void Command(nint context, params string[] arguments) =>
-        WithArguments(arguments, array => Check(_command!(context, array), $"command {string.Join(' ', arguments)}"));
+        WithArguments(arguments, array => Check(_command!(context, array), $"command {NetworkMediaUrl.Redact(string.Join(' ', arguments))}"));
 
     private static void WithArguments(string[] arguments, Action<nint> action)
     {
@@ -379,6 +443,10 @@ internal sealed class LibMpvLibrary : IDisposable
         _errorString = Bind<MpvErrorString>("mpv_error_string");
         _requestLogMessages = Bind<MpvRequestLogMessages>("mpv_request_log_messages");
         _waitEvent = Bind<MpvWaitEvent>("mpv_wait_event");
+        _createClient = Bind<MpvCreateClient>("mpv_create_client");
+        _destroy = Bind<MpvDestroy>("mpv_destroy");
+        _hookAdd = Bind<MpvHookAdd>("mpv_hook_add");
+        _hookContinue = Bind<MpvHookContinue>("mpv_hook_continue");
     }
 
     private T Bind<T>(string exportName) where T : Delegate
@@ -441,6 +509,8 @@ internal sealed record MpvDiagnosticEvent(string Kind, string Level, string Pref
 {
     /// <summary>libmpv's playlist entry id. Only start-file and end-file events carry one.</summary>
     public long? EntryId { get; init; }
+    /// <summary>libmpv's error of an end-file event; zero when it ended without one.</summary>
+    public int ErrorCode { get; init; }
     // MPV_END_FILE_REASON_REDIRECT names the first inserted entry and the list length.
     public long InsertId { get; init; }
     public int InsertCount { get; init; }

@@ -1,4 +1,17 @@
-## Unreleased
+## 1.0-dev.5.10 — Native Network Playback
+
+- opens direct HTTP and HTTPS video and audio, HLS on demand, live HLS and live audio through the existing libmpv engine. **Open network stream** is below **Open video**; the shortcut is `Ctrl+U`
+- adds a policy that every playlist entry and address passes before the engine opens it: HTTP and HTTPS only, no user name or password, no redirects (including HTTPS to HTTPS), no unencrypted content from a secure source, no local files or other protocols from a remote manifest, and a fixed list of formats. Certificate and host name checks stay on. Everything else is refused
+- applies the same policy to local playlists. Until now a local `.m3u` or `.m3u8` could reach the network without these restrictions. A local HLS manifest with network segments now plays those segments one by one as network entries; manifests with only local segments are unchanged. Entries with other network protocols, such as `ftp://` or `rtsp://`, are refused
+- disables the engine's automatic start of an external downloader (`yt-dlp`)
+- gives up on a server that does not start a stream within 45 seconds. The limit belongs to its own request
+- shows loading and buffering, and reports a finished, interrupted or ended stream instead of a pause. For live streams it says only that the stream ended, because the engine cannot tell a normal end from a lost connection
+- offers seeking only when the server supports it and the length is proven to be fixed, and reports a seek as done only when playback has arrived. Live streams have no timeline; DVR is not supported
+- never writes, applies or removes a saved position for a network stream, and never looks up artwork or plots for one
+- reduces network addresses to scheme and server in the log, status text, tooltips and error messages
+- does not support HLS streams that carry WebVTT subtitles: the whole stream is refused. The format list was deliberately not extended
+
+This version also contains the following changes made after `1.0-dev.5.9`:
 
 - Retain the active file's saved position after a rejected player control or a refused replacement that leaves the same request playing or paused. Add shutdown regression checks, including interruption during resume. The save format and thresholds are unchanged. F1/F2/F4 implementation and independent review are complete; Gemini's **ACCEPT WITH LIMITS** disposition has CD concurrence. Integrated on private `main` at `ff3b3a2`. See `ROADMAP.md` and `TESTING.md` for deferred findings and qualification limits. Public release remains **BLOCKED by PX-A02**.
 

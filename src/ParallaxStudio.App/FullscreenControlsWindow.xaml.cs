@@ -24,6 +24,12 @@ public partial class FullscreenControlsWindow : Window
     // until then MainWindow handles the same keys, so nothing is handled twice.
     private void FullscreenControls_KeyDown(object sender, KeyEventArgs e)
     {
+        if (TransportKeyboardShortcuts.TryHandleGlobal(_viewModel, e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // Interactive controls keep their own keyboard behavior.
         if (IsWithin<ComboBox>(e.OriginalSource as DependencyObject) ||
             IsWithin<ComboBoxItem>(e.OriginalSource as DependencyObject) ||

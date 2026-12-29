@@ -1,4 +1,5 @@
 using System.Text;
+using ParallaxStudio.Core;
 using ParallaxStudio.Core.Services;
 
 namespace ParallaxStudio.Infrastructure.Logging;
@@ -31,11 +32,10 @@ public sealed class FileLogger : IAppLogger, IDisposable
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {message}";
-        if (exception is not null)
-        {
-            line += Environment.NewLine + exception;
-        }
+        // Last line of defence for every caller, including unhandled exceptions: network addresses
+        // can carry access tokens and must never reach the log file.
+        var text = NetworkMediaUrl.Redact(exception is null ? message : message + Environment.NewLine + exception);
+        var line = $"{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {text}";
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try

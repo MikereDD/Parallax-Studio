@@ -11,6 +11,15 @@ namespace ParallaxStudio.App.Common;
 /// </summary>
 public static class TransportKeyboardShortcuts
 {
+    /// <summary>Shortcuts with a modifier work wherever the focus is. The dialog is modal, so
+    /// they cannot repeat while it is open.</summary>
+    public static bool TryHandleGlobal(MainViewModel viewModel, Key key, ModifierKeys modifiers)
+    {
+        if (key != Key.U || modifiers != ModifierKeys.Control) return false;
+        viewModel.OpenNetworkStreamCommand.Execute(null);
+        return true;
+    }
+
     public static bool TryHandle(MainViewModel viewModel, Key key)
     {
         switch (key)

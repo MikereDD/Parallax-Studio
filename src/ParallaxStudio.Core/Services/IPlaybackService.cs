@@ -20,6 +20,9 @@ public interface IPlaybackService : IAsyncDisposable
     Task<PlaybackBackendStatus> ProbeAsync(CancellationToken cancellationToken = default);
     Task InitializeAsync(nint windowHandle, CancellationToken cancellationToken = default);
     Task OpenFileAsync(string path, CancellationToken cancellationToken = default);
+    /// <summary>Opens an HTTP or HTTPS stream under the network security policy. Returns once the
+    /// request is submitted; loading, failure and the end are reported through <see cref="Snapshot"/>.</summary>
+    Task OpenNetworkAsync(Uri address, CancellationToken cancellationToken = default);
     Task OpenBluRayAsync(DiscSource disc, CancellationToken cancellationToken = default);
     Task OpenBluRayTitleAsync(DiscSource disc, int titleIndex, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BluRayTitle>> GetBluRayTitlesAsync(DiscSource disc, CancellationToken cancellationToken = default);

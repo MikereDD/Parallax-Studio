@@ -9,6 +9,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Synthetic test patterns and tones for the network checks (generated with ffmpeg, see README.md there). -->
+    <None Include="Fixtures\network\*" CopyToOutputDirectory="PreserveNewest" LinkBase="Fixtures\network" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ParallaxStudio.Core\ParallaxStudio.Core.csproj" />
     <ProjectReference Include="..\..\src\ParallaxStudio.Infrastructure\ParallaxStudio.Infrastructure.csproj" />
     <!-- Built and copied beside the runner; launched as the DVD host executable. -->

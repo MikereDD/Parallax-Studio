@@ -99,7 +99,8 @@ internal static partial class Program
             .. OpticalIdentityChecks,
             .. ProviderInspectionChecks,
             .. RuntimeObservationChecks,
-            .. PlaybackAttributionChecks, .. OutcomeChecks
+            .. PlaybackAttributionChecks, .. OutcomeChecks,
+            .. NetworkPolicyChecks, .. NetworkPlaybackChecks
         ];
 
         var filter = args.FirstOrDefault();
@@ -706,6 +707,8 @@ internal sealed partial class TestLogger : IAppLogger
     public bool Contains(string text) => _entries.Any(entry => entry.Message.Contains(text, StringComparison.Ordinal));
 
     public int Count(string text) => _entries.Count(entry => entry.Message.Contains(text, StringComparison.Ordinal));
+
+    public string All() => string.Join('\n', _entries.Select(entry => entry.Message));
 
     public IReadOnlyList<string> Errors() => _entries.Where(entry => entry.Level == "ERROR").Select(entry => entry.Message).ToArray();
 

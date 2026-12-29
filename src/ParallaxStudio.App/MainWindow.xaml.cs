@@ -419,6 +419,12 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (TransportKeyboardShortcuts.TryHandleGlobal(_viewModel, e.Key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // Selectors keep their arrow keys and type-to-select letters (including F/M).
         if (IsWithin<ComboBox>(e.OriginalSource as DependencyObject) ||
             IsWithin<ComboBoxItem>(e.OriginalSource as DependencyObject) ||

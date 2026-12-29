@@ -84,6 +84,18 @@ Disc-specific caches are keyed by a content-derived disc identity (hashed VIDEO_
 
 See `docs/OPTICAL_MEDIA.md` for operational details.
 
+## Network streams
+
+Network streams use the same service, poll loop, request tracker and video surface as local files. `PlaybackSnapshot.Network` is set only while the current source is a stream; it carries buffering, seeking, proven length and the kind of ending. The presentation derives everything from it.
+
+- **Policy.** `NetworkPolicy` decides what each engine entry is: optical (untouched), local (its references must be local), network (the complete qualified profile) or refused. `NetworkPolicyGuard` applies it from libmpv's `on_load` hook, on its own libmpv client and thread. libmpv waits for the answer before it opens an entry, so playlist entries cannot bypass it, and it fails closed. All options are file-local. They are only safe together: without the forced demuxer, for example, libmpv reopens a refused manifest as a plain playlist.
+- **Loading limit.** The start time is part of the current stream's state under the playback gate. It disappears with its request and cannot act on a newer one. libmpv's own network timeout has no effect with its default HTTP implementation.
+- **Length.** libmpv reports a duration for live streams too: the newest timestamp received. `NetworkTimeline` accepts a duration only when it cannot come from received data, and drops it when it grows. A duration that stayed the same is not evidence.
+- **Ending.** With `keep-open`, libmpv reports an ended stream as a pause. The service detects the end, stops the engine and publishes `Stopped` with the kind of ending. The end of one playlist entry does not end the playlist.
+- **Privacy.** Addresses are reduced to scheme and server where they enter the snapshot and in engine messages, and again in the file logger. Streams never get a resume owner and never cause an artwork or TMDB lookup.
+
+The DVD host and the Blu-ray edition probe have their own engine contexts, open only discs and are not part of this.
+
 ## State and storage
 
 Parallax Studio uses a separate runtime location:
