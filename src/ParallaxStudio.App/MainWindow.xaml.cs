@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using System.Windows.Media;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.Interop;
+using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.ViewModels;
 
 namespace ParallaxStudio.App;
@@ -15,9 +16,7 @@ namespace ParallaxStudio.App;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
-    private const uint MonitorDefaultToNearest = 2;
-    private WindowState _stateBeforeFullscreen = WindowState.Normal;
-    private Rect _boundsBeforeFullscreen;
+    private readonly PresentationController _presentation;
     private readonly DispatcherTimer _fullscreenUiTimer;
     private FullscreenControlsWindow? _fullscreenControlsWindow;
     private NativePoint _lastCursorPoint;
@@ -34,7 +33,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        _viewModel.ToggleFullscreenRequested += OnToggleFullscreenRequested;
+        _presentation = new PresentationController(this, viewModel.Presentation);
+        _viewModel.Presentation.ShapeChanged += OnWindowShapeChanged;
         _viewModel.CinemaSettingsChanged += OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged += OnMediaPresentationChanged;
         _viewModel.StreamingServiceActivationRequested += OnStreamingServiceActivationRequested;
@@ -110,28 +110,12 @@ public partial class MainWindow : Window
     {
         if (!_viewModel.RememberWindowGeometry) return;
         var settings = _viewModel.GetWindowSettings();
-        Width = Math.Max(MinWidth, settings.WindowWidth);
-        Height = Math.Max(MinHeight, settings.WindowHeight);
-
-        if (settings.WindowLeft is double left && settings.WindowTop is double top &&
-            IsVisibleOnAnyScreen(left, top, Width, Height))
-        {
-            Left = left;
-            Top = top;
-        }
-
-        if (settings.IsMaximized) WindowState = WindowState.Maximized;
-    }
-
-    private static bool IsVisibleOnAnyScreen(double left, double top, double width, double height)
-    {
-        var candidate = new Rect(left, top, Math.Max(1, width), Math.Max(1, height));
-        var virtualDesktop = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
-        return virtualDesktop.IntersectsWith(candidate);
+        var size = new Size(settings.WindowWidth, settings.WindowHeight);
+        WindowPlacement? saved = settings.WindowLeft is double left && settings.WindowTop is double top
+            ? new(new Rect(new Point(left, top), size), settings.IsMaximized)
+            : null;
+        _presentation.Restore(saved, size);
+        if (saved is null && settings.IsMaximized) WindowState = WindowState.Maximized;
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
@@ -143,7 +127,7 @@ public partial class MainWindow : Window
             _fullscreenControlsWindow.Close();
             _fullscreenControlsWindow = null;
         }
-        _viewModel.ToggleFullscreenRequested -= OnToggleFullscreenRequested;
+        _viewModel.Presentation.ShapeChanged -= OnWindowShapeChanged;
         _viewModel.CinemaSettingsChanged -= OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged -= OnMediaPresentationChanged;
         _viewModel.StreamingServiceActivationRequested -= OnStreamingServiceActivationRequested;
@@ -152,13 +136,8 @@ public partial class MainWindow : Window
 
         if (_viewModel.RememberWindowGeometry)
         {
-            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-            _viewModel.CaptureWindowState(
-                bounds.Width,
-                bounds.Height,
-                bounds.Left,
-                bounds.Top,
-                WindowState == WindowState.Maximized);
+            var normal = _presentation.NormalPlacement;
+            _viewModel.CaptureWindowState(normal.Bounds.Width, normal.Bounds.Height, normal.Bounds.Left, normal.Bounds.Top, normal.IsMaximized);
         }
     }
 
@@ -180,30 +159,21 @@ public partial class MainWindow : Window
     private void ToggleMaximize() =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    private void OnToggleFullscreenRequested(object? sender, EventArgs e)
+    private void OnWindowShapeChanged(object? sender, WindowShapeChangedEventArgs e)
     {
-        if (_viewModel.IsFullscreen) EnterFullscreen();
-        else ExitFullscreen();
+        if (e.Current == WindowShape.Fullscreen) EnterFullscreen();
+        else if (e.Previous == WindowShape.Fullscreen) ExitFullscreen();
     }
 
     private void EnterFullscreen()
     {
-        _stateBeforeFullscreen = WindowState;
-        _boundsBeforeFullscreen = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         _viewModel.IsTracksPanelOpen = false;
 
-        var monitorBounds = GetActiveMonitorBounds();
         TitleBarRow.Height = new GridLength(0);
         SidebarColumn.Width = new GridLength(0);
         MainContentGrid.Margin = new Thickness(0);
         VideoBorder.Margin = new Thickness(0);
-        WindowState = WindowState.Normal;
-        ResizeMode = ResizeMode.NoResize;
-        Left = monitorBounds.Left;
-        Top = monitorBounds.Top;
-        Width = monitorBounds.Width;
-        Height = monitorBounds.Height;
-        Topmost = true;
+        _presentation.EnterFullscreen();
         StreamingServiceHost.SetFullscreenMode(true);
 
         GetCursorPos(out _lastCursorPoint);
@@ -232,23 +202,12 @@ public partial class MainWindow : Window
         // painting over the sidebar until its host receives the new bounds.
         VideoHost.Visibility = Visibility.Collapsed;
 
-        Topmost = false;
-        ResizeMode = ResizeMode.CanResize;
         TitleBarRow.Height = new GridLength(48);
         SidebarColumn.Width = GridLength.Auto;
         MainContentGrid.Margin = new Thickness(20, 18, 20, 12);
         VideoBorder.Margin = new Thickness(0, 0, 14, 0);
 
-        WindowState = WindowState.Normal;
-        Left = _boundsBeforeFullscreen.Left;
-        Top = _boundsBeforeFullscreen.Top;
-        Width = _boundsBeforeFullscreen.Width;
-        Height = _boundsBeforeFullscreen.Height;
-
-        if (_stateBeforeFullscreen == WindowState.Maximized)
-        {
-            WindowState = WindowState.Maximized;
-        }
+        _presentation.ReturnToNormal();
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
@@ -339,25 +298,6 @@ public partial class MainWindow : Window
         VideoHost.Cursor = cursor;
     }
 
-    private Rect GetActiveMonitorBounds()
-    {
-        var windowHandle = new WindowInteropHelper(this).Handle;
-        var monitor = MonitorFromWindow(windowHandle, MonitorDefaultToNearest);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-
-        if (monitor != nint.Zero && GetMonitorInfo(monitor, ref info))
-        {
-            return FullscreenGeometry.ToWindowUnits(info.Monitor.ToRect(), VisualTreeHelper.GetDpi(this));
-        }
-
-        return new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
-    }
-
-
     private void Window_DragOver(object sender, DragEventArgs e)
     {
         e.Effects = TryGetDroppedMedia(e.Data, out _) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -411,12 +351,10 @@ public partial class MainWindow : Window
 
     private static void ApplyMonitorLimits(nint hwnd, nint lParam, bool isFullscreen)
     {
-        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref info)) return;
+        if (Monitors.Nearest(hwnd) is not { } monitor) return;
 
         var minMax = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-        var bounds = FullscreenGeometry.MaximumBounds(info.Monitor.ToRect(), info.WorkArea.ToRect(), isFullscreen);
+        var bounds = FullscreenGeometry.MaximumBounds(monitor.Bounds, monitor.WorkArea, isFullscreen);
         minMax.MaxPosition.X = bounds.X;
         minMax.MaxPosition.Y = bounds.Y;
         minMax.MaxSize.X = bounds.Width;
@@ -442,35 +380,7 @@ public partial class MainWindow : Window
         public NativePoint MaxTrackSize;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-
-        public readonly Int32Rect ToRect() => new(Left, Top, Right - Left, Bottom - Top);
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct MonitorInfo
-    {
-        public int Size;
-        public NativeRect Monitor;
-        public NativeRect WorkArea;
-        public uint Flags;
-    }
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out NativePoint point);
-
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint windowHandle, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo monitorInfo);
-
 }

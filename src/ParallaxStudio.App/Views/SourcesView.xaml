@@ -8,21 +8,21 @@
                 <TextBlock Text="YOUR SCREENING ROOM" Style="{StaticResource EyebrowText}" />
                 <Button Style="{StaticResource PrimaryButton}" Command="{Binding OpenCommand}" Margin="0,14,0,10" ToolTip="Open a local video file">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons" Margin="0,0,9,0" VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE8B7;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" Margin="0,0,9,0" VerticalAlignment="Center" />
                         <TextBlock Text="Open video" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource CommandButton}" Command="{Binding OpenNetworkStreamCommand}" Margin="0,0,0,10" ToolTip="Open a network stream (Ctrl+U)" AutomationProperties.Name="Open network stream" AutomationProperties.AcceleratorKey="Ctrl+U">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE774;" FontFamily="Segoe Fluent Icons" Margin="0,0,9,0" VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE774;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" Margin="0,0,9,0" VerticalAlignment="Center" />
                         <TextBlock Text="Open network stream" />
                     </StackPanel>
                 </Button>
                 <UniformGrid Columns="2">
-                    <Button Content="Tracks &amp; chapters" Style="{StaticResource CommandButton}" Command="{Binding ToggleTracksCommand}" Margin="0,0,5,0" Padding="8,9" FontSize="11" />
-                    <Button Content="Fullscreen" Style="{StaticResource CommandButton}" Command="{Binding ToggleFullscreenCommand}" Margin="5,0,0,0" FontSize="11" />
+                    <Button Content="Tracks &amp; chapters" Style="{StaticResource CommandButton}" Command="{Binding ToggleTracksCommand}" Margin="0,0,5,0" Padding="8,9" FontSize="{DynamicResource StudioFontCaption}" />
+                    <Button Content="Fullscreen" Style="{StaticResource CommandButton}" Command="{Binding ToggleFullscreenCommand}" Margin="5,0,0,0" FontSize="{DynamicResource StudioFontCaption}" />
                 </UniformGrid>
-                <TextBlock Text="Or drop a video into the window." Style="{StaticResource BodyText}" FontSize="11" Margin="0,12,0,0" />
+                <TextBlock Text="Or drop a video into the window." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,12,0,0" />
             </StackPanel>
         </Border>
         <Border Style="{StaticResource CardBorder}" Padding="{DynamicResource StudioSidebarCardPadding}" Margin="0,0,0,12">
@@ -34,13 +34,13 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="MY SERVICES" Style="{StaticResource EyebrowText}" />
-                        <TextBlock Text="Embedded streaming websites" Style="{StaticResource BodyText}" FontSize="11" Margin="0,5,0,0" />
+                        <TextBlock Text="Embedded streaming websites" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Add" Style="{StaticResource CommandButton}" Command="{Binding AddStreamingServiceCommand}" Padding="12,7" MinHeight="32" ToolTip="Add a streaming service" AutomationProperties.Name="Add streaming service" />
                 </Grid>
                 <TextBlock Text="Add a streaming service by name and HTTPS address."
                            Style="{StaticResource BodyText}"
-                           FontSize="11"
+                           FontSize="{DynamicResource StudioFontCaption}"
                            TextWrapping="Wrap"
                            Margin="0,12,0,0"
                            Visibility="{Binding EmptyStreamingServicesVisibility}" />
@@ -54,17 +54,17 @@
                         <DataTemplate>
                             <Border Style="{StaticResource InsetBorder}" Padding="{DynamicResource StudioSidebarItemPadding}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding DisplayOrigin}" Foreground="{DynamicResource TextMutedBrush}" FontSize="10" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding DisplayOrigin}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
                                     <Grid Margin="0,10,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Content="Open" Style="{StaticResource PrimaryButton}" Command="{Binding DataContext.OpenStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="11" Margin="0,0,6,0" />
-                                        <Button Grid.Column="1" Content="Edit" Style="{StaticResource CommandButton}" Command="{Binding DataContext.EditStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="11" Margin="0,0,6,0" />
-                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource CommandButton}" Command="{Binding DataContext.RemoveStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="11" />
+                                        <Button Content="Open" Style="{StaticResource PrimaryButton}" Command="{Binding DataContext.OpenStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="{DynamicResource StudioFontCaption}" Margin="0,0,6,0" />
+                                        <Button Grid.Column="1" Content="Edit" Style="{StaticResource CommandButton}" Command="{Binding DataContext.EditStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="{DynamicResource StudioFontCaption}" Margin="0,0,6,0" />
+                                        <Button Grid.Column="2" Content="Remove" Style="{StaticResource CommandButton}" Command="{Binding DataContext.RemoveStreamingServiceCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" Padding="10,6" MinHeight="30" FontSize="{DynamicResource StudioFontCaption}" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -78,7 +78,7 @@
                         Margin="0,4,0,0"
                         Padding="10,7"
                         MinHeight="30"
-                        FontSize="11"
+                        FontSize="{DynamicResource StudioFontCaption}"
                         ToolTip="Restore or permanently delete preserved streaming browser profiles"
                         AutomationProperties.Name="Manage preserved browser profiles" />
             </StackPanel>
@@ -92,7 +92,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="OPTICAL MEDIA" Style="{StaticResource EyebrowText}" />
-                        <TextBlock Text="From disc to screen" Style="{StaticResource BodyText}" FontSize="11" Margin="0,5,0,0" />
+                        <TextBlock Text="From disc to screen" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="Scan" Style="{StaticResource CommandButton}" Command="{Binding ScanDiscsCommand}" Padding="12,7" MinHeight="32" />
                 </Grid>
@@ -126,8 +126,8 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Margin="0,0,8,0">
-                                            <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TextBrush}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                            <TextBlock Text="{Binding DriveRoot}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,5,0,0" />
+                                            <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding DriveRoot}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0" />
                                         </StackPanel>
                                         <Border Grid.Column="1" Style="{StaticResource BadgeBorder}" VerticalAlignment="Top">
                                             <TextBlock Text="{Binding KindLabel}" Style="{StaticResource BadgeText}" />
@@ -200,7 +200,7 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
-                <TextBlock Text="Browsing titles keeps your screening uninterrupted." Style="{StaticResource BodyText}" FontSize="11" Margin="0,10,0,0" />
+                <TextBlock Text="Browsing titles keeps your screening uninterrupted." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,10,0,0" />
             </StackPanel>
         </Border>
     </StackPanel>

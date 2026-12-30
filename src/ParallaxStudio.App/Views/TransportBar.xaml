@@ -27,16 +27,16 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource TextBrush}" FontFamily="Consolas" FontSize="12" />
-                    <TextBlock Grid.Column="1" Text="{Binding NowPlayingTitle}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis" TextAlignment="Center" Margin="12,0" />
-                    <TextBlock Grid.Column="2" Text="{Binding DurationText}" Foreground="{DynamicResource TextSecondaryBrush}" FontFamily="Consolas" FontSize="12" />
+                    <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource TextBrush}" FontFamily="{DynamicResource StudioMonoFontFamily}" FontSize="{DynamicResource StudioFontBody}" />
+                    <TextBlock Grid.Column="1" Text="{Binding NowPlayingTitle}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" TextAlignment="Center" Margin="12,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding DurationText}" Foreground="{DynamicResource TextSecondaryBrush}" FontFamily="{DynamicResource StudioMonoFontFamily}" FontSize="{DynamicResource StudioFontBody}" />
                 </Grid>
                 <Slider x:Name="TimelineSlider" Minimum="0" Maximum="{Binding DurationSeconds}" Value="{Binding ScrubPosition, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PreviewMouseLeftButtonDown="TimelineSlider_PreviewMouseLeftButtonDown" PreviewKeyDown="TimelineSlider_PreviewKeyDown" KeyUp="TimelineSlider_KeyUp" LostKeyboardFocus="TimelineSlider_LostKeyboardFocus" primitives:Thumb.DragStarted="TimelineSlider_DragStarted" primitives:Thumb.DragCompleted="TimelineSlider_DragCompleted" IsEnabled="{Binding CanSeek}" ToolTipService.ShowOnDisabled="True" ToolTip="{Binding TimelineToolTip}" AutomationProperties.Name="Playback position" />
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                 <Button Content="{Binding MuteGlyph}" Style="{StaticResource IconButton}" Command="{Binding ToggleMuteCommand}" ToolTip="Mute or unmute (M)" AutomationProperties.Name="Mute or unmute" Margin="0,0,8,0" />
                 <Slider Width="90" Minimum="0" Maximum="100" Value="{Binding Volume, Mode=TwoWay}" ToolTip="Volume" AutomationProperties.Name="Volume" />
-                <TextBlock Text="{Binding Volume, StringFormat={}{0:0}%}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Width="38" TextAlignment="Right" VerticalAlignment="Center" Visibility="{Binding DockedVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <TextBlock Text="{Binding Volume, StringFormat={}{0:0}%}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" MinWidth="44" TextAlignment="Right" VerticalAlignment="Center" Visibility="{Binding DockedVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Button Content="&#xE73F;" Style="{StaticResource IconButton}" Command="{Binding ToggleFullscreenCommand}" ToolTip="Exit fullscreen" AutomationProperties.Name="Exit fullscreen" Visibility="{Binding FloatingVisibility, RelativeSource={RelativeSource AncestorType=UserControl}}" Margin="10,0,0,0" />
             </StackPanel>
         </Grid>
@@ -45,8 +45,8 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}" Margin="0,0,16,0" />
-            <TextBlock Grid.Column="1" Text="SPACE  Play / pause     ← →  Seek     F  Fullscreen" Foreground="{DynamicResource TextMutedBrush}" FontSize="10" />
+            <TextBlock Text="{Binding StatusText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusText}" Margin="0,0,16,0" />
+            <TextBlock Grid.Column="1" Text="SPACE  Play / pause     ← →  Seek     F  Fullscreen" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" />
         </Grid>
     </Grid>
 </UserControl>

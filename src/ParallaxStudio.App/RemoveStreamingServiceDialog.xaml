@@ -1,4 +1,4 @@
-<Window x:Class="ParallaxStudio.App.RemoveStreamingServiceDialog"
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.RemoveStreamingServiceDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Remove streaming service"
@@ -8,18 +8,18 @@
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
     <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceBrush}" Padding="24">
         <StackPanel>
-            <TextBlock Text="Remove streaming service?" Style="{StaticResource TitleText}" FontSize="18" />
-            <TextBlock x:Name="MessageText" Style="{StaticResource BodyText}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,14" />
+            <TextBlock Text="Remove streaming service?" Style="{StaticResource TitleText}" FontSize="{DynamicResource StudioFontHeading}" />
+            <TextBlock x:Name="MessageText" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,8,0,14" />
 
             <CheckBox x:Name="DeleteBrowserDataCheckBox"
                       Content="Also delete saved sign-in and browser data"
                       Foreground="{DynamicResource TextSecondaryBrush}"
-                      FontSize="12"
+                      FontSize="{DynamicResource StudioFontBody}"
                       IsChecked="False"
                       AutomationProperties.Name="Also delete saved sign-in and browser data" />
             <TextBlock x:Name="DataNoteText"
                        Foreground="{DynamicResource TextMutedBrush}"
-                       FontSize="11"
+                       FontSize="{DynamicResource StudioFontCaption}"
                        TextWrapping="Wrap"
                        Margin="22,4,0,0" />
 

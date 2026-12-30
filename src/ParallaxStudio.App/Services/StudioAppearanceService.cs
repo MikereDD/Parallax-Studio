@@ -30,11 +30,28 @@ public static class StudioAppearanceService
 
     public static IReadOnlyList<string> InterfaceDensities { get; } = ["Comfortable", "Compact"];
 
+    // Text sizes at Standard. Typography.xaml holds the same values for the time before settings load.
+    private static readonly (string Key, double Size)[] TextTokens =
+    [
+        ("StudioFontCaption", 12), ("StudioFontBody", 13), ("StudioFontEmphasis", 14), ("StudioFontTitle", 16),
+        ("StudioFontHeading", 20), ("StudioFontHeadline", 24), ("StudioFontDisplay", 28),
+        ("StudioLineBody", 19), ("StudioLineHeadline", 32), ("StudioPlotMaxHeight", 76), ("StudioTitleMaxHeight", 81)
+    ];
+
+    private static bool _compact;
+    private static double _textScale = 1;
+
+    public static string NormalizeTextSize(string? value) => value is not null && TextSizes.Contains(value) ? value : "Standard";
+
+    // The sidebar follows both density and text size, so that larger labels still fit beside each other.
+    private static void ApplySidebarWidth() =>
+        Application.Current.Resources["StudioSidebarWidth"] = Math.Round((_compact ? 304 : 330) * (1 + (_textScale - 1) * 0.6));
+
     public static void ApplyDensity(string? density)
     {
-        var compact = density == "Compact";
+        var compact = _compact = density == "Compact";
         var resources = Application.Current.Resources;
-        resources["StudioSidebarWidth"] = compact ? 304d : 330d;
+        ApplySidebarWidth();
         resources["StudioSidebarCardPadding"] = new Thickness(compact ? 16 : 20);
         resources["StudioSidebarItemPadding"] = compact ? new Thickness(12, 9, 12, 9) : new Thickness(14, 12, 14, 12);
         resources["StudioTransportPadding"] = compact ? new Thickness(16, 10, 16, 10) : new Thickness(20, 16, 20, 16);
@@ -75,18 +92,22 @@ public static class StudioAppearanceService
     {
         var (body, display) = profile switch
         {
-            "Precision" => ("Bahnschrift", "Bahnschrift SemiBold"),
+            "Precision" => ("Bahnschrift, Segoe UI", "Bahnschrift SemiBold, Segoe UI"),
             "Clear" => ("Segoe UI", "Segoe UI Semibold"),
-            _ => ("Segoe UI Variable Text", "Segoe UI Variable Display")
+            _ => ("Segoe UI Variable Text, Segoe UI", "Segoe UI Variable Display, Segoe UI")
         };
-        Application.Current.Resources["StudioFontFamily"] = new FontFamily(body);
-        Application.Current.Resources["StudioDisplayFontFamily"] = new FontFamily(display);
-        Application.Current.Resources["StudioTextScale"] = textSize switch
+        var resources = Application.Current.Resources;
+        resources["StudioFontFamily"] = new FontFamily(body);
+        resources["StudioDisplayFontFamily"] = new FontFamily(display);
+        _textScale = NormalizeTextSize(textSize) switch
         {
             "Large" => 1.12,
             "Extra Large" => 1.25,
             _ => 1.0
         };
+        // Half units keep the steps even; whole sizes stay exact at Standard.
+        foreach (var (key, size) in TextTokens) resources[key] = Math.Round(size * _textScale * 2, MidpointRounding.AwayFromZero) / 2;
+        ApplySidebarWidth();
     }
 }
 

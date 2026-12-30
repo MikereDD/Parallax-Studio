@@ -1,4 +1,4 @@
-<Window x:Class="ParallaxStudio.App.StreamingServiceDialog"
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.StreamingServiceDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Streaming service"
@@ -9,15 +9,15 @@
         MouseLeftButtonDown="Window_MouseLeftButtonDown">
     <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceBrush}" Padding="24">
         <StackPanel>
-            <TextBlock x:Name="DialogTitleText" Text="Add streaming service" Style="{StaticResource TitleText}" FontSize="18" />
+            <TextBlock x:Name="DialogTitleText" Text="Add streaming service" Style="{StaticResource TitleText}" FontSize="{DynamicResource StudioFontHeading}" />
             <TextBlock Text="Open a streaming website inside Parallax Studio with its own isolated browser profile."
-                       Style="{StaticResource BodyText}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,16" />
+                       Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,6,0,16" />
 
-            <Label Content="_Name" Target="{Binding ElementName=NameBox}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" Padding="0,0,0,6" />
+            <Label Content="_Name" Target="{Binding ElementName=NameBox}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Padding="0,0,0,6" />
             <TextBox x:Name="NameBox" Style="{StaticResource StudioTextBox}" MaxLength="80" TextChanged="Input_Changed"
                      AutomationProperties.Name="Streaming service name" />
 
-            <Label Content="_Website address" Target="{Binding ElementName=UrlBox}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" Padding="0,12,0,6" />
+            <Label Content="_Website address" Target="{Binding ElementName=UrlBox}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Padding="0,12,0,6" />
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -33,7 +33,7 @@
             <CheckBox x:Name="AllowHttpCheckBox"
                       Content="Allow HTTP for local / self-hosted service"
                       Foreground="{DynamicResource TextSecondaryBrush}"
-                      FontSize="12"
+                      FontSize="{DynamicResource StudioFontBody}"
                       Margin="0,12,0,0"
                       Checked="Input_Changed"
                       Unchecked="Input_Changed"
@@ -53,7 +53,7 @@
                         <TextBlock Text="ISOLATED BROWSER DATA" Style="{StaticResource EyebrowText}" />
                         <TextBlock x:Name="ProfileDataStatusText"
                                    Style="{StaticResource BodyText}"
-                                   FontSize="11"
+                                   FontSize="{DynamicResource StudioFontCaption}"
                                    TextWrapping="Wrap"
                                    Margin="0,4,0,0" />
                     </StackPanel>
@@ -67,7 +67,7 @@
                 </Grid>
             </Border>
 
-            <TextBlock x:Name="ProblemText" Foreground="{DynamicResource DangerBrush}" FontSize="12" FontWeight="SemiBold"
+            <TextBlock x:Name="ProblemText" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold"
                        TextWrapping="Wrap" MinHeight="18" Margin="0,10,0,0" AutomationProperties.LiveSetting="Assertive" />
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">

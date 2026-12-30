@@ -11,26 +11,26 @@
                 </Border>
             </Grid>
             <Grid Margin="0,16,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                <Border Height="112" Style="{StaticResource InsetBorder}" Padding="0" ClipToBounds="True" VerticalAlignment="Top">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Height="138" Style="{StaticResource InsetBorder}" Padding="0" ClipToBounds="True" VerticalAlignment="Top">
                     <Grid Background="{DynamicResource SurfaceGradientBrush}">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                             <Image Source="/ParallaxStudio.App;component/Assets/parallax-studio-icon-256.png" Width="34" Height="34" Opacity="0.55"/>
-                            <TextBlock Text="PARALLAX" FontSize="8" Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                            <TextBlock Text="PARALLAX" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
                         <Image Source="{Binding Artwork}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Local media artwork"/>
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="13,0,0,0">
-                    <TextBlock Text="{Binding NowPlayingTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="78" TextTrimming="CharacterEllipsis" ToolTip="{Binding NowPlayingTitle}"/>
-                    <TextBlock Text="{Binding SourceText}" Style="{StaticResource BodyText}" FontSize="11" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" ToolTip="{Binding SourceLocation}"/>
+                    <TextBlock Text="{Binding NowPlayingTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="{DynamicResource StudioFontHeading}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="{DynamicResource StudioTitleMaxHeight}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NowPlayingTitle}"/>
+                    <TextBlock Text="{Binding SourceText}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" ToolTip="{Binding SourceLocation}"/>
                 </StackPanel>
             </Grid>
             <ItemsControl ItemsSource="{Binding MediaBadges}" Margin="0,12,0,0">
                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate><DataTemplate>
                     <Border Style="{StaticResource BadgeBorder}" Padding="7,4" Margin="0,0,5,5">
-                        <TextBlock Text="{Binding}" Style="{StaticResource BadgeText}" FontSize="9"/>
+                        <TextBlock Text="{Binding}" Style="{StaticResource BadgeText}" FontSize="{DynamicResource StudioFontCaption}"/>
                     </Border>
                 </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -43,8 +43,8 @@
             </ProgressBar>
             <Grid Margin="0,8,0,0">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                <TextBlock Text="{Binding ProgressText}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                <TextBlock Grid.Column="1" Text="{Binding RemainingText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,0,0"/>
+                <TextBlock Text="{Binding ProgressText}" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding RemainingText}" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,0,0"/>
             </Grid>
             <StackPanel Margin="0,14,0,0">
                 <StackPanel.Style>
@@ -59,12 +59,12 @@
                 </StackPanel.Style>
                 <Grid>
                     <TextBlock Text="PLOT" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
-                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CommandButton}" Content="{Binding OverviewToggleLabel}" Command="{Binding ToggleOverviewCommand}" Padding="8,3" MinHeight="0" FontSize="9" ToolTip="Show the full plot or collapse it" AutomationProperties.Name="Expand or collapse plot" />
+                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CommandButton}" Content="{Binding OverviewToggleLabel}" Command="{Binding ToggleOverviewCommand}" Padding="8,3" MinHeight="0" FontSize="{DynamicResource StudioFontCaption}" ToolTip="Show the full plot or collapse it" AutomationProperties.Name="Expand or collapse plot" />
                 </Grid>
-                <TextBlock Text="{Binding NowPlayingOverview}" FontSize="11" Margin="0,6,0,0" ToolTip="{Binding NowPlayingOverview}" AutomationProperties.Name="Plot overview">
+                <TextBlock Text="{Binding NowPlayingOverview}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,6,0,0" ToolTip="{Binding NowPlayingOverview}" AutomationProperties.Name="Plot overview">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
-                            <Setter Property="MaxHeight" Value="76" />
+                            <Setter Property="MaxHeight" Value="{DynamicResource StudioPlotMaxHeight}" />
                             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsOverviewExpanded}" Value="True">
@@ -75,19 +75,19 @@
                     </TextBlock.Style>
                 </TextBlock>
             </StackPanel>
-            <Expander Header="Media details" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,16,0,0" AutomationProperties.Name="Media details">
+            <Expander Header="Media details" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,16,0,0" AutomationProperties.Name="Media details">
                 <Border Style="{StaticResource InsetBorder}" Padding="11" Margin="0,9,0,0">
                     <StackPanel>
-                        <ItemsControl ItemsSource="{Binding MediaDetails}">
+                        <ItemsControl ItemsSource="{Binding MediaDetails}" Grid.IsSharedSizeScope="True">
                             <ItemsControl.ItemTemplate><DataTemplate>
                                 <Grid Margin="0,4">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" MinWidth="62" SharedSizeGroup="Label"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Margin="0,0,10,0" Text="{Binding Label}" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
                                 </Grid>
                             </DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Text="{Binding MetadataStatus}" FontSize="11" TextWrapping="Wrap">
+                        <TextBlock Text="{Binding MetadataStatus}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="Wrap">
                             <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
                                 <Style.Triggers><DataTrigger Binding="{Binding MetadataStatus}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
                             </Style></TextBlock.Style>

@@ -34,10 +34,10 @@
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="ServiceNameText" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,10,0" />
-                        <TextBlock x:Name="OriginText" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ServiceNameText" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                        <TextBlock x:Name="OriginText" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <TextBlock x:Name="StatusDetailText" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                    <TextBlock x:Name="StatusDetailText" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -65,9 +65,9 @@
                 <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceRaisedBrush}" Padding="28" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <StackPanel>
                         <TextBlock Text="STREAMING SERVICES" Style="{StaticResource EyebrowText}" />
-                        <TextBlock Text="Microsoft Edge WebView2 Runtime is required" Style="{StaticResource HeadlineText}" FontSize="20" TextWrapping="Wrap" Margin="0,8,0,12" />
+                        <TextBlock Text="Microsoft Edge WebView2 Runtime is required" Style="{StaticResource HeadlineText}" FontSize="{DynamicResource StudioFontHeading}" TextWrapping="Wrap" Margin="0,8,0,12" />
                         <TextBlock Text="WebView2 Runtime is not installed on this computer. Local videos, optical discs, and direct network streams remain fully available."
-                                   Style="{StaticResource BodyText}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,20" />
+                                   Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,0,0,20" />
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Get WebView2 Runtime" Style="{StaticResource PrimaryButton}" Click="OpenRuntimeDownload_Click" Margin="0,0,10,0" />
                             <Button Content="Retry" Style="{StaticResource CommandButton}" Click="Retry_Click" Margin="0,0,10,0" />
@@ -84,10 +84,10 @@
                 <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceRaisedBrush}" Padding="28" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center">
                     <StackPanel>
                         <TextBlock Text="STREAMING SERVICES" Style="{StaticResource EyebrowText}" />
-                        <TextBlock x:Name="FailureTitleText" Text="The embedded browser stopped" Style="{StaticResource HeadlineText}" FontSize="20" TextWrapping="Wrap" Margin="0,8,0,12" />
+                        <TextBlock x:Name="FailureTitleText" Text="The embedded browser stopped" Style="{StaticResource HeadlineText}" FontSize="{DynamicResource StudioFontHeading}" TextWrapping="Wrap" Margin="0,8,0,12" />
                         <TextBlock x:Name="FailureDetailText"
                                    Text="Reload the service to reconnect with its existing profile, or return to Cinema. Local playback remains unaffected."
-                                   Style="{StaticResource BodyText}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,20" />
+                                   Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,0,0,20" />
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Reload service" Style="{StaticResource PrimaryButton}" Click="Retry_Click" Margin="0,0,10,0" />
                             <Button Content="Return to Cinema" Style="{StaticResource CommandButton}" Click="Close_Click" />

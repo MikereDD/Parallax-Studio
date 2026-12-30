@@ -1,4 +1,4 @@
-<Window x:Class="ParallaxStudio.App.PreservedProfilesDialog"
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.PreservedProfilesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Preserved browser profiles"
@@ -16,16 +16,16 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Text="Preserved browser profiles" Style="{StaticResource TitleText}" FontSize="18" />
+            <TextBlock Grid.Row="0" Text="Preserved browser profiles" Style="{StaticResource TitleText}" FontSize="{DynamicResource StudioFontHeading}" />
             <TextBlock Grid.Row="1"
                        Text="Browser data kept when a streaming service was removed. Restore a profile to its original service, or permanently delete its saved sign-in and browser data."
-                       Style="{StaticResource BodyText}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,14" />
+                       Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,6,0,14" />
 
             <ScrollViewer Grid.Row="2" MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <TextBlock x:Name="EmptyText"
                                Text="No preserved browser profiles remain on disk."
-                               Style="{StaticResource BodyText}" FontSize="12"
+                               Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}"
                                Visibility="Collapsed" Margin="0,8,0,8" />
                     <ItemsControl x:Name="ProfilesList">
                         <ItemsControl.ItemTemplate>
@@ -38,16 +38,16 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                            <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{Binding DisplayOrigin}" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding DisplayOrigin}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                         </StackPanel>
                                         <Button Grid.Column="1" Content="Restore" Style="{StaticResource PrimaryButton}"
                                                 Tag="{Binding}" IsEnabled="{Binding CanRestore}"
-                                                Click="Restore_Click" Padding="10,6" MinHeight="30" FontSize="11" Margin="0,0,8,0"
+                                                Click="Restore_Click" Padding="10,6" MinHeight="30" FontSize="{DynamicResource StudioFontCaption}" Margin="0,0,8,0"
                                                 ToolTip="Restore this profile to its original service" />
-                                        <Button Grid.Column="2" Content="Delete permanently" Style="{StaticResource CommandButton}"
+                                        <Button Grid.Column="2" Content="Delete permanently" Style="{StaticResource DangerButton}"
                                                 Tag="{Binding}"
-                                                Click="Delete_Click" Padding="10,6" MinHeight="30" FontSize="11"
+                                                Click="Delete_Click" Padding="10,6" MinHeight="30" FontSize="{DynamicResource StudioFontCaption}"
                                                 ToolTip="Permanently delete saved sign-in and browser data for this profile" />
                                     </Grid>
                                 </Border>
@@ -57,7 +57,7 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <TextBlock Grid.Row="3" x:Name="ProblemText" Foreground="{DynamicResource DangerBrush}" FontSize="12" FontWeight="SemiBold"
+            <TextBlock Grid.Row="3" x:Name="ProblemText" Foreground="{DynamicResource DangerBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold"
                        TextWrapping="Wrap" MinHeight="18" Margin="0,10,0,0" />
 
             <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

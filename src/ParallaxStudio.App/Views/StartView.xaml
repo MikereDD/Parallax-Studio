@@ -20,7 +20,7 @@
                      VerticalAlignment="Center" />
             <StackPanel HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Width="440">
+                        MaxWidth="560">
                 <Border Width="88" Height="88"
                         Style="{StaticResource InsetBorder}"
                         Padding="16"
@@ -35,13 +35,13 @@
                            Margin="0,24,0,0" />
                 <TextBlock Text="Your screening room is ready."
                            Style="{StaticResource HeadlineText}"
-                           FontSize="25"
+                           FontSize="{DynamicResource StudioFontDisplay}"
                            TextAlignment="Center"
                            HorizontalAlignment="Center"
                            Margin="0,9,0,0" />
                 <TextBlock Text="Open a movie, drop a file anywhere in the window, or insert a Blu-ray or DVD."
                            Style="{StaticResource BodyText}"
-                           FontSize="12"
+                           FontSize="{DynamicResource StudioFontBody}"
                            TextAlignment="Center"
                            TextWrapping="Wrap"
                            HorizontalAlignment="Center"
@@ -63,7 +63,7 @@
                 </StackPanel>
                 <TextBlock Text="SPACE  Play / pause   •   F  Fullscreen   •   ← →  Seek"
                            Foreground="{DynamicResource TextMutedBrush}"
-                           FontSize="10"
+                           FontSize="{DynamicResource StudioFontCaption}"
                            TextAlignment="Center"
                            HorizontalAlignment="Center"
                            Margin="0,22,0,0" />

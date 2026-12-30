@@ -1,5 +1,20 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <FontFamily x:Key="StudioFontFamily">Segoe UI Variable Text</FontFamily>
-    <FontFamily x:Key="StudioDisplayFontFamily">Segoe UI Variable Display</FontFamily>
-    <sys:Double x:Key="StudioTextScale" xmlns:sys="clr-namespace:System;assembly=System.Runtime">1</sys:Double>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+    <!-- Standard text size. StudioAppearanceService.ApplyTypography replaces these for the chosen size and profile.
+         Nothing smaller than a caption. These fonts have no Medium weight in WPF, so small text is SemiBold. -->
+    <FontFamily x:Key="StudioFontFamily">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="StudioDisplayFontFamily">Segoe UI Variable Display, Segoe UI</FontFamily>
+    <FontFamily x:Key="StudioIconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="StudioMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
+    <sys:Double x:Key="StudioFontCaption">12</sys:Double>
+    <sys:Double x:Key="StudioFontBody">13</sys:Double>
+    <sys:Double x:Key="StudioFontEmphasis">14</sys:Double>
+    <sys:Double x:Key="StudioFontTitle">16</sys:Double>
+    <sys:Double x:Key="StudioFontHeading">20</sys:Double>
+    <sys:Double x:Key="StudioFontHeadline">24</sys:Double>
+    <sys:Double x:Key="StudioFontDisplay">28</sys:Double>
+    <sys:Double x:Key="StudioLineBody">19</sys:Double>
+    <sys:Double x:Key="StudioLineHeadline">32</sys:Double>
+    <sys:Double x:Key="StudioPlotMaxHeight">76</sys:Double>
+    <sys:Double x:Key="StudioTitleMaxHeight">81</sys:Double>
 </ResourceDictionary>

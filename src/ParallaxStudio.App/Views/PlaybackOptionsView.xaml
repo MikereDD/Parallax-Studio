@@ -20,8 +20,8 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Margin="0,0,10,0">
-                        <TextBlock Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding SecondaryText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap">
+                        <TextBlock Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SecondaryText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0" TextWrapping="Wrap">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Style.Triggers>
@@ -69,7 +69,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <ListBox Style="{StaticResource MediaListBox}" Tag="Audio tracks are still loading or were not reported by the disc." ItemsSource="{Binding AudioTracks}" ItemTemplate="{StaticResource TrackTemplate}" SelectionChanged="AudioTracks_SelectionChanged" AutomationProperties.Name="Audio tracks" />
-                    <TextBlock Grid.Row="1" Text="Switch audio streams without interrupting playback. Your current stream is marked ACTIVE." Style="{StaticResource BodyText}" FontSize="11" Margin="0,12,0,0" />
+                    <TextBlock Grid.Row="1" Text="Switch audio streams without interrupting playback. Your current stream is marked ACTIVE." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,12,0,0" />
                 </Grid>
             </TabItem>
             <TabItem Header="Subtitles">
@@ -116,12 +116,12 @@
                                     </Border.Style>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="64" />
+                                            <ColumnDefinition Width="Auto" MinWidth="72" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding TimeText}" Foreground="{DynamicResource AccentBrush}" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding TimeText}" Foreground="{DynamicResource AccentBrush}" FontFamily="{DynamicResource StudioMonoFontFamily}" FontSize="{DynamicResource StudioFontBody}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
                                         <Border Grid.Column="2" x:Name="NowBadge" Style="{StaticResource AccentBadgeBorder}" Visibility="Collapsed" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding StateText}" Style="{StaticResource AccentBadgeText}" />
                                         </Border>

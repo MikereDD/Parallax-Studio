@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using ParallaxStudio.App.Common;
+using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.Services;
 using ParallaxStudio.Core;
 using ParallaxStudio.Core.Enums;
@@ -47,7 +48,6 @@ public sealed partial class MainViewModel : ObservableObject
     private double _positionSeconds;
     private double _durationSeconds = 1;
     private bool _isTracksPanelOpen;
-    private bool _isFullscreen;
     private bool _isMuted;
     private bool _isScrubbing;
     private double _scrubPosition;
@@ -246,9 +246,12 @@ public sealed partial class MainViewModel : ObservableObject
         NextChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(1));
         ToggleOverviewCommand = new RelayCommand(() => IsOverviewExpanded = !IsOverviewExpanded);
         InitializeStreamingServiceCommands();
+        Presentation.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PresentationState.IsFullscreen)) OnPropertyChanged(nameof(IsFullscreen));
+        };
     }
 
-    public event EventHandler? ToggleFullscreenRequested;
     public event EventHandler? CinemaSettingsChanged;
     public event EventHandler? MediaPresentationChanged;
 
@@ -316,6 +319,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
     public IReadOnlyList<string> ThemeNames => StudioAppearanceService.Themes;
     public IReadOnlyList<string> TypographyNames => StudioAppearanceService.TypographyProfiles;
+    public IReadOnlyList<string> TextSizes => StudioAppearanceService.TextSizes;
     public IReadOnlyList<string> InterfaceDensities => StudioAppearanceService.InterfaceDensities;
     public IReadOnlyList<int> FullscreenControlTimeoutOptions { get; } = [2, 3, 4, 5, 8];
     public IReadOnlyList<int> SeekStepOptions { get; } = [5, 10, 15, 30];
@@ -488,6 +492,20 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    public string SelectedTextSize
+    {
+        get => _settings.TextSize;
+        set
+        {
+            var normalized = StudioAppearanceService.NormalizeTextSize(value);
+            if (_settings.TextSize == normalized) return;
+            _settings.TextSize = normalized;
+            StudioAppearanceService.ApplyTypography(_selectedTypography, normalized);
+            OnPropertyChanged();
+            QueueSettingsSave();
+        }
+    }
+
     public string PlayPauseText
     {
         get => _playPauseText;
@@ -525,8 +543,22 @@ public sealed partial class MainViewModel : ObservableObject
 
     public bool IsFullscreen
     {
-        get => _isFullscreen;
-        private set => SetProperty(ref _isFullscreen, value);
+        get => Presentation.IsFullscreen;
+    }
+
+    public PresentationState Presentation { get; } = new();
+
+    public PresentationLayout PresentationLayout
+    {
+        get => Presentation.Layout;
+        set
+        {
+            if (Presentation.Layout == value) return;
+            Presentation.Layout = value;
+            _settings.PresentationLayout = value.ToString();
+            OnPropertyChanged();
+            QueueSettingsSave();
+        }
     }
 
     public bool IsSettingsPanelOpen
@@ -702,6 +734,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         var loaded = await _settingsService.LoadAsync();
         CopySettings(loaded, _settings);
+        Presentation.Layout = PresentationState.ParseLayout(_settings.PresentationLayout);
         _volume = _settings.RememberVolume ? _settings.Volume : 68;
         _selectedTheme = _settings.ThemeName;
         _selectedTypography = _settings.TypographyProfile;
@@ -712,6 +745,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Volume));
         OnPropertyChanged(nameof(SelectedTheme));
         OnPropertyChanged(nameof(SelectedTypography));
+        OnPropertyChanged(nameof(SelectedTextSize));
         OnPropertyChanged(nameof(CinemaAutoExpand));
         OnPropertyChanged(nameof(RestoreSidebarWhenPlaybackStops));
         OnPropertyChanged(nameof(ShowSidebarWhenPaused));
@@ -2060,8 +2094,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsTracksPanelOpen = false;
         if (IsBluRayPanelOpen && IsBluRayTitleDiscoveryBusy) CancelBluRayTitleDiscovery();
         IsBluRayPanelOpen = false;
-        IsFullscreen = !IsFullscreen;
-        ToggleFullscreenRequested?.Invoke(this, EventArgs.Empty);
+        Presentation.ToggleFullscreen();
     }
 
     private void UpdateCinemaSidebarState()
@@ -2599,7 +2632,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static void CopySettings(AppSettings source, AppSettings destination)
     {
-        destination.SchemaVersion = Math.Max(6, source.SchemaVersion);
+        destination.SchemaVersion = Math.Max(AppSettings.CurrentSchemaVersion, source.SchemaVersion);
         destination.Volume = Math.Clamp(source.Volume, 0, 100);
         destination.LastOpenDirectory = source.LastOpenDirectory;
         destination.WindowWidth = source.WindowWidth;
@@ -2609,7 +2642,7 @@ public sealed partial class MainViewModel : ObservableObject
         destination.IsMaximized = source.IsMaximized;
         destination.ThemeName = string.IsNullOrWhiteSpace(source.ThemeName) ? "Dark Monochrome" : source.ThemeName;
         destination.TypographyProfile = string.IsNullOrWhiteSpace(source.TypographyProfile) ? "Cadence" : source.TypographyProfile;
-        destination.TextSize = string.IsNullOrWhiteSpace(source.TextSize) ? "Standard" : source.TextSize;
+        destination.TextSize = StudioAppearanceService.NormalizeTextSize(source.TextSize);
         destination.ReduceMotion = source.ReduceMotion;
         destination.InterfaceDensity = source.InterfaceDensity == "Compact" ? "Compact" : "Comfortable";
         destination.OnlineArtworkEnabled = source.OnlineArtworkEnabled;
@@ -2629,5 +2662,12 @@ public sealed partial class MainViewModel : ObservableObject
         destination.FullscreenCursorAutoHide = source.FullscreenCursorAutoHide;
         destination.EscapeExitsFullscreen = source.EscapeExitsFullscreen;
         destination.RememberWindowGeometry = source.RememberWindowGeometry;
+        destination.PresentationLayout = PresentationState.ParseLayout(source.PresentationLayout).ToString();
+        destination.MiniPlayerAlwaysOnTop = source.MiniPlayerAlwaysOnTop;
+        destination.MiniPlayerWidth = double.IsFinite(source.MiniPlayerWidth) ? Math.Clamp(source.MiniPlayerWidth, 320, 3840) : 480;
+        destination.MiniPlayerLeft = source.MiniPlayerLeft;
+        destination.MiniPlayerTop = source.MiniPlayerTop;
+        destination.MediaRevealEnabled = source.MediaRevealEnabled;
+        destination.MediaRevealSeconds = Math.Clamp(source.MediaRevealSeconds, 3, 20);
     }
 }

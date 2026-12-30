@@ -13,6 +13,9 @@
     <Color x:Key="AccentTextColor">#041311</Color>
     <Color x:Key="GlowColor">#167B81</Color>
     <Color x:Key="DangerColor">#F16E7B</Color>
+    <!-- Readable variants: small headings 4.5:1 on raised surfaces, control outlines 3:1. -->
+    <Color x:Key="EyebrowColor">#36A9C7</Color>
+    <Color x:Key="ControlBorderColor">#3F7B88</Color>
     <SolidColorBrush x:Key="WindowBrush" Color="{StaticResource WindowColor}" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="{StaticResource SurfaceRaisedColor}" />
@@ -27,6 +30,13 @@
     <SolidColorBrush x:Key="GlowBrush" Color="{StaticResource GlowColor}" />
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="AccentTextBrush" Color="{StaticResource AccentTextColor}" />
+    <!-- Meanings. Views and controls use these instead of choosing palette colors. -->
+    <SolidColorBrush x:Key="EyebrowBrush" Color="{StaticResource EyebrowColor}" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="{StaticResource ControlBorderColor}" />
+    <SolidColorBrush x:Key="FocusRingBrush" Color="{StaticResource AccentColor}" />
+    <!-- Surface for controls over video. Text stays readable even over pure white. -->
+    <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="{StaticResource WindowColor}" Opacity="0.86" />
+    <SolidColorBrush x:Key="OverlayBorderBrush" Color="{StaticResource TextColor}" Opacity="0.14" />
     <!-- Replace derived brushes with the palette, keeping all gradient stops in sync. -->
     <LinearGradientBrush x:Key="ShellBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="{StaticResource SurfaceColor}" Offset="0" />

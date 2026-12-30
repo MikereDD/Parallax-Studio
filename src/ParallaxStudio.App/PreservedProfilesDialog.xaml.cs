@@ -69,14 +69,12 @@ public partial class PreservedProfilesDialog : Window
     private async void Delete_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: PreservedServiceProfile profile }) return;
-        var confirm = MessageBox.Show(
-            this,
-            $"Permanently delete saved sign-in and browser data for \"{profile.DisplayName}\"? This cannot be undone.",
-            "Delete browser profile",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning,
-            MessageBoxResult.No);
-        if (confirm != MessageBoxResult.Yes) return;
+        if (!StudioMessageDialog.Confirm(
+                this,
+                "Delete browser profile?",
+                $"Saved sign-in and browser data for \"{profile.DisplayName}\" will be permanently deleted. This cannot be undone.",
+                "Delete permanently",
+                destructive: true)) return;
 
         ProblemText.Text = string.Empty;
         try

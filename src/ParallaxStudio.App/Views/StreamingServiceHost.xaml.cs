@@ -443,12 +443,10 @@ public partial class StreamingServiceHost : UserControl
         }
         catch
         {
-            MessageBox.Show(
+            StudioMessageDialog.Inform(
                 Window.GetWindow(this),
-                $"Open Microsoft's official WebView2 download page:{Environment.NewLine}{RuntimeDownloadUrl}",
                 "WebView2 Runtime",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                $"Open Microsoft's official WebView2 download page:{Environment.NewLine}{RuntimeDownloadUrl}");
         }
     }
 }
