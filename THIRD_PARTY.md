@@ -35,7 +35,15 @@ The application, DVD host and DVD probe are self-contained. Each includes the Mi
 
 ### Microsoft Edge WebView2 SDK
 
-Parallax Studio references the `Microsoft.Web.WebView2` NuGet package (`1.0.4370.26`, `WebView2Loader.dll` and managed `Microsoft.Web.WebView2.*` assemblies) to host user-configured streaming websites. The Microsoft Edge WebView2 Runtime itself is an external Windows component and is not bundled. Public packaging must include the WebView2 SDK license notice before any public release (public release remains blocked by `PX-A02`).
+The application folder contains the SDK files that host user-configured streaming websites.
+
+| | |
+| --- | --- |
+| Files | `WebView2Loader.dll`, `Microsoft.Web.WebView2.Core.dll`, `Microsoft.Web.WebView2.Wpf.dll`, `Microsoft.Web.WebView2.WinForms.dll` |
+| Version | NuGet package `Microsoft.Web.WebView2` `1.0.4370.26` |
+| License texts | `licenses/webview2/LICENSE.txt` (BSD-style, Microsoft Corporation) and `licenses/webview2/NOTICE.txt`, copied from that package |
+
+The Microsoft Edge WebView2 Runtime itself is a Windows component. It is not bundled, downloaded or installed.
 
 ## Not included in public builds
 

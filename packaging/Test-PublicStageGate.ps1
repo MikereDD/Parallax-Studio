@@ -87,6 +87,7 @@ $cases = @(
     @{ Name = 'DVD host launcher replaced by the DVD probe launcher'; Replace = 'dvd-host/ParallaxStudio.DvdPlaybackHost.exe'; From = (Join-Path $StageDir 'dvd-probe/ParallaxStudio.DvdProbe.exe'); Expect = 'IdentityMismatch' },
     @{ Name = 'Provider bytes appended to a packaged document'; Replace = 'README.md'; From = $readmeWithProvider; Expect = 'EmbeddedExecutable' },
     @{ Name = 'Packaged license text substituted'; Replace = 'licenses/mpv/LICENSE.GPL.txt'; From = (Join-Path $StageDir 'licenses/mpv/LICENSE.LGPL.txt'); Expect = 'IdentityMismatch' },
+    @{ Name = 'WebView2 SDK license removed'; Remove = 'licenses/webview2/LICENSE.txt'; From = $null; Expect = 'RequiredFileMissing' },
     @{ Name = 'Required DVD probe removed'; Remove = 'dvd-probe/ParallaxStudio.DvdProbe.exe'; From = $null; Expect = 'RequiredFileMissing' }
 )
 

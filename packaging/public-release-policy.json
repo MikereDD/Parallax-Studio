@@ -47,7 +47,8 @@
   ],
   "licenseDirectories": [
     { "source": "packaging/licenses/mpv", "target": "licenses/mpv" },
-    { "source": "packaging/licenses/dotnet-wpf", "target": "licenses/dotnet-wpf" }
+    { "source": "packaging/licenses/dotnet-wpf", "target": "licenses/dotnet-wpf" },
+    { "source": "packaging/licenses/webview2", "target": "licenses/webview2" }
   ],
   "runtimePackNotices": {
     "package": "microsoft.netcore.app.runtime.win-x64",
@@ -58,6 +59,9 @@
   "requiredFiles": [
     "ParallaxStudio.App.exe",
     "libmpv-2.dll",
+    "Microsoft.Web.WebView2.Core.dll",
+    "Microsoft.Web.WebView2.Wpf.dll",
+    "WebView2Loader.dll",
     "dvd-host/ParallaxStudio.DvdPlaybackHost.exe",
     "dvd-host/libmpv-2.dll",
     "dvd-probe/ParallaxStudio.DvdProbe.exe",
@@ -72,7 +76,9 @@
     "licenses/dotnet-runtime/LICENSE.TXT",
     "licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT",
     "licenses/dotnet-wpf/LICENSE.TXT",
-    "licenses/dotnet-wpf/THIRD-PARTY-NOTICES.TXT"
+    "licenses/dotnet-wpf/THIRD-PARTY-NOTICES.TXT",
+    "licenses/webview2/LICENSE.txt",
+    "licenses/webview2/NOTICE.txt"
   ],
   "prohibitedFileNames": [
     "libmmbd.staged",

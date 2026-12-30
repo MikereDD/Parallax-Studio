@@ -122,10 +122,10 @@ Root documents and license files come from the policy. `release-manifest.json` i
 Stage layout:
 
 ```text
-ParallaxStudio.App.exe, .NET runtime, WPF, libmpv-2.dll
+ParallaxStudio.App.exe, .NET runtime, WPF, WebView2 SDK files, libmpv-2.dll
 dvd-host\   ParallaxStudio.DvdPlaybackHost.exe, .NET runtime, libmpv-2.dll
 dvd-probe\  ParallaxStudio.DvdProbe.exe, .NET runtime, libmpv-2.dll
-licenses\   mpv, dotnet-runtime, dotnet-wpf
+licenses\   mpv, dotnet-runtime, dotnet-wpf, webview2
 LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, release-manifest.json
 ```
 
@@ -215,12 +215,14 @@ It then runs `New-PortableRelease.ps1` and `New-Installer.ps1` against a contami
 - Parallax Studio, `ParallaxStudio.DvdPlaybackHost` and `ParallaxStudio.DvdProbe`
 - the .NET 10 runtime and WPF (self-contained)
 - `libmpv-2.dll` (mpv `v0.41.0-1227-ge471496c5`, shinchiro/mpv-winbuild-cmake `20261021`)
+- the Microsoft Edge WebView2 SDK files (`Microsoft.Web.WebView2` `1.0.4370.26`): `WebView2Loader.dll` and the managed `Microsoft.Web.WebView2.*` assemblies, beside the application only. The gate requires them and their license
 
 **Not bundled, downloaded or installed:**
 
 | Component | Notes |
 | --- | --- |
 | MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD`. Title discovery works; protected Blu-ray playback does **not** currently work in public builds, because libbluray does not load LibMMBD without the development-only staged aliases (see `OPTICAL_MEDIA.md`). |
+| Microsoft Edge WebView2 Runtime | A Windows component. Without it, streaming services show an explanation with a download link, and everything else works |
 | libaacs, libbdplus | Not used by the public build |
 | libdvdcss | CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe` |
 
@@ -237,6 +239,7 @@ The portable build uses the same folder. Delete it manually for a completely cle
 - Parallax Studio is licensed under Apache-2.0 (`LICENSE.txt`).
 - The bundled libmpv is a third-party build. Upstream mpv's `Copyright`, `LICENSE.GPL` and `LICENSE.LGPL`, taken from the exact mpv commit, are shipped in `licenses\mpv`.
 - .NET runtime notices are copied from the runtime pack used by the publish. WPF notices are in `licenses\dotnet-wpf`.
+- The WebView2 SDK license and its third-party notice are in `licenses\webview2`, copied from the NuGet package used by the build.
 
 The license review of the libmpv build's statically linked libraries, and the matching source-availability obligations, are an **open release prerequisite** (see `ROADMAP.md`). This document does not claim that review is complete.
 
