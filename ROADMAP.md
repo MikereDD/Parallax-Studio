@@ -4,7 +4,7 @@ Parallax Studio uses its own version line. Development builds remain under the `
 
 ## Current milestone — v1.0-dev.5.11 WebView2 Streaming Services
 
-Status: targeted review corrections (`PX-511-R1`: `R1`–`R4` and Low findings `R5`–`R11`) implemented following `PX-511-REVIEW` (**ACCEPT WITH LIMITS**); independent review of the corrected candidate is pending.
+Status: closed as **ACCEPT WITH LIMITS**. The independent review of `464e969` (`PX-511-R1-REVIEW-464e969`) confirmed that the core defect in each of the findings `R1`–`R11` is corrected; CD accepted it on 2026-12-30 and authorized integration on local `main`. Private Forgejo synchronization and packaging each need separate owner authorization.
 
 - [x] Reusable, lazily initialized embedded WebView2 host (`StreamingServiceHost`) with missing-runtime and browser-crash fallback panels
 - [x] User-configurable **My Services** library (`services.json`, fail-closed on read failure) supporting add, edit (live-reloading active service), open, and remove by name and URL
@@ -14,14 +14,25 @@ Status: targeted review corrections (`PX-511-R1`: `R1`–`R4` and Low findings `
 - [x] Surface switching cancels pending native playback intents (including async optical-disc opens) and aborts on failed stop (`R3`); HTML5 fullscreen bridge, `F11`/`Esc` exit, and preserved themes/keyboard bindings
 - [x] Real WebView2 security and lifecycle regression checks in `Presentation.Tests` (`R4`)
 - [x] Owner demonstration confirmed **PASS** for authentication, DRM video, audio, playback controls, and session persistence across restart on **Prime Video**, **Netflix**, and **Hulu**
-- [ ] Independent verification of `PX-511-R1` corrections
+- [x] Independent verification of `PX-511-R1` corrections, with limits
 
 Remaining limitations:
 
 - Requires Microsoft Edge WebView2 Runtime on the host machine (native playback remains unaffected if absent)
 - Live DRM playback compatibility depends on each streaming provider's current WebView2/Edge EME policy; hardware-protected DRM surfaces (observed on Netflix) render black in OS screenshots while displaying video normally on screen
 - Browser profile storage uses the standard `%LOCALAPPDATA%\ParallaxStudio\services\<id>\` root (`AppPaths` / `SpecialFolder.LocalApplicationData`, same `REV-510-03` boundary)
+- A sign-in popup must open soon after the user's click. In testing 4 seconds worked and 7 seconds was blocked. The owner demonstrations predate this rule, so watch the next sign-in on each service
+- `services.json` and `preserved-services.json` store addresses exactly as entered, including any token in them
 - Public release remains **BLOCKED by PX-A02**
+
+Outstanding follow-ups from the independent review. None is fixed in this version:
+
+- [ ] `N1` (Low, regression from the `R3` correction): opening a service during a film does not save the current position first. Up to about 10 seconds of progress can be lost
+- [ ] `N2` (Low, older than the corrections): a file, stream or disc opened while a service is waiting for native playback to stop can leave both active
+- [ ] `N3` (Low, new code in the `R2` correction): if `preserved-services.json` is damaged, unreadable or locked, some saved profiles can no longer be restored, only deleted. The browser data itself is kept
+- [ ] `N4` (Low, regression from the `R5` correction): saving any edit to the open service, even only its name, returns it to its start page
+- [ ] `N5` (Low, tests): nothing protects the popup window's permission, navigation and external-scheme handlers, microphone denial, download blocking or the `F11` exit against future changes. The live test also uses a fixed port range and can fail when a port is taken
+- [ ] WebView2 packaging: the packaging gate does not require the WebView2 SDK license notice, so a package without it could pass. Add the license to the package and to `requiredFiles` in `packaging/public-release-policy.json`, and list the SDK as bundled in `docs/PACKAGING.md`. Packaging has not been run with the WebView2 files. Required before public release
 
 ## v1.0-dev.5.10 — Native network playback
 

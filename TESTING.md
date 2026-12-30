@@ -10,6 +10,13 @@ Covered automatically (`StreamingServicesChecks.cs`): HTTPS-by-default validatio
 
 Not covered automatically: live provider authentication, DRM playback (PlayReady/Widevine), audio output, and HTML5 fullscreen rendering inside real WebView2 Runtime. Owner demonstration on NETZACH verified **Prime Video**, **Netflix**, and **Hulu** for authentication, video, audio, playback controls, and session persistence across restart (all **PASS**; Netflix hardware DRM produces a black OS screenshot while playing normally on screen).
 
+Independent review of `464e969` on 2026-12-30: **ACCEPT WITH LIMITS**, accepted by CD. These are retained results, not new runs for this entry. Full evidence is recorded in `PX-511-R1-REVIEW-464e969`.
+
+- Release Presentation suite: the first unmodified run failed one group with a "file in use" error, most likely a port clash in the live WebView2 test. The closing run passed 813/813, and 40 of 40 repeats of the live group passed.
+- Mutations: all ten original faults (`M1`–`M10`) were detected by the intended assertion. Of 14 additional faults, seven were detected as intended, one was caught by an unrelated error, and six were missed: popup window permissions, navigation policy and external schemes, microphone access, downloads, and the `F11` exit. All six behaviors passed when checked directly.
+- `N1` to `N4` were reproduced by running the same checks on this candidate and, where it had the feature, on `5d15ac2`. `N1` and `N2` used the real view model with simulated playback.
+- Not tested in the review: provider sign-in, DRM, physical discs, a physical keyboard (including `F11` while the page has the keyboard), the confirmation before a permanent delete, and packaging. Debug, TMDB and Infrastructure results are the implementer's.
+
 ## Network playback
 
 ```powershell
