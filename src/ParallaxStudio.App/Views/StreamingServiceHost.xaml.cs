@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using ParallaxStudio.App.Presentation;
 using ParallaxStudio.Core;
 using ParallaxStudio.Core.Models;
 
@@ -41,10 +42,18 @@ public partial class StreamingServiceHost : UserControl
 
     public bool IsBrowserActive => _browser?.CoreWebView2 is not null;
 
-    public void SetFullscreenMode(bool isFullscreen)
+    /// <summary>The browser could not start or stopped. Its message needs the full window.</summary>
+    public event EventHandler? FailureShown;
+
+    /// <summary>Fullscreen shows only the page. The Mini Player has a smaller bar, beside the page and never on it.</summary>
+    public void SetShape(WindowShape shape)
     {
-        ServiceBar.Visibility = isFullscreen ? Visibility.Collapsed : Visibility.Visible;
+        ServiceBar.Visibility = shape == WindowShape.Normal ? Visibility.Visible : Visibility.Collapsed;
+        MiniBarFrame.Visibility = shape == WindowShape.Mini ? Visibility.Visible : Visibility.Collapsed;
+        RefreshAudioState();
     }
+
+    private void MiniBar_MuteRequested(object? sender, EventArgs e) => Mute_Click(this, new RoutedEventArgs());
 
     public async Task OpenServiceAsync(StreamingServiceEntry service, string profileDirectory)
     {
@@ -173,6 +182,7 @@ public partial class StreamingServiceHost : UserControl
         _popupBlockedOnCurrentPage = false;
         OriginText.Text = StreamingServiceUrl.DescribeOrigin(args.Uri);
         StatusDetailText.Text = "Loading...";
+        RefreshMiniBar();
     }
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
@@ -201,6 +211,7 @@ public partial class StreamingServiceHost : UserControl
     {
         if (_disposed || _browser?.CoreWebView2 is not { } core) return;
         OriginText.Text = StreamingServiceUrl.DescribeOrigin(core.Source);
+        RefreshMiniBar();
         RefreshNavigationButtons();
     }
 
@@ -277,7 +288,7 @@ public partial class StreamingServiceHost : UserControl
         {
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
                 DisposeActiveBrowser();
-                ShowBrowserFailure("The embedded browser stopped", "Reload the service to reconnect with its existing profile, or return to Cinema.");
+                ShowBrowserFailure("The embedded browser stopped", "Reload the service to reconnect with its existing profile, or close it.");
                 break;
 
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
@@ -295,12 +306,18 @@ public partial class StreamingServiceHost : UserControl
         HtmlFullscreenChanged?.Invoke(this, core.ContainsFullScreenElement);
     }
 
+    // The real site stays named, as in the full bar.
+    private void RefreshMiniBar() => MiniBar.ShowService(
+        string.Join(" · ", new[] { ServiceNameText.Text, OriginText.Text }.Where(text => !string.IsNullOrEmpty(text))),
+        _browser?.CoreWebView2?.IsMuted == true, MuteButton.IsEnabled);
+
     private void RefreshAudioState()
     {
         if (_disposed || _browser?.CoreWebView2 is not { } core)
         {
             AudioStateText.Text = "AUDIO: IDLE";
             MuteButton.IsEnabled = false;
+            RefreshMiniBar();
             return;
         }
 
@@ -311,6 +328,7 @@ public partial class StreamingServiceHost : UserControl
         AudioStateText.Text = !playing
             ? (muted ? "AUDIO: MUTED" : "AUDIO: IDLE")
             : (muted ? "AUDIO: MUTED" : "AUDIO: ACTIVE");
+        RefreshMiniBar();
     }
 
     private void RefreshNavigationButtons()
@@ -332,6 +350,7 @@ public partial class StreamingServiceHost : UserControl
         MissingWebView2Panel.Visibility = Visibility.Visible;
         StatusDetailText.Text = "WebView2 Runtime is not installed.";
         AudioStateText.Text = "AUDIO: UNAVAILABLE";
+        FailureShown?.Invoke(this, EventArgs.Empty);
     }
 
     private void ShowBrowserFailure(string title, string detail)
@@ -342,6 +361,7 @@ public partial class StreamingServiceHost : UserControl
         BrowserFailurePanel.Visibility = Visibility.Visible;
         StatusDetailText.Text = title;
         AudioStateText.Text = "AUDIO: UNAVAILABLE";
+        FailureShown?.Invoke(this, EventArgs.Empty);
     }
 
     private void DisposeActiveBrowser()

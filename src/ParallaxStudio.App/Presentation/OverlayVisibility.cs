@@ -28,6 +28,9 @@ public sealed class OverlayVisibility
     /// <summary>Keeps the top and bottom regions on screen, for people who do not want controls to hide.</summary>
     public bool KeepBars { get; set; }
 
+    /// <summary>A small window: both bars show and hide together, and there are no side regions.</summary>
+    public bool IsCompact { get; set; }
+
     public bool IsVisible(OverlayRegion region) => _visible[(int)region];
     public bool IsPinned(OverlayRegion region) => _pinned[(int)region];
 
@@ -73,13 +76,13 @@ public sealed class OverlayVisibility
             if (moved) _lastMove = now;
             if (p.Over is { } over)
             {
-                Reveal(over, now);
+                Use(over, now);
                 _resting = null;
             }
             else
             {
-                if (moved && RevealOnMovement) Reveal(p.Y < p.Height / 2 ? OverlayRegion.Top : OverlayRegion.Bottom, now);
-                RestAtEdge(p, now);
+                if (moved && RevealOnMovement) Use(p.Y < p.Height / 2 ? OverlayRegion.Top : OverlayRegion.Bottom, now);
+                if (!IsCompact) RestAtEdge(p, now);
             }
         }
         else
@@ -88,10 +91,16 @@ public sealed class OverlayVisibility
             _resting = null;
         }
 
-        foreach (var region in held) Reveal(region, now);
+        foreach (var region in held) Use(region, now);
         for (var i = 0; i < _visible.Length; i++)
             _visible[i] = _pinned[i] || (KeepBars && (OverlayRegion)i is OverlayRegion.Top or OverlayRegion.Bottom) ||
                 _lastUse[i] is { } used && now - used < IdleTime;
+    }
+
+    private void Use(OverlayRegion region, TimeSpan now)
+    {
+        Reveal(region, now);
+        if (IsCompact) Reveal(region == OverlayRegion.Top ? OverlayRegion.Bottom : OverlayRegion.Top, now);
     }
 
     private void RestAtEdge(OverlayPointer p, TimeSpan now)

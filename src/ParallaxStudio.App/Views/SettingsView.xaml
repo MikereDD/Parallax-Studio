@@ -137,6 +137,24 @@
                 </Border>
                 <Border Style="{StaticResource SettingsRowBorder}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Introduce what is playing" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="A short card with poster, title and plot when a film or disc starts. Press I to bring the information back." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding MediaRevealEnabled, Mode=TwoWay}" AutomationProperties.Name="Introduce what is playing"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Introduction time" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Seconds before the card fades. Pointing at it keeps it open." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ComboBox MinWidth="78" ItemsSource="{Binding MediaRevealSecondOptions}" SelectedItem="{Binding MediaRevealSeconds, Mode=TwoWay}" AutomationProperties.Name="Introduction time"/><TextBlock Text="s" Foreground="{DynamicResource TextMutedBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Mini Player always on top" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Also changed by the pin in the Mini Player." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding IsMiniPlayerOnTop, Mode=TwoWay}" AutomationProperties.Name="Mini Player always on top"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,16,0"><TextBlock Text="ESC exits fullscreen" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Escape first closes an open panel, then leaves fullscreen." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
                         <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EscapeExitsFullscreen, Mode=TwoWay}" AutomationProperties.Name="Escape exits fullscreen"/>
                     </Grid>

@@ -35,8 +35,10 @@ public sealed partial class MainViewModel
             if (!SetProperty(ref _activeStreamingService, value)) return;
             OnPropertyChanged(nameof(IsStreamingServiceActive));
             OnPropertyChanged(nameof(EmptyStateVisibility));
+            if (value is not null) Reveal.End();
             NotifyArrangement();
             MediaPresentationChanged?.Invoke(this, EventArgs.Empty);
+            LeaveMiniWithoutMedia();
         }
     }
 

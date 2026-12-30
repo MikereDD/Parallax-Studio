@@ -41,4 +41,7 @@ public interface IPlaybackService : IAsyncDisposable
     Task SelectChapterAsync(int chapterIndex, CancellationToken cancellationToken = default);
     Task LoadExternalSubtitleAsync(string path, CancellationToken cancellationToken = default);
     Task SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken = default);
+    /// <summary>Moves subtitles up by a percentage of the picture area while controls cover them; zero restores
+    /// the original position. Cosmetic: it never fails playback. DVDs play in their own process, which has no such command.</summary>
+    Task SetSubtitleLiftAsync(double percent, CancellationToken cancellationToken = default);
 }

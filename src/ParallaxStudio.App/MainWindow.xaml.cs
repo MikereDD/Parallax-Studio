@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.Interop;
@@ -42,13 +43,16 @@ public partial class MainWindow : Window
         StreamingServiceHost.HtmlFullscreenChanged += OnStreamingHtmlFullscreenChanged;
         StreamingServiceHost.FullscreenToggleRequested += (_, _) => _viewModel.ToggleFullscreenCommand.Execute(null);
         StreamingServiceHost.CloseRequested += (_, _) => _viewModel.CloseStreamingService();
+        StreamingServiceHost.FailureShown += (_, _) => LeaveMiniForMessage();
         StreamingServiceHost.StatusReported += (_, message) => _viewModel.ReportStreamingServiceStatus(message);
         DockedTopBar.Host = this;
         _overlays = new OverlayManager(this, Stage, viewModel);
         _overlays.PointerVisibilityChanged += visible => Cursor = VideoHost.Cursor = visible ? Cursors.Arrow : Cursors.None;
+        _overlays.SubtitleLiftChanged += viewModel.SetSubtitleLift;
         _viewModel.PropertyChanged += OnViewModelChanged;
         IsVisibleChanged += (_, _) => RefreshPresentation();
         Activated += (_, _) => KeepKeyboard();
+        SizeChanged += (_, _) => { if (_viewModel.IsMiniPlayer) FitCaption(); };
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
@@ -87,7 +91,7 @@ public partial class MainWindow : Window
     private async void OnStreamingServiceActivationRequested(object? sender, StreamingServiceActivationEventArgs e)
     {
         UpdateVideoSurfaceVisibility();
-        StreamingServiceHost.SetFullscreenMode(_viewModel.IsFullscreen);
+        StreamingServiceHost.SetShape(_viewModel.Presentation.Shape);
         await StreamingServiceHost.OpenServiceAsync(e.Service, e.ProfileDirectory);
     }
 
@@ -99,7 +103,8 @@ public partial class MainWindow : Window
 
     private void OnStreamingHtmlFullscreenChanged(object? sender, bool isHtmlFullscreen)
     {
-        if (!_viewModel.IsStreamingServiceActive) return;
+        // In the Mini Player the page's own fullscreen fills the small window, which is what is wanted there.
+        if (!_viewModel.IsStreamingServiceActive || _viewModel.IsMiniPlayer) return;
         _viewModel.SetFullscreen(isHtmlFullscreen);
     }
 
@@ -132,6 +137,7 @@ public partial class MainWindow : Window
         _viewModel.StreamingServiceClosed -= OnStreamingServiceClosed;
         StreamingServiceHost.DisposeHost();
 
+        if (_viewModel.IsMiniPlayer) CaptureMini();
         if (_viewModel.RememberWindowGeometry)
         {
             var normal = _presentation.NormalPlacement;
@@ -148,26 +154,59 @@ public partial class MainWindow : Window
 
     private void OnWindowShapeChanged(object? sender, WindowShapeChangedEventArgs e)
     {
-        if (e.Current == WindowShape.Fullscreen) EnterFullscreen();
-        else if (e.Previous == WindowShape.Fullscreen) ExitFullscreen();
+        if (e.Previous == WindowShape.Mini) CaptureMini();
+        var mini = e.Current == WindowShape.Mini;
+        VideoHost.IsPointerPassedOn = mini;
+        if (e.Current == WindowShape.Fullscreen) _presentation.EnterFullscreen(e.Previous);
+        else if (mini) EnterMini(e.Previous);
+        else
+        {
+            if (e.Previous == WindowShape.Fullscreen && _viewModel.IsStreamingServiceActive) _ = StreamingServiceHost.ExitHtmlFullscreenAsync();
+            _presentation.ReturnToNormal();
+        }
+
+        FitCaption();
+        AfterShapeChange(e.Current);
     }
 
-    private void EnterFullscreen()
+    // The whole picture moves the Mini Player, except its lower edge: Windows looks for the title bar before
+    // the lower resize border. Buttons are excepted where they are declared.
+    private void FitCaption()
     {
-        _presentation.EnterFullscreen();
-        AfterShapeChange(fullscreen: true);
+        var chrome = WindowChrome.GetWindowChrome(this);
+        chrome.CaptionHeight = _viewModel.IsMiniPlayer ? Math.Max(0, Height - chrome.ResizeBorderThickness.Top - chrome.ResizeBorderThickness.Bottom) : 54;
     }
 
-    private void ExitFullscreen()
+    private void CaptureMini()
     {
-        if (_viewModel.IsStreamingServiceActive) _ = StreamingServiceHost.ExitHtmlFullscreenAsync();
-        _presentation.ReturnToNormal();
-        AfterShapeChange(fullscreen: false);
+        var (place, length) = _presentation.MiniPlacement;
+        _viewModel.CaptureMiniPlacement(place, length);
     }
 
-    private void AfterShapeChange(bool fullscreen)
+    private void EnterMini(WindowShape previous)
     {
-        StreamingServiceHost.SetFullscreenMode(fullscreen);
+        var settings = _viewModel.GetWindowSettings();
+        Point? place = settings.MiniPlayerLeft is double left && settings.MiniPlayerTop is double top ? new Point(left, top) : null;
+        var (aspect, extra) = MiniShape();
+        _presentation.EnterMini(previous, aspect, extra, settings.MiniPlayerWidth, place, settings.MiniPlayerAlwaysOnTop);
+    }
+
+    // Beside a service page a few pixels stay free, because the page would otherwise take the window's edges.
+    private const double ServiceEdge = 5;
+
+    // The shape of a provider's picture is not known, and the page is not asked for it.
+    private (double Aspect, double Extra) MiniShape() => _viewModel.IsStreamingServiceActive
+        ? (MiniPlayerGeometry.DefaultAspect, MiniPlayerBar.BarHeight + ServiceEdge - 2 * ServiceEdge / MiniPlayerGeometry.DefaultAspect)
+        : (_viewModel.DisplayAspect, 0);
+
+    private void LeaveMiniForMessage()
+    {
+        if (_viewModel.IsMiniPlayer && _viewModel.IsStreamingServiceActive) _viewModel.ToggleMiniPlayer();
+    }
+
+    private void AfterShapeChange(WindowShape shape)
+    {
+        StreamingServiceHost.SetShape(shape);
         RefreshPresentation();
         // One pass now, so the video takes its new place without a frame in the old one.
         UpdateLayout();
@@ -182,6 +221,13 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName is nameof(MainViewModel.IsOverlayPresentation) or nameof(MainViewModel.IsSidePanelVisible) or nameof(MainViewModel.IsSettingsPanelOpen) or nameof(MainViewModel.HasNotice))
             RefreshPresentation();
+        if (e.PropertyName == nameof(MainViewModel.HasNotice) && _viewModel.HasNotice) LeaveMiniForMessage();
+        else if (e.PropertyName == nameof(MainViewModel.DisplayAspect) && _viewModel.IsMiniPlayer && !_viewModel.IsStreamingServiceActive) _presentation.ReshapeMini(_viewModel.DisplayAspect, 0);
+        else if (e.PropertyName == nameof(MainViewModel.IsMiniPlayerOnTop) && _viewModel.IsMiniPlayer)
+        {
+            _presentation.SetMiniOnTop(_viewModel.IsMiniPlayerOnTop);
+            _overlays.BringToFront();
+        }
     }
 
     /// <summary>
@@ -195,7 +241,8 @@ public partial class MainWindow : Window
         try
         {
             var fullscreen = _viewModel.IsFullscreen;
-            var docked = !_viewModel.IsOverlayPresentation && !fullscreen;
+            var mini = _viewModel.IsMiniPlayer;
+            var docked = !_viewModel.IsOverlayPresentation && !fullscreen && !mini;
             var basic = _viewModel.PresentationLayout == PresentationLayout.Basic && !_viewModel.IsStreamingServiceActive;
             static Visibility When(bool condition) => condition ? Visibility.Visible : Visibility.Collapsed;
 
@@ -212,14 +259,15 @@ public partial class MainWindow : Window
             SidePanel.Margin = new Thickness(0, 14, 14, basic ? 0 : 14);
             SettingsHeader.Visibility = When(settings);
             SidePanelHost.Content = !panel ? null : settings ? _settings ??= new SettingsView() : _panel;
-            Stage.Margin = docked && basic ? new Thickness(14, 14, 14, 0) : docked && panel ? new Thickness(0, 0, 14, 0) : default;
+            Stage.Margin = docked && basic ? new Thickness(14, 14, 14, 0) : docked && panel ? new Thickness(0, 0, 14, 0)
+                : mini && _viewModel.IsStreamingServiceActive ? new Thickness(ServiceEdge, 0, ServiceEdge, ServiceEdge) : default;
 
             VideoHost.ResizableWindow = docked || fullscreen || WindowState != WindowState.Normal ? 0 : new WindowInteropHelper(this).Handle;
             UpdateVideoSurfaceVisibility();
         }
         finally { _arranging = false; }
 
-        _overlays.SetActive(_viewModel.IsOverlayPresentation);
+        _overlays.SetActive(_viewModel.IsOverlayPresentation, _viewModel.IsMiniPlayer);
         KeepKeyboard();
     }
 
@@ -280,6 +328,7 @@ public partial class MainWindow : Window
         if (e.Key == Key.Escape && (DockedTopBar.CloseMenu() || _overlays.CloseMenu())) return true;
         if (_viewModel.IsStreamingServiceActive)
         {
+            if (_viewModel.IsMiniPlayer) return e.Key is Key.Escape or Key.P && _viewModel.ToggleMiniPlayer();
             if (!_viewModel.IsFullscreen || (e.Key != Key.F11 && (e.Key != Key.Escape || !_viewModel.EscapeExitsFullscreen)))
                 return e.Key == Key.Escape && _viewModel.TryStepBack();
             _viewModel.ToggleFullscreenCommand.Execute(null);
@@ -293,7 +342,7 @@ public partial class MainWindow : Window
         return true;
     }
 
-    private const int WmGetMinMaxInfo = 0x0024;
+    private const int WmGetMinMaxInfo = 0x0024, WmSizing = 0x0214, WmCaptionDoubleClick = 0x00A3;
 
     private nint WindowProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
@@ -302,6 +351,21 @@ public partial class MainWindow : Window
             ApplyMonitorLimits(hwnd, lParam, _viewModel.IsFullscreen);
             handled = true;
         }
+        else if (msg == WmSizing && _viewModel.IsMiniPlayer)
+        {
+            var sides = Marshal.PtrToStructure<NativeSides>(lParam);
+            var limited = _presentation.LimitMiniResize((int)wParam, new Rect(sides.Left, sides.Top, Math.Max(1, sides.Right - sides.Left), Math.Max(1, sides.Bottom - sides.Top)));
+            Marshal.StructureToPtr(new NativeSides { Left = (int)limited.Left, Top = (int)limited.Top, Right = (int)limited.Right, Bottom = (int)limited.Bottom }, lParam, false);
+            handled = true;
+            return 1;
+        }
+        else if (msg == WmCaptionDoubleClick && _viewModel.IsMiniPlayer)
+        {
+            // The picture counts as title bar here. A double click means what it means everywhere else.
+            if (_viewModel.DoubleClickFullscreen && !_viewModel.IsStreamingServiceActive) _viewModel.ToggleFullscreenCommand.Execute(null);
+            handled = true;
+        }
+
         return nint.Zero;
     }
 
@@ -324,6 +388,15 @@ public partial class MainWindow : Window
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSides
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 
     [StructLayout(LayoutKind.Sequential)]

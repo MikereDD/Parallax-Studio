@@ -47,14 +47,14 @@ public sealed partial class MainViewModel
 
     /// <summary>Controls float over the video instead of surrounding it. Never over a provider's page.</summary>
     public bool IsOverlayPresentation =>
-        !IsStreamingServiceActive && (IsFullscreen || (PresentationLayout == PresentationLayout.Immersive && HasActiveMedia));
+        !IsStreamingServiceActive && (IsFullscreen || IsMiniPlayer || (PresentationLayout == PresentationLayout.Immersive && HasActiveMedia));
 
     /// <summary>Whether the docked side panel is shown. Basic keeps it open; Immersive only while something in it is wanted.</summary>
-    public bool IsSidePanelVisible => IsStreamingServiceActive
+    public bool IsSidePanelVisible => !IsMiniPlayer && (IsStreamingServiceActive
         ? IsSettingsPanelOpen
         : PresentationLayout == PresentationLayout.Basic
             ? !IsCinemaSidebarHidden || IsOptionsOpen
-            : IsOptionsOpen;
+            : IsOptionsOpen);
 
     public SidePage SidePage
     {
@@ -125,6 +125,7 @@ public sealed partial class MainViewModel
         Presentation.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(PresentationState.IsFullscreen)) OnPropertyChanged(nameof(IsFullscreen));
+            else if (e.PropertyName == nameof(PresentationState.IsMini)) OnPropertyChanged(nameof(IsMiniPlayer));
             else if (e.PropertyName == nameof(PresentationState.Layout))
             {
                 OnPropertyChanged(nameof(PresentationLayout));
@@ -140,6 +141,7 @@ public sealed partial class MainViewModel
     {
         OnPropertyChanged(nameof(IsOverlayPresentation));
         OnPropertyChanged(nameof(IsSidePanelVisible));
+        OnPropertyChanged(nameof(CanUseMiniPlayer));
     }
 
     private void OnSideFlagChanged(bool open, bool isMine, SidePage page)
@@ -192,9 +194,10 @@ public sealed partial class MainViewModel
         if (!IsOptionsOpen) SelectSidePage(_lastTracksPage);
     }
 
-    /// <summary>One step back for Escape: settings first, then a side region that is not pinned.</summary>
+    /// <summary>One step back for Escape: out of the Mini Player, or settings, a side region that is not pinned, the introduction.</summary>
     public bool TryStepBack()
     {
+        if (IsMiniPlayer) return ToggleMiniPlayer();
         if (IsSettingsPanelOpen)
         {
             IsSettingsPanelOpen = false;
@@ -208,8 +211,14 @@ public sealed partial class MainViewModel
             return true;
         }
 
-        if (!IsInfoOpen || IsInfoPinned) return false;
-        IsInfoOpen = false;
+        if (IsInfoOpen && !IsInfoPinned)
+        {
+            IsInfoOpen = false;
+            return true;
+        }
+
+        if (!Reveal.IsVisible) return false;
+        Reveal.End();
         return true;
     }
 

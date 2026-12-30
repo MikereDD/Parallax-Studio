@@ -1,0 +1,19 @@
+<UserControl x:Class="ParallaxStudio.App.Views.MiniPlayerBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
+    <!-- Top of the Mini Player: what is playing, always on top, back, close. Floating over video, docked above a service. -->
+    <Grid x:Name="Root" Height="44" Background="Transparent" MouseLeftButtonDown="Root_MouseLeftButtonDown">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name="TitleText" Text="{Binding MediaTitle}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="12,0,8,0" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button x:Name="MuteButton" Content="&#xE767;" Style="{StaticResource BarIconButton}" Visibility="Collapsed" Click="Mute_Click" ToolTip="Mute or unmute service" AutomationProperties.Name="Mute or unmute service" />
+            <ToggleButton IsChecked="{Binding IsMiniPlayerOnTop, Mode=TwoWay}" Style="{StaticResource PinButton}" ToolTip="Always on top" AutomationProperties.Name="Always on top" />
+            <Button Content="&#xE73F;" Style="{StaticResource BarIconButton}" Command="{Binding ToggleMiniPlayerCommand}" ToolTip="Back to the full window (P)" AutomationProperties.Name="Back to the full window" />
+            <Button Content="&#xE8BB;" Style="{StaticResource BarIconButton}" Command="{Binding CloseMiniPlayerCommand}" ToolTip="Stop and close the Mini Player" AutomationProperties.Name="Stop and close the Mini Player" />
+        </StackPanel>
+    </Grid>
+</UserControl>

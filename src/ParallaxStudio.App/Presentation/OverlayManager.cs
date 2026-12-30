@@ -26,9 +26,13 @@ public sealed class OverlayManager : IDisposable
     private readonly MainViewModel _viewModel;
     private readonly DispatcherTimer _timer;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly OverlayWindow?[] _windows = new OverlayWindow?[4];
+    // Four regions, and the two bars of the Mini Player after them.
+    private readonly OverlayWindow?[] _windows = new OverlayWindow?[6];
     private OverlayWindow? _notice;
+    private OverlayWindow? _reveal;
     private bool _active;
+    private bool _mini;
+    private double _subtitleLift;
     private bool _syncing;
     private bool _keyboardInUse;
 
@@ -55,40 +59,55 @@ public sealed class OverlayManager : IDisposable
 
     internal bool IsActive => _active;
     internal event Action<bool>? PointerVisibilityChanged;
+
+    /// <summary>How much of the picture the lower bar covers, in percent. Zero when it is hidden.</summary>
+    internal event Action<double>? SubtitleLiftChanged;
     private bool _pointerVisible = true;
 
-    internal OverlayWindow? WindowFor(OverlayRegion region) => _windows[(int)region];
+    internal OverlayWindow? WindowFor(OverlayRegion region) => !_mini ? _windows[(int)region]
+        : region is OverlayRegion.Top or OverlayRegion.Bottom ? _windows[4 + (int)region] : null;
     internal OverlayWindow? Notice => _notice;
+    internal OverlayWindow? RevealCard => _reveal;
     private TimeSpan Now => _clock.Elapsed;
 
     public void ApplySettings()
     {
         Rules.IdleTime = TimeSpan.FromSeconds(_viewModel.FullscreenControlsAutoHideSeconds);
         Rules.RevealOnMovement = _viewModel.FullscreenShowControlsOnMouseMove;
-        Rules.KeepBars = !_viewModel.FullscreenHideTransport;
+        Rules.KeepBars = !_viewModel.FullscreenHideTransport && !_mini;
         if (_active) RevealBars();
     }
 
-    public void SetActive(bool active)
+    /// <param name="mini">The Mini Player has its own two bars. Side regions wait for the way back.</param>
+    public void SetActive(bool active, bool mini)
     {
         active &= _owner.IsVisible && _owner.WindowState != WindowState.Minimized;
-        if (active == _active) return;
+        if (active == _active && mini == _mini) return;
+        if (_active) Deactivate();
+        _mini = Rules.IsCompact = mini;
+        ApplySettings();
         _active = active;
-        if (active)
+        if (!active) return;
+        RevealBars();
+        if (!mini)
         {
-            RevealBars();
             // Regions that were open, for example before minimizing, come back with their pins.
             if (_viewModel.IsInfoOpen) Rules.SetPinned(OverlayRegion.Left, _viewModel.IsInfoPinned, Now);
             if (_viewModel.IsOptionsOpen) Rules.SetPinned(OverlayRegion.Right, _viewModel.IsOptionsPinned, Now);
-            _timer.Start();
-            Tick();
-            return;
         }
 
+        _timer.Start();
+        Tick();
+    }
+
+    private void Deactivate()
+    {
         _timer.Stop();
+        _active = false;
         Rules.Reset();
         foreach (var window in All()) HideAtOnce(window);
         SetPointerVisible(true);
+        UpdateSubtitleLift();
     }
 
     /// <summary>Shows where the controls are, for example after entering fullscreen.</summary>
@@ -111,17 +130,19 @@ public sealed class OverlayManager : IDisposable
         var (width, height) = (_stage.ActualWidth, _stage.ActualHeight);
         if (width < 1 || height < 1) return;
         var scale = (double)_owner.FindResource("StudioTextScale");
+        if (_mini)
+        {
+            PlaceAt(WindowFor(OverlayRegion.Top), origin, 0, 0, width, null);
+            PlaceAt(WindowFor(OverlayRegion.Bottom), origin, 0, height - (WindowFor(OverlayRegion.Bottom)?.ActualHeight ?? 0), width, null);
+            PlaceAt(_notice, origin, 0, (height - (_notice?.ActualHeight ?? 0)) / 2, width, null);
+            return;
+        }
+
         var barHeight = WindowFor(OverlayRegion.Bottom) is { ActualHeight: > 1 } bar ? bar.ActualHeight : 110;
         var topHeight = WindowFor(OverlayRegion.Top) is { ActualHeight: > 1 } top ? top.ActualHeight : 54;
         var sideTop = topHeight + 16;
         var sideHeight = Math.Max(160, height - sideTop - barHeight - Gap - 16);
-        void Put(OverlayWindow? window, double x, double y, double w, double? h)
-        {
-            if (window is null) return;
-            (window.Left, window.Top, window.Width) = (origin.X + x, origin.Y + y, Math.Max(80, w));
-            if (h is { } fixedHeight) window.Height = fixedHeight;
-            window.ResizableWindow = _viewModel.IsFullscreen || _owner.WindowState != WindowState.Normal ? 0 : new WindowInteropHelper(_owner).Handle;
-        }
+        void Put(OverlayWindow? window, double x, double y, double w, double? h) => PlaceAt(window, origin, x, y, w, h);
 
         Put(WindowFor(OverlayRegion.Top), 0, 0, width, null);
         Put(WindowFor(OverlayRegion.Bottom), Gap, height - barHeight - Gap, width - 2 * Gap, null);
@@ -132,6 +153,18 @@ public sealed class OverlayManager : IDisposable
         Put(WindowFor(OverlayRegion.Right), width - optionsWidth - Gap, sideTop, optionsWidth, Math.Min(sideHeight, 600 * scale));
         var noticeWidth = Math.Min(620 * scale, width - 2 * Gap);
         Put(_notice, (width - noticeWidth) / 2, height - barHeight - Gap - 12 - (_notice?.ActualHeight ?? 0), noticeWidth, null);
+        if (_reveal is not null) _reveal.MaxHeight = sideHeight;
+        Put(_reveal, Gap, sideTop, Math.Min(RevealWidth * scale, width - 2 * Gap), null);
+    }
+
+    private const double RevealWidth = 520;
+
+    private void PlaceAt(OverlayWindow? window, Point origin, double x, double y, double width, double? height)
+    {
+        if (window is null) return;
+        (window.Left, window.Top, window.Width) = (origin.X + x, origin.Y + y, Math.Max(80, width));
+        if (height is { } fixedHeight) window.Height = fixedHeight;
+        window.ResizableWindow = _viewModel.IsFullscreen || _owner.WindowState != WindowState.Normal ? 0 : new WindowInteropHelper(_owner).Handle;
     }
 
     /// <summary>Moves the keyboard into a region, revealing it first.</summary>
@@ -154,8 +187,8 @@ public sealed class OverlayManager : IDisposable
     {
         if (!_active) return false;
         var order = new List<OverlayRegion?> { null, OverlayRegion.Bottom, OverlayRegion.Top };
-        if (_viewModel.IsInfoOpen) order.Add(OverlayRegion.Left);
-        if (_viewModel.IsOptionsOpen) order.Add(OverlayRegion.Right);
+        if (!_mini && _viewModel.IsInfoOpen) order.Add(OverlayRegion.Left);
+        if (!_mini && _viewModel.IsOptionsOpen) order.Add(OverlayRegion.Right);
         OverlayRegion? current = Enum.GetValues<OverlayRegion>().Where(r => WindowFor(r) is { IsKeyboardFocusWithin: true }).Select(r => (OverlayRegion?)r).FirstOrDefault();
         var next = order[(order.IndexOf(current) + (backwards ? order.Count - 1 : 1)) % order.Count];
         if (next is { } region) return FocusRegion(region);
@@ -180,11 +213,19 @@ public sealed class OverlayManager : IDisposable
         // A dialog disables these windows. Nothing may move in front of it or fade under it.
         if (!_active || ComponentDispatcher.IsThreadModal) return;
 
-        Rules.Update(Now, LocatePointer(), HeldRegions());
-        Sync(OverlayRegion.Left, _viewModel.IsInfoOpen, open => _viewModel.IsInfoOpen = open);
-        Sync(OverlayRegion.Right, _viewModel.IsOptionsOpen, open => { if (open) _viewModel.OpenOptions(); else _viewModel.CloseOptionsCommand.Execute(null); });
-        foreach (var region in Enum.GetValues<OverlayRegion>()) Present(region, Rules.IsVisible(region));
+        Rules.Update(Now, LocatePointer(out var isOnReveal), HeldRegions());
+        if (!_mini)
+        {
+            Sync(OverlayRegion.Left, _viewModel.IsInfoOpen, open => _viewModel.IsInfoOpen = open);
+            Sync(OverlayRegion.Right, _viewModel.IsOptionsOpen, open => { if (open) _viewModel.OpenOptions(); else _viewModel.CloseOptionsCommand.Execute(null); });
+        }
+
+        _viewModel.Reveal.Update(Now, _viewModel.GetRevealFacts(isOnReveal, hasRoom: !_viewModel.IsOptionsOpen || HasRoomForTwo(RevealWidth)));
+        PresentReveal();
+        foreach (var region in Enum.GetValues<OverlayRegion>())
+            if (!_mini || region is OverlayRegion.Top or OverlayRegion.Bottom) Present(region, Rules.IsVisible(region));
         PresentNotice();
+        UpdateSubtitleLift();
         SetPointerVisible(!(_viewModel.FullscreenCursorAutoHide && Rules.IsQuiet(Now)));
     }
 
@@ -201,11 +242,13 @@ public sealed class OverlayManager : IDisposable
 
     private void MakeRoomFor(OverlayRegion region)
     {
-        var scale = (double)_owner.FindResource("StudioTextScale");
-        if (_stage.ActualWidth >= 800 * scale + 3 * Gap) return;
+        if (HasRoomForTwo(400)) return;
         if (region == OverlayRegion.Left) _viewModel.CloseOptionsCommand.Execute(null);
         else _viewModel.IsInfoOpen = false;
     }
+
+    private bool HasRoomForTwo(double left) =>
+        _stage.ActualWidth >= (left + (_viewModel.IsSettingsPanelOpen ? 480 : 400)) * (double)_owner.FindResource("StudioTextScale") + 3 * Gap;
 
     private HashSet<OverlayRegion> HeldRegions()
     {
@@ -220,18 +263,21 @@ public sealed class OverlayManager : IDisposable
         if (WindowFor(OverlayRegion.Top)?.View is TopBar { IsMenuOpen: true }) held.Add(OverlayRegion.Top);
         if (_viewModel.IsScrubbing) held.Add(OverlayRegion.Bottom);
         // Settings are read and changed at leisure, and a disc scan reports into its page.
+        if (_mini) return held;
         if (_viewModel.IsSettingsPanelOpen || (_viewModel.IsBluRayPanelOpen && _viewModel.IsBluRayTitleDiscoveryBusy)) held.Add(OverlayRegion.Right);
         return held;
     }
 
-    private OverlayPointer? LocatePointer()
+    private OverlayPointer? LocatePointer(out bool isOnReveal)
     {
+        isOnReveal = false;
         if (PointerSource() is not { } pointer || PresentationSource.FromVisual(_stage) is null) return null;
         OverlayRegion? over = null;
         foreach (var region in Enum.GetValues<OverlayRegion>())
             if (WindowFor(region) is { IsShown: true } window && window.Handle == pointer.Window) over = region;
         var isNotice = _notice is { IsShown: true } && _notice.Handle == pointer.Window;
-        if (over is null && !isNotice && pointer.Window != new WindowInteropHelper(_owner).Handle) return null;
+        isOnReveal = _reveal is { IsShown: true } && _reveal.Handle == pointer.Window;
+        if (over is null && !isNotice && !isOnReveal && pointer.Window != new WindowInteropHelper(_owner).Handle) return null;
         var position = _stage.PointFromScreen(pointer.Position);
         return new(position.X, position.Y, _stage.ActualWidth, _stage.ActualHeight, over);
     }
@@ -244,7 +290,7 @@ public sealed class OverlayManager : IDisposable
             return;
         }
 
-        var window = _windows[(int)region] ??= Create(region);
+        var window = _windows[(int)region + (_mini ? 4 : 0)] ??= Create(region);
         if (region == OverlayRegion.Right) ShowOptions(window);
         if (window.IsShown) return;
         Show(window);
@@ -254,10 +300,39 @@ public sealed class OverlayManager : IDisposable
     {
         var host = (ContentControl)window.View;
         var settings = _viewModel.IsSettingsPanelOpen;
-        if (settings == host.Content is SettingsView && host.Content is not null) return;
+        var showsSettings = host.Content is SettingsView;
+        if (host.Content is not null && settings == showsSettings) return;
         host.Content = settings ? new SettingsView() : new PlaybackOptionsView { ShowsInfo = false };
         window.SetHeader(settings ? "Settings" : "Playback options");
         Place();
+    }
+
+    private void PresentReveal()
+    {
+        if (!_viewModel.Reveal.IsVisible)
+        {
+            if (_reveal is { IsShown: true }) Hide(_reveal);
+            return;
+        }
+
+        _reveal ??= Prepare(new OverlayWindow("Now playing", new MediaRevealView(), new Vector(-12, 0))
+        {
+            SizeToContent = SizeToContent.Height,
+            FadeIn = TimeSpan.FromMilliseconds(320),
+            FadeOut = TimeSpan.FromMilliseconds(480)
+        });
+        if (!_reveal.IsShown) Show(_reveal);
+    }
+
+    private void UpdateSubtitleLift()
+    {
+        var bar = _active ? WindowFor(OverlayRegion.Bottom) : null;
+        var covered = bar is { IsShown: true } && _stage.ActualHeight > 1
+            ? Math.Min(60, (bar.ActualHeight + (_mini ? 4 : Gap + 8)) / _stage.ActualHeight * 100)
+            : 0;
+        if (Math.Abs(covered - _subtitleLift) < 0.5 && covered > 0 == _subtitleLift > 0) return;
+        _subtitleLift = covered;
+        SubtitleLiftChanged?.Invoke(covered);
     }
 
     private void PresentNotice()
@@ -275,6 +350,17 @@ public sealed class OverlayManager : IDisposable
     private OverlayWindow Create(OverlayRegion region)
     {
         OverlayWindow window;
+        if (_mini)
+        {
+            window = region == OverlayRegion.Top
+                ? new OverlayWindow("Mini Player", new MiniPlayerBar { Host = _owner }, new Vector(0, -8)) { SizeToContent = SizeToContent.Height }
+                : new OverlayWindow("Playback controls", new TransportBar { IsCompact = true }, new Vector(0, 8)) { SizeToContent = SizeToContent.Height };
+            window.Surface.CornerRadius = default;
+            window.Surface.BorderThickness = default;
+            window.Surface.Padding = region == OverlayRegion.Top ? default : new Thickness(4);
+            return Prepare(window);
+        }
+
         switch (region)
         {
             case OverlayRegion.Top:
@@ -351,7 +437,7 @@ public sealed class OverlayManager : IDisposable
         if (window.IsVisible) SetWindowPos(window.Handle, 0, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
     }
 
-    private IEnumerable<OverlayWindow> All() => _windows.Append(_notice).OfType<OverlayWindow>();
+    private IEnumerable<OverlayWindow> All() => _windows.Append(_notice).Append(_reveal).OfType<OverlayWindow>();
 
     private void SetPointerVisible(bool visible)
     {
@@ -365,16 +451,16 @@ public sealed class OverlayManager : IDisposable
         if (!_active) return;
         switch (e.PropertyName)
         {
-            case nameof(MainViewModel.IsInfoOpen) when !_syncing:
+            case nameof(MainViewModel.IsInfoOpen) when !_syncing && !_mini:
                 Follow(OverlayRegion.Left, _viewModel.IsInfoOpen);
                 break;
-            case nameof(MainViewModel.IsOptionsOpen) or nameof(MainViewModel.SidePage) when !_syncing:
+            case nameof(MainViewModel.IsOptionsOpen) or nameof(MainViewModel.SidePage) when !_syncing && !_mini:
                 Follow(OverlayRegion.Right, _viewModel.IsOptionsOpen);
                 break;
-            case nameof(MainViewModel.IsInfoPinned):
+            case nameof(MainViewModel.IsInfoPinned) when !_mini:
                 Rules.SetPinned(OverlayRegion.Left, _viewModel.IsInfoPinned, Now);
                 break;
-            case nameof(MainViewModel.IsOptionsPinned):
+            case nameof(MainViewModel.IsOptionsPinned) when !_mini:
                 Rules.SetPinned(OverlayRegion.Right, _viewModel.IsOptionsPinned, Now);
                 break;
             case nameof(MainViewModel.PlayPauseText) when _viewModel.PlayPauseText == "Play":

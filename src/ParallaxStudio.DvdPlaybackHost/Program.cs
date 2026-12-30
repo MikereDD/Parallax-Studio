@@ -226,6 +226,7 @@ internal static class Program
                         {
                             Position = position,
                             Duration = duration,
+                            DisplayAspect = DisplayAspect.Read(Library, _context),
                             State = _snapshot.State == PlaybackState.Loading
                                 ? PlaybackState.Loading
                                 : paused ? PlaybackState.Paused : PlaybackState.Playing

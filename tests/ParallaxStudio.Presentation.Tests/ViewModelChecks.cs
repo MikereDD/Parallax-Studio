@@ -624,6 +624,9 @@ public class PlaybackDouble : DispatchProxy
     public List<CancellationToken> SeekTokens { get; } = [];
     public TaskCompletionSource? SeekEntered { get; set; }
     public TaskCompletionSource? SeekGate { get; set; }
+    public List<double> SubtitleLifts { get; } = [];
+    public TaskCompletionSource? SubtitleLiftGate { get; set; }
+    public Exception? SubtitleLiftFailure { get; set; }
     public void Publish(PlaybackSnapshot snapshot)
     {
         Snapshot = snapshot.State == PlaybackState.Faulted && snapshot.FailureDetail == null
@@ -670,6 +673,9 @@ public class PlaybackDouble : DispatchProxy
                 if (args is { Length: >= 2 } && args[1] is CancellationToken seekToken) SeekTokens.Add(seekToken);
                 SeekEntered?.TrySetResult();
                 return SeekGate is { } gate ? gate.Task : Task.CompletedTask;
+            case "SetSubtitleLiftAsync":
+                SubtitleLifts.Add((double)args![0]!);
+                return SubtitleLiftFailure is not null ? Task.FromException(SubtitleLiftFailure) : SubtitleLiftGate?.Task ?? Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;
             default:
                 if (method.ReturnType == typeof(Task)) return Task.CompletedTask;

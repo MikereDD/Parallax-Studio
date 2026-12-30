@@ -16,7 +16,10 @@
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="16,2,0,0">
-                    <TextBlock Text="{Binding NowPlayingTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="{DynamicResource StudioFontHeading}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="{DynamicResource StudioTitleMaxHeight}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NowPlayingTitle}"/>
+                    <TextBlock Text="{Binding MediaTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="{DynamicResource StudioFontHeading}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="{DynamicResource StudioTitleMaxHeight}" TextTrimming="CharacterEllipsis" ToolTip="{Binding NowPlayingTitle}"/>
+                    <TextBlock Text="{Binding MediaFacts}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0">
+                        <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsMediaConfirmed}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+                    </TextBlock>
                     <TextBlock Text="{Binding SourceText}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" ToolTip="{Binding SourceLocation}"/>
                 </StackPanel>
             </Grid>

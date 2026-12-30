@@ -18,6 +18,9 @@ public sealed class VideoSurfaceHost : HwndHost
     /// <summary>The window that is resized at its edges while video fills it; zero when the video is not at an edge.</summary>
     public nint ResizableWindow { get; set; }
 
+    /// <summary>The Mini Player is moved by its picture: the window behind it takes the pointer.</summary>
+    public bool IsPointerPassedOn { get; set; }
+
     public event EventHandler<VideoHandleCreatedEventArgs>? HandleCreated;
     public event EventHandler? DoubleClicked;
 
@@ -48,7 +51,7 @@ public sealed class VideoSurfaceHost : HwndHost
 
     protected override nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
-        if (msg == WindowEdges.HitTestMessage && WindowEdges.Contains(ResizableWindow, lParam))
+        if (msg == WindowEdges.HitTestMessage && (IsPointerPassedOn || WindowEdges.Contains(ResizableWindow, lParam)))
         {
             handled = true;
             return WindowEdges.Transparent;

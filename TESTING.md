@@ -1,5 +1,20 @@
 # Parallax Studio v1.0-dev.5.11 Test Guide
 
+## Introducing films, and the Mini Player (`PX-512` Gate 3)
+
+Covered by the Presentation suite (`MediaAndMiniPlayerChecks.cs`, and the live WebView2 group for services): when the card appears, waits, holds, ends and stays away; confirmed and unconfirmed media, late matches, discs with several titles; size, place and shape of the Mini Player on real and missing screens; its real window through every change of shape; the page and session of a service; subtitle commands under rapid changes. The Infrastructure suite covers the exact return of the subtitle position and the picture shape.
+
+Manual check:
+
+1. Open a film with a TMDB match, one without, and a disc. The card must show only what is certain, and must not return when the film is opened again.
+2. Press `P` from Immersive, Basic and fullscreen, and return each time. The film must not jump, and the window must return to its place.
+3. Drag the Mini Player by its picture, and resize it at every edge and corner. The picture must keep its shape.
+4. With subtitles on, move the pointer until the transport appears. The subtitles must stay readable.
+5. Repeat 1 to 3 with a DVD and a Blu-ray.
+6. Open each signed-in service, start a video, switch to the Mini Player, and use the page's own fullscreen. Sign-in, picture and sound must continue.
+
+Not covered: physical discs, signed-in services, HDR, mixed display scaling, screen readers, and real pointer dragging.
+
 ## Basic and Immersive (`PX-512` Gate 2)
 
 Covered by the Presentation suite (`OverlayPresentationChecks.cs`): when controls show, stay and fade; pins and window edges; layouts, pages, `Esc` and problem messages; the floating windows in the real main window (place, order, move, resize, minimize, narrow window, fullscreen, layout changes on one video surface); keyboard focus between them; and unusable window sizes in the settings file. The keyboard group prints `SKIP` when Windows does not let the test window become active.
@@ -309,7 +324,7 @@ previews. They do not replace the physical Blu-ray/DVD regressions above.
 
 Validate these cases in the current player:
 
-- Launch with no media: the native video HWND is collapsed and the cinematic `PARALLAX / READY` landing state is visible.
+- Launch with no media: the native video HWND is collapsed and the start screen is visible.
 - Open a local video: the landing state disappears, the native video surface appears, and playback remains hardware/native.
 - Media Details shows video codec plus resolution/frame rate when mpv reports them, selected audio plus channel/sample-rate information, subtitle state, source type, duration, and chapter count.
 - Change **Settings → Playback → Seek interval** between 5/10/15/30 seconds; both transport buttons and Left/Right arrow keys use the selected interval immediately.

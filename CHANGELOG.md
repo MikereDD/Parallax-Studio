@@ -1,6 +1,14 @@
 ## 1.0-dev.5.12 — Presentation (in development)
 
-`PX-512` Gates 1 and 2. The version number changes when the milestone is complete. The media reveal and Mini Player are not included yet.
+`PX-512`. The version number changes when the milestone is closed.
+
+- **Films introduce themselves.** When a file or disc starts in Immersive or fullscreen, a card shows poster, title, year, running time, plot and technical facts for about six seconds. Pointing at it holds it, a click opens the information panel, `Esc` dismisses it, and `I` brings the information back. Without a confirmed match it shows only the name of the file or disc and what the player measured. Each item is introduced once per session. The card and its time can be changed in Settings
+- a confirmed title, year and kind now also appear in the information panel, in Basic too
+- **Mini Player** (`P`, or the button in the transport): a small window with only the picture, always on top unless unpinned. It keeps the shape of the picture, also for 4:3 and upright video, and remembers its size and place. Play, position, mute, pin, back and close appear when needed. Drag the picture to move it. Playback continues without interruption
+- streaming services can use the Mini Player as well. The page is not reloaded; a small bar above it names the site and offers mute, pin, back and close. The page's own fullscreen fills the small window
+- subtitles move up while floating controls cover them, and back when the controls hide. Not on DVDs, which play in a separate process
+
+Immersive and Basic:
 
 - **Immersive** is the default layout. Video fills the window, and the controls float over it: sources, layout, settings and window buttons at the top, playback at the bottom, media information on the left, and audio, subtitles, chapters, disc titles and settings on the right. They fade when idle and return with the pointer or keyboard. Rest at the left or right edge to open its panel; the pin keeps a panel open
 - **Basic** keeps everything around the video: one side panel with Info, Audio, Subtitles, Chapters and Titles, and a permanent transport. Switch layouts in the top bar or in Settings; the change is immediate and does not disturb playback
@@ -14,7 +22,7 @@
 - fullscreen settings now apply to all controls over video. Controls can also be kept on screen
 - a settings file with an unusable window size or position no longer prevents the window from opening
 - closing the application while drives are being checked no longer leaves it hanging. This was possible since August
-- known limitation: the floating transport covers subtitles near the lower edge while it is visible
+- known limitation: on DVDs the floating transport covers subtitles near the lower edge while it is visible
 
 Foundation:
 

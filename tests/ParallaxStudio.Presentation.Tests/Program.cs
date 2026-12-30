@@ -241,6 +241,11 @@ internal static class Program
         await tests.RunGroupAsync("Layouts, pages, Escape and problems", ViewModelChecks.RunPresentationStateFlowChecksAsync);
         await tests.RunGroupAsync("Overlay windows over the video", ViewModelChecks.RunOverlayWindowChecksAsync);
         await tests.RunGroupAsync("Keyboard across overlay windows", ViewModelChecks.RunOverlayKeyboardChecksAsync);
+        tests.Run("When a film is introduced", ViewModelChecks.MediaRevealRuleChecks);
+        await tests.RunGroupAsync("Introducing films, discs and streams", ViewModelChecks.RunMediaRevealFlowChecksAsync);
+        tests.Run("Mini Player size and place, picture shape", ViewModelChecks.MiniPlayerGeometryChecks);
+        await tests.RunGroupAsync("Mini Player window", ViewModelChecks.RunMiniPlayerWindowChecksAsync);
+        await tests.RunGroupAsync("Subtitles above floating controls", ViewModelChecks.RunSubtitleLiftChecksAsync);
         tests.Run("Theme meanings and contrast", ViewModelChecks.ThemeMeaningChecks);
         await tests.RunGroupAsync("Text sizes in every window", ViewModelChecks.RunTypographyChecksAsync);
         tests.Run("Themed message dialog", ViewModelChecks.MessageDialogChecks);

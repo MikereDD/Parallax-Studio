@@ -13,8 +13,6 @@ namespace ParallaxStudio.App.Presentation;
 /// <summary>One group of controls floating over the video. It fades, and is fully hidden when faded.</summary>
 public partial class OverlayWindow : Window
 {
-    private static readonly TimeSpan FadeIn = TimeSpan.FromMilliseconds(200);
-    private static readonly TimeSpan FadeOut = TimeSpan.FromMilliseconds(240);
     private readonly Vector _slideFrom;
     private bool _shown;
 
@@ -27,6 +25,9 @@ public partial class OverlayWindow : Window
         FollowTheme();
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(WindowProc);
     }
+
+    public TimeSpan FadeIn { get; init; } = TimeSpan.FromMilliseconds(200);
+    public TimeSpan FadeOut { get; init; } = TimeSpan.FromMilliseconds(240);
 
     /// <summary>The main window while it can be resized at its edges; zero otherwise.</summary>
     internal nint ResizableWindow { get; set; }

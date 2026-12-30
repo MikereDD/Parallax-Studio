@@ -15,6 +15,8 @@ internal static partial class Program
 {
     private static (string Name, Func<Task> Run)[] PlaybackAttributionChecks =>
     [
+        ("PX-512: a subtitle lift restores exactly the position it found", SubtitleLiftAsync),
+        ("PX-512: the picture shape belongs to the media that is shown", PictureShapeAsync),
         ("wiring: F2 a queued start and load of the previous disc is not the new disc", () => StaleLoadAsync(sameDisc: false)),
         ("wiring: F2 the same holds when the same disc is reopened", () => StaleLoadAsync(sameDisc: true)),
         ("wiring: F2 a queued failure of the previous disc does not fail the new disc", () => StaleFailureAsync(sameDisc: false)),
@@ -127,6 +129,36 @@ internal static partial class Program
             _a.Dispose();
             _b.Dispose();
         }
+    }
+
+    private static async Task SubtitleLiftAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        rig.Mpv.Properties["sub-pos"] = "92.500000"; // not the default: whatever was there must come back
+        string Sent() => string.Join(" ", rig.Mpv.Calls.Where(call => call.StartsWith("set sub-pos", StringComparison.Ordinal)));
+        await rig.Service.SetSubtitleLiftAsync(0);
+        Check(Sent() == "", "Nothing to restore, nothing sent");
+        await rig.Service.SetSubtitleLiftAsync(12);
+        rig.Mpv.Properties["sub-pos"] = "80.500000";
+        await rig.Service.SetSubtitleLiftAsync(20);
+        rig.Mpv.Properties["sub-pos"] = "72.500000";
+        await rig.LoadAsync();
+        await rig.Service.SetSubtitleLiftAsync(0);
+        await rig.Service.SetSubtitleLiftAsync(0);
+        Check(Sent() == "set sub-pos=80.5 set sub-pos=72.5 set sub-pos=92.500000", $"Each lift starts from the original position, also across media: {Sent()}");
+        rig.Mpv.Properties["sub-pos"] = "unreadable";
+        await rig.Service.SetSubtitleLiftAsync(12);
+        Check(Sent().EndsWith("92.500000", StringComparison.Ordinal) && rig.Service.Snapshot.State != PlaybackState.Faulted, "An unreadable position is left alone and playback is unaffected");
+    }
+
+    private static async Task PictureShapeAsync()
+    {
+        await using var rig = await WiringRig.CreateAsync();
+        (rig.Mpv.Properties["video-params/dw"], rig.Mpv.Properties["video-params/dh"], rig.Mpv.Properties["video-params/rotate"]) = ("1280", "720", "90");
+        await rig.LoadAsync();
+        await rig.UntilAsync(() => rig.Service.Snapshot.DisplayAspect == 0.5625, "the shape of a rotated picture");
+        await rig.OpenAsync(second: true);
+        Check(rig.Service.Snapshot is { State: PlaybackState.Loading, DisplayAspect: 0 }, "While the next one loads, the previous shape is not its shape");
     }
 
     private static async Task StaleLoadAsync(bool sameDisc)

@@ -1749,6 +1749,38 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             .ConfigureAwait(false);
     }
 
+    // The position before controls covered it. Null while subtitles are where they belong.
+    private string? _subtitlePosition;
+
+    public async Task SetSubtitleLiftAsync(double percent, CancellationToken cancellationToken = default)
+    {
+        if (_disposed) return;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!IsInitialized) return;
+            if (!(percent > 0))
+            {
+                if (_subtitlePosition is { } original && _library.TrySetProperty(_context, "sub-pos", original)) _subtitlePosition = null;
+                return;
+            }
+
+            _subtitlePosition ??= _library.GetProperty(_context, "sub-pos");
+            if (!double.TryParse(_subtitlePosition, NumberStyles.Float, CultureInfo.InvariantCulture, out var from))
+            {
+                _subtitlePosition = null;
+                return;
+            }
+
+            var lifted = Math.Max(0, from - Math.Min(percent, 60));
+            _library.TrySetProperty(_context, "sub-pos", lifted.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken = default)
     {
         if (_usingDvdHost && _dvdHost is { IsActive: true })
@@ -1915,6 +1947,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         Position = position,
                         Duration = duration,
                         IsMuted = string.Equals(mute, "yes", StringComparison.OrdinalIgnoreCase),
+                        DisplayAspect = DisplayAspect.Read(_library, _context),
                         BluRayRuntime = _bluRayObserver.Current
                     };
 
@@ -2485,7 +2518,9 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             RequestId = Interlocked.Read(ref _outcomeId),
             Network = _network?.State,
-            FailureDetail = snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted ? LastPlaybackError : null
+            FailureDetail = snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted ? LastPlaybackError : null,
+            // A source that is still loading has no picture yet; the previous one must not lend it a shape.
+            DisplayAspect = snapshot.State is PlaybackState.Playing or PlaybackState.Paused ? snapshot.DisplayAspect : 0
         };
         Snapshot = snapshot;
         StateChanged?.Invoke(this, new PlaybackStateChangedEventArgs(snapshot));

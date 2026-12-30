@@ -27,7 +27,7 @@ public static class TransportKeyboardShortcuts
             VisualSearch.IsWithin<Slider>(e.OriginalSource)) return false;
 
         // Combinations belong to Windows or to a shortcut of their own.
-        if (Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift) && e.Key is Key.I or Key.T) return false;
+        if (Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift) && e.Key is Key.I or Key.T or Key.P) return false;
 
         return TryHandle(viewModel, e.Key);
     }
@@ -66,6 +66,11 @@ public static class TransportKeyboardShortcuts
             case Key.F:
                 viewModel.ToggleFullscreenCommand.Execute(null);
                 return true;
+            case Key.P:
+                return viewModel.ToggleMiniPlayer();
+            // The Mini Player has no room for panels.
+            case Key.I or Key.T when viewModel.IsMiniPlayer:
+                return false;
             case Key.I:
                 viewModel.ToggleInfoCommand.Execute(null);
                 return true;

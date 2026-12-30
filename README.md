@@ -29,6 +29,8 @@ Parallax Studio pairs a restrained cinematic shell with native video playback: d
 - **Immersive:** video fills the window. Sources, playback, media information and playback options float over it when needed and fade when idle. Panels can be pinned.
 - **Basic:** a permanent side panel and transport around the video. The panel can be hidden, also automatically during playback.
 - **Fullscreen:** the same floating controls in both layouts. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds, the previous maximized state and the layout are restored on exit.
+- **Introductions:** a short card with poster, title, year and plot when a film or disc starts, from confirmed matches only.
+- **Mini Player:** a small picture that stays on top, for films, discs, streams and services, without interrupting playback (`P`).
 - **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
 - **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
 - **Network streams:** open a direct media file, an HLS stream or live audio by its HTTP or HTTPS address (`Ctrl+U`). Live streams are shown without a length and cannot be sought. Redirects, MPEG-DASH, remote playlists and HLS streams with WebVTT subtitles are not supported. Addresses, positions and history are not saved.

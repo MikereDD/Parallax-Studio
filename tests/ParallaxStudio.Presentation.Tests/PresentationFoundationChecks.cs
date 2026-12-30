@@ -29,7 +29,7 @@ internal static partial class ViewModelChecks
 
     public static void PresentationStateChecks()
     {
-        var state = new PresentationState { IsMiniAvailable = true };
+        var state = new PresentationState();
         var shapes = new List<string>();
         state.ShapeChanged += (_, e) => shapes.Add($"{e.Previous}>{e.Current}");
         Require(state is { Layout: PresentationLayout.Immersive, Shape: WindowShape.Normal, IsFullscreen: false }, "Immersive in a normal window is the default");
@@ -41,8 +41,6 @@ internal static partial class ViewModelChecks
         Require(!state.TrySetShape(WindowShape.Normal), "Setting the same shape is not a change");
         Require(string.Join(" ", shapes) == "Normal>Fullscreen Fullscreen>Mini Mini>Normal", $"Each change is announced once: {string.Join(" ", shapes)}");
 
-        var product = new PresentationState();
-        Require(!product.TrySetShape(WindowShape.Mini) && product.Shape == WindowShape.Normal, "Mini Player must stay unreachable until it has an interface");
         foreach (var (text, layout) in new (string?, PresentationLayout)[]
                  { ("Basic", PresentationLayout.Basic), ("Immersive", PresentationLayout.Immersive), (null, PresentationLayout.Immersive), ("7", PresentationLayout.Immersive), ("basic ", PresentationLayout.Immersive) })
             Require(PresentationState.ParseLayout(text) == layout, $"Layout '{text}'");
@@ -252,14 +250,15 @@ internal static partial class ViewModelChecks
         var profile = new PreservedServiceProfile { Id = "sample", Name = "Sample service", Url = "https://service.example/" };
         var windows = new Window[]
         {
-            main, new OverlayWindow("Playback controls", new TransportBar(), default) { DataContext = vm, Width = 772, Height = 120 }, new OpenNetworkStreamWindow(), new StreamingServiceDialog(), new RemoveStreamingServiceDialog(vm.StreamingServices[0], true),
+            main, new OverlayWindow("Playback controls", new TransportBar(), default) { DataContext = vm, Width = 772, Height = 120 }, new OverlayWindow("Now playing", new MediaRevealView(), default) { DataContext = vm, Width = 520, Height = 420 },
+            new OverlayWindow("Mini Player", new MiniPlayerBar(), default) { DataContext = vm, Width = 320, Height = 72 }, new OverlayWindow("Mini controls", new TransportBar { IsCompact = true }, default) { DataContext = vm, Width = 320, Height = 96 }, new OpenNetworkStreamWindow(), new StreamingServiceDialog(), new RemoveStreamingServiceDialog(vm.StreamingServices[0], true),
             new PreservedProfilesDialog([profile], () => Task.FromResult<IReadOnlyList<PreservedServiceProfile>>([profile]), _ => Task.CompletedTask, _ => Task.CompletedTask),
             new StreamingAuthPopupWindow("Sample service", "https://service.example", false), new StudioMessageDialog("Heading", "A message that explains what will happen.", "Delete permanently", "Cancel", true)
         };
         try
         {
             var defined = typeof(MainWindow).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(Window))).ToArray();
-            Check(defined.Length == windows.Length && defined.All(t => windows.Any(w => w.GetType() == t)), "A new window must be added to this check");
+            Check(defined.All(t => windows.Any(w => w.GetType() == t)), "A new window must be added to this check");
             vm.CinemaAutoExpand = false;
             vm.PresentationLayout = PresentationLayout.Basic;
             backend.Publish(Playing(@"C:\presentation-fixture\Sample.mkv", "Sample film") with { Position = TimeSpan.FromMinutes(75) });

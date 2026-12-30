@@ -497,8 +497,46 @@ internal static partial class ViewModelChecks
                 await EvalAsync(browser, "document.exitFullscreen().then(() => 'exit', e => e.name)", userGesture: true);
                 Check(await WaitUntilAsync(() => !vm.IsFullscreen, 8000), "M8: HTML5 exitFullscreen must exit Parallax fullscreen");
 
+                // PX-512 Gate 3: the Mini Player shows the same browser, page and session.
+                var navigations = 0;
+                browser.CoreWebView2.NavigationStarting += (_, _) => navigations++;
+                await EvalAsync(browser, "window.kept = 'yes'; document.body.dataset.state = 'edited'; 1");
+                Task<string> PageAsync() => EvalAsync(browser, "window.kept + ' ' + document.body.dataset.state");
+                var (windowWidth, windowLeft) = (window.Width, window.Left);
+                Check(vm.ToggleMiniPlayer() && vm.IsMiniPlayer, "A service can use the Mini Player");
+                await Task.Delay(400);
+                var bar = (MiniPlayerBar)host.FindName("MiniBar");
+                Check(window is { Width: 480, Topmost: true } && bar.IsVisible && !((UIElement)host.FindName("ServiceBar")).IsVisible, $"Small, on top, with its own bar: {window.Width}x{window.Height}");
+                Check(!window.Overlays.IsActive && browser.TransformToAncestor(window).Transform(new Point()).Y >= MiniPlayerBar.BarHeight, "Nothing of Parallax lies on the page");
+                Check(Math.Abs(browser.ActualWidth / browser.ActualHeight - 16d / 9) < 0.02 && browser.ActualWidth < window.Width, $"The page area is 16:9 and leaves the window's edge free: {browser.ActualWidth}x{browser.ActualHeight}");
+                Check(((TextBlock)bar.FindName("TitleText")).Text.Contains("localhost", StringComparison.Ordinal), "The real site stays named");
+                Check(GetBrowser(host) == browser && await PageAsync() == "yes edited" && navigations == 0, $"The page must not reload (same browser: {GetBrowser(host) == browser}, page: {await PageAsync()}, navigations: {navigations})");
+
+                browser.Focus();
+                await Task.Delay(200);
+                fsResult = await EvalAsync(browser, "document.documentElement.requestFullscreen().then(() => 'fs', e => e.name)", userGesture: true);
+                await Task.Delay(400);
+                Check(fsResult == "fs" && vm is { IsMiniPlayer: true, IsFullscreen: false } && window.Width == 480 && bar.IsVisible, $"The page's own fullscreen fills the small window ({fsResult}, {window.Width})");
+                vm.ToggleMiniPlayer();
+                await Task.Delay(300);
+                Check(!vm.IsMiniPlayer && !vm.IsFullscreen && window.Width == windowWidth && window.Left == windowLeft && await EvalAsync(browser, "String(document.fullscreenElement !== null)") == "true", "Returning leaves the page as it is");
+                await EvalAsync(browser, "document.exitFullscreen().then(() => 'exit', e => e.name)", userGesture: true);
+                await Task.Delay(300);
+                vm.ToggleMiniPlayer();
+                await Task.Delay(300);
+                ((Button)bar.FindName("MuteButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Check(browser.CoreWebView2.IsMuted, "Its bar mutes the service");
+                typeof(StreamingServiceHost).GetMethod("ShowBrowserFailure", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, ["Test", "Test"]);
+                Check(!vm.IsMiniPlayer, "A browser problem returns to the full window, where it can be read");
+                ((UIElement)host.FindName("BrowserFailurePanel")).Visibility = Visibility.Collapsed;
+                Check(browser.CoreWebView2.IsMuted && await PageAsync() == "yes edited" && navigations == 0, "Still the same page and session");
+                vm.ToggleMiniPlayer();
+                await Task.Delay(200);
+                vm.CloseMiniPlayerCommand.Execute(null);
+                await Task.Delay(200);
+                Check(!vm.IsMiniPlayer && !vm.IsStreamingServiceActive && window.Width == windowWidth, "Close ends the service and returns to the normal window");
+
                 // M9: Closing streaming service disposes the active WebView2 browser.
-                vm.CloseStreamingService();
                 Check(!host.IsBrowserActive, "M9: Closing streaming service must dispose WebView2 browser");
             }
             finally

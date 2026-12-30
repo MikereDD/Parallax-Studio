@@ -253,6 +253,7 @@ public sealed partial class MainViewModel : ObservableObject
         ToggleOverviewCommand = new RelayCommand(() => IsOverviewExpanded = !IsOverviewExpanded);
         InitializeStreamingServiceCommands();
         InitializePresentation();
+        InitializeMedia();
     }
 
     public event EventHandler? CinemaSettingsChanged;
@@ -405,8 +406,10 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (!SetProperty(ref _hasActiveMedia, value)) return;
             OnPropertyChanged(nameof(EmptyStateVisibility));
+            if (!value) Reveal.End();
             NotifyArrangement();
             MediaPresentationChanged?.Invoke(this, EventArgs.Empty);
+            LeaveMiniWithoutMedia();
         }
     }
 
@@ -757,6 +760,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(FullscreenShowControlsOnMouseMove));
         OnPropertyChanged(nameof(FullscreenControlsAutoHideSeconds));
         OnPropertyChanged(nameof(FullscreenCursorAutoHide));
+        NotifyMediaSettings();
         OnPropertyChanged(nameof(EscapeExitsFullscreen));
         OnPropertyChanged(nameof(RememberWindowGeometry));
         OnPropertyChanged(nameof(ReduceMotion));
@@ -2213,6 +2217,9 @@ public sealed partial class MainViewModel : ObservableObject
                 ResetMediaPresentation(snapshot.Source);
             _presentedNetworkEntry = networkEntry;
             HasActiveMedia = snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused;
+            if (snapshot.DisplayAspect > 0) DisplayAspect = snapshot.DisplayAspect;
+            // Where no card can appear, the chance has passed. It must not appear later in the film.
+            if (snapshot.State == PlaybackState.Playing && !IsOverlayPresentation) Reveal.End();
             if (!IsStreamingServiceActive || HasActiveMedia)
             {
                 NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
@@ -2240,6 +2247,7 @@ public sealed partial class MainViewModel : ObservableObject
                     _artworkCancellation = new CancellationTokenSource();
                     Artwork = null;
                     NowPlayingOverview = string.Empty;
+                    ClearIdentity();
                     IsOverviewExpanded = false;
                 }
 
@@ -2468,6 +2476,8 @@ public sealed partial class MainViewModel : ObservableObject
         Artwork = null;
         NowPlayingOverview = string.Empty;
         IsOverviewExpanded = false;
+        ClearIdentity();
+        Reveal.Begin(RevealItem(_playback.Snapshot));
     }
 
     private void RestartArtworkLookup()
@@ -2479,6 +2489,7 @@ public sealed partial class MainViewModel : ObservableObject
         _artworkCancellation = new CancellationTokenSource();
         Artwork = null;
         NowPlayingOverview = string.Empty;
+        ClearIdentity();
         IsOverviewExpanded = false;
 
         var snapshot = _playback.Snapshot;
@@ -2571,10 +2582,15 @@ public sealed partial class MainViewModel : ObservableObject
                 Artwork = artwork;
                 NowPlayingOverview = overview ?? string.Empty;
                 IsOverviewExpanded = false;
+                ApplyIdentity(tmdbResult);
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { await _logger.WarningAsync($"Artwork could not be loaded: {ex.Message}"); }
+        finally
+        {
+            if (generation == _mediaGeneration && artworkRequestId == _artworkRequestId) _areDetailsSettled = true;
+        }
     }
 
     private void UpdateMediaPresentation(PlaybackSnapshot snapshot)
@@ -2588,6 +2604,7 @@ public sealed partial class MainViewModel : ObservableObject
             PlaybackState.Faulted => "UNAVAILABLE",
             _ => "READY"
         };
+        UpdateIdentityText(snapshot);
         var knownRuntime = HasActiveMedia && snapshot.Duration > TimeSpan.Zero;
         NowPlayingProgress = knownRuntime ? Math.Clamp(snapshot.Position.TotalSeconds / snapshot.Duration.TotalSeconds * 100, 0, 100) : 0;
         ProgressText = !HasActiveMedia ? "Ready for your next screening" : knownRuntime

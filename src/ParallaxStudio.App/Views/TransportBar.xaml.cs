@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.ViewModels;
@@ -12,7 +13,31 @@ public partial class TransportBar : UserControl
 {
     private bool _isTimelineKeyboardScrubbing;
 
-    public TransportBar() => InitializeComponent();
+    public TransportBar()
+    {
+        InitializeComponent();
+        SizeChanged += (_, _) => FitTimes();
+    }
+
+    /// <summary>The Mini Player keeps play, position and mute. Everything else is one click away in the full window.</summary>
+    public bool IsCompact
+    {
+        get => TitleRow.Visibility != Visibility.Visible;
+        init
+        {
+            foreach (var part in new UIElement[] { TitleRow, BackButton, ForwardButton, StopButton, VolumeSlider, MoreButtons })
+                part.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            // A stream without a timeline shows none, instead of one that does nothing.
+            if (value) TimelineSlider.SetBinding(VisibilityProperty, new Binding(nameof(MainViewModel.CanSeek)) { Converter = new BooleanToVisibilityConverter() });
+        }
+    }
+
+    // In a narrow window the timeline is worth more than the numbers beside it.
+    private void FitTimes()
+    {
+        if (!IsCompact) return;
+        PositionLabel.Visibility = DurationLabel.Visibility = ActualWidth < 400 ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private MainViewModel ViewModel => (MainViewModel)DataContext;
 

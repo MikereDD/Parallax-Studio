@@ -34,22 +34,22 @@ public sealed class PresentationState : ObservableObject
 
     public WindowShape Shape => _shape;
     public bool IsFullscreen => _shape == WindowShape.Fullscreen;
-
-    /// <summary>False until the Mini Player view exists, so nothing can enter a shape that has no interface.</summary>
-    public bool IsMiniAvailable { get; init; }
+    public bool IsMini => _shape == WindowShape.Mini;
 
     public bool TrySetShape(WindowShape shape)
     {
-        if (shape == _shape || (shape == WindowShape.Mini && !IsMiniAvailable)) return false;
+        if (shape == _shape) return false;
         var previous = _shape;
         _shape = shape;
         OnPropertyChanged(nameof(Shape));
         if (previous == WindowShape.Fullscreen || shape == WindowShape.Fullscreen) OnPropertyChanged(nameof(IsFullscreen));
+        if (previous == WindowShape.Mini || shape == WindowShape.Mini) OnPropertyChanged(nameof(IsMini));
         ShapeChanged?.Invoke(this, new(previous, shape));
         return true;
     }
 
     public void ToggleFullscreen() => TrySetShape(IsFullscreen ? WindowShape.Normal : WindowShape.Fullscreen);
+    public void ToggleMini() => TrySetShape(IsMini ? WindowShape.Normal : WindowShape.Mini);
 
     /// <summary>Unknown or missing values mean the default, Immersive.</summary>
     public static PresentationLayout ParseLayout(string? value) =>
