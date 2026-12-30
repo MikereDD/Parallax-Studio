@@ -1,3 +1,14 @@
+## 1.0-dev.5.11 — WebView2 Streaming Services
+
+- adds a reusable, lazily initialized embedded WebView2 streaming-service host (`StreamingServiceHost`) using `Microsoft.Web.WebView2` (`1.0.4370.26`). WebView2 is not instantiated until a streaming service is opened, and local, optical-disc, and direct network playback remain available when the WebView2 Runtime is missing or unavailable
+- adds a user-configurable **My Services** library in the sidebar to add, edit, open, and remove streaming services by name and website URL, stored in `%LOCALAPPDATA%\ParallaxStudio\services.json` (metadata only; no authentication tokens or cookies)
+- isolates each service in its own persistent WebView2 user-data folder under `%LOCALAPPDATA%\ParallaxStudio\services\<id>\` so normal website authentication and sessions persist across restarts without leaking between services or into logs, diagnostics, or configuration files
+- preserves service browser profiles by default when a service is removed, with an explicit unchecked-by-default option to delete saved sign-in and browser data during removal and an explicit **Delete browser data** action in the Edit dialog
+- requires HTTPS by default, with an explicit per-service opt-in for HTTP on local or self-hosted addresses (`localhost`, loopback, RFC1918/private IP ranges, single-label LAN hostnames, `.local`/`.lan`/`.home`/`.internal`). Public HTTP is refused, embedded credentials are refused, and TLS certificate validation is never bypassed
+- accommodates legitimate authentication popups (OAuth, passkey, federated sign-in) in a managed in-app `StreamingAuthPopupWindow` sharing the service's isolated `CoreWebView2Environment` while blocking unmanaged popups, downloads, external URI schemes, host objects, DevTools, and privacy-sensitive permissions
+- provides themed Back, Forward, Reload, Home, Mute/Unmute, Fullscreen, and Close controls, bridges HTML5 `ContainsFullScreenElementChanged` to Parallax Studio fullscreen (covering the taskbar), cleanly swaps the native libmpv `VideoHost` and `StreamingServiceHost` HWNDs, and reduces logged/displayed service URLs to `scheme://host`
+- owner-verified with Prime Video, Netflix, and Hulu: authentication, DRM video, audio, playback controls, and session persistence across restart all passed
+
 ## 1.0-dev.5.10 — Native Network Playback
 
 - opens direct HTTP and HTTPS video and audio, HLS on demand, live HLS and live audio through the existing libmpv engine. **Open network stream** is below **Open video**; the shortcut is `Ctrl+U`

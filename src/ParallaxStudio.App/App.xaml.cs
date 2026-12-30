@@ -40,8 +40,9 @@ public partial class App : Application
             var filePicker = new FilePickerService();
 
             IBluRayProtectionService bluRayProtection = new BluRayProtectionService();
+            IStreamingServiceStore streamingServices = new JsonStreamingServiceStore(paths, _logger);
 
-            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection);
+            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection, streamingServices);
             var window = new MainWindow(_mainViewModel);
             MainWindow = window;
 

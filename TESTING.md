@@ -1,4 +1,14 @@
-# Parallax Studio v1.0-dev.5.10 Test Guide
+# Parallax Studio v1.0-dev.5.11 Test Guide
+
+## WebView2 streaming services
+
+```powershell
+dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release
+```
+
+Covered automatically (`StreamingServicesChecks.cs`): HTTPS-by-default validation, explicit local/self-hosted HTTP opt-in (rejecting public HTTP even when opted in), embedded-credential and unsafe-scheme rejection, origin-only redaction in logs and UI metadata, safe profile-ID validation, lazy WebView2 initialization (no `services\` directory or `WebView2` instance created on startup), `services.json` persistence round-trip, per-service isolated profile directories, default profile preservation on service removal, explicit profile deletion without affecting sibling services, surface switching between native playback and streaming services, HTML5 fullscreen state bridging, and Add/Remove dialog defaults and validation.
+
+Not covered automatically: live provider authentication, DRM playback (PlayReady/Widevine), audio output, and HTML5 fullscreen rendering inside real WebView2 Runtime. Owner demonstration on NETZACH verified **Prime Video**, **Netflix**, and **Hulu** for authentication, video, audio, playback controls, and session persistence across restart (all **PASS**; Netflix hardware DRM produces a black OS screenshot while playing normally on screen).
 
 ## Network playback
 

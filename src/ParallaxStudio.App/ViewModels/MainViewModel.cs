@@ -14,13 +14,14 @@ using ParallaxStudio.Core.Services;
 
 namespace ParallaxStudio.App.ViewModels;
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IPlaybackService _playback;
     private readonly ISettingsService _settingsService;
     private readonly IResumeStore _resumeStore;
     private readonly IDiscService _discService;
     private readonly IBluRayProtectionService _bluRayProtection;
+    private readonly IStreamingServiceStore? _streamingServiceStore;
     private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BluRayProtectionReport> _lastBluRayProtection = new(StringComparer.Ordinal);
     private string? _providerNoticeDiscKey;
@@ -116,6 +117,7 @@ public sealed class MainViewModel : ObservableObject
 
     private CancellationToken BeginIntent(bool replacing = false)
     {
+        if (replacing && IsStreamingServiceActive) CloseStreamingService();
         var previous = _playbackIntent;
         var next = new CancellationTokenSource();
         _playbackIntent = next;
@@ -200,9 +202,11 @@ public sealed class MainViewModel : ObservableObject
         IDiscService discService,
         IAppLogger logger,
         FilePickerService filePicker,
-        IBluRayProtectionService bluRayProtection)
+        IBluRayProtectionService bluRayProtection,
+        IStreamingServiceStore? streamingServiceStore = null)
     {
         _bluRayProtection = bluRayProtection;
+        _streamingServiceStore = streamingServiceStore;
         _playback = playback;
         _settingsService = settingsService;
         _resumeStore = resumeStore;
@@ -241,6 +245,7 @@ public sealed class MainViewModel : ObservableObject
         PreviousChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(-1));
         NextChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(1));
         ToggleOverviewCommand = new RelayCommand(() => IsOverviewExpanded = !IsOverviewExpanded);
+        InitializeStreamingServiceCommands();
     }
 
     public event EventHandler? ToggleFullscreenRequested;
@@ -397,7 +402,7 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public Visibility EmptyStateVisibility => HasActiveMedia ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EmptyStateVisibility => HasActiveMedia || IsStreamingServiceActive ? Visibility.Collapsed : Visibility.Visible;
 
     public double PositionSeconds
     {
@@ -730,6 +735,7 @@ public sealed class MainViewModel : ObservableObject
         UpdateCinemaSidebarState();
 
         StatusText = "Player shell ready. Waiting for the native video surface.";
+        await LoadStreamingServicesAsync();
         await ScanDiscsAsync();
         _discWatchTask = WatchOpticalDiscsAsync(_discWatchCancellation.Token);
     }

@@ -230,6 +230,8 @@ internal static class Program
         }
         tests.Run("Fullscreen and maximized bounds across taskbars, monitors and scaling", ViewModelChecks.FullscreenGeometryChecks);
         await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
+        tests.Run("Streaming service URL, local-HTTP, and profile ID policy", ViewModelChecks.StreamingServiceUrlChecks);
+        await tests.RunGroupAsync("Streaming services library, profiles, and surface switching", ViewModelChecks.RunStreamingServiceChecksAsync);
         return tests.Finish();
     }
 

@@ -40,6 +40,12 @@ public partial class MainWindow : Window
         _viewModel.ToggleFullscreenRequested += OnToggleFullscreenRequested;
         _viewModel.CinemaSettingsChanged += OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged += OnMediaPresentationChanged;
+        _viewModel.StreamingServiceActivationRequested += OnStreamingServiceActivationRequested;
+        _viewModel.StreamingServiceClosed += OnStreamingServiceClosed;
+        StreamingServiceHost.HtmlFullscreenChanged += OnStreamingHtmlFullscreenChanged;
+        StreamingServiceHost.FullscreenToggleRequested += (_, _) => _viewModel.ToggleFullscreenCommand.Execute(null);
+        StreamingServiceHost.CloseRequested += (_, _) => _viewModel.CloseStreamingService();
+        StreamingServiceHost.StatusReported += (_, message) => _viewModel.ReportStreamingServiceStatus(message);
         _fullscreenUiTimer = new DispatcherTimer
         {
             Interval = TimeSpan.FromMilliseconds(120)
@@ -69,9 +75,32 @@ public partial class MainWindow : Window
 
     private void UpdateVideoSurfaceVisibility()
     {
-        VideoHost.Visibility = _viewModel.HasActiveMedia
+        var streamingActive = _viewModel.IsStreamingServiceActive;
+        VideoHost.Visibility = _viewModel.HasActiveMedia && !streamingActive
             ? Visibility.Visible
             : Visibility.Collapsed;
+        StreamingServiceHost.Visibility = streamingActive
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void OnStreamingServiceActivationRequested(object? sender, StreamingServiceActivationEventArgs e)
+    {
+        UpdateVideoSurfaceVisibility();
+        StreamingServiceHost.SetFullscreenMode(_viewModel.IsFullscreen);
+        await StreamingServiceHost.OpenServiceAsync(e.Service, e.ProfileDirectory);
+    }
+
+    private void OnStreamingServiceClosed(object? sender, EventArgs e)
+    {
+        StreamingServiceHost.CloseService();
+        UpdateVideoSurfaceVisibility();
+    }
+
+    private void OnStreamingHtmlFullscreenChanged(object? sender, bool isHtmlFullscreen)
+    {
+        if (!_viewModel.IsStreamingServiceActive) return;
+        _viewModel.SetFullscreen(isHtmlFullscreen);
     }
 
     private void VideoHost_DoubleClicked(object? sender, EventArgs e)
@@ -120,6 +149,9 @@ public partial class MainWindow : Window
         _viewModel.ToggleFullscreenRequested -= OnToggleFullscreenRequested;
         _viewModel.CinemaSettingsChanged -= OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged -= OnMediaPresentationChanged;
+        _viewModel.StreamingServiceActivationRequested -= OnStreamingServiceActivationRequested;
+        _viewModel.StreamingServiceClosed -= OnStreamingServiceClosed;
+        StreamingServiceHost.DisposeHost();
 
         if (_viewModel.RememberWindowGeometry)
         {
@@ -175,12 +207,16 @@ public partial class MainWindow : Window
         Width = monitorBounds.Width;
         Height = monitorBounds.Height;
         Topmost = true;
+        StreamingServiceHost.SetFullscreenMode(true);
 
         GetCursorPos(out _lastCursorPoint);
         _lastFullscreenActivityUtc = DateTime.UtcNow;
         SetFullscreenCursorVisible(true);
-        _fullscreenUiTimer.Start();
-        RefreshFullscreenUiState(showControls: true);
+        if (!_viewModel.IsStreamingServiceActive)
+        {
+            _fullscreenUiTimer.Start();
+            RefreshFullscreenUiState(showControls: true);
+        }
     }
 
     private void ExitFullscreen()
@@ -188,6 +224,11 @@ public partial class MainWindow : Window
         _fullscreenUiTimer.Stop();
         HideFullscreenControls();
         SetFullscreenCursorVisible(true);
+        StreamingServiceHost.SetFullscreenMode(false);
+        if (_viewModel.IsStreamingServiceActive)
+        {
+            _ = StreamingServiceHost.ExitHtmlFullscreenAsync();
+        }
 
         // Temporarily remove the native HWND video surface while WPF restores the
         // normal grid. This prevents the fullscreen-sized child window from
@@ -271,7 +312,7 @@ public partial class MainWindow : Window
 
     private void ShowFullscreenControls()
     {
-        if (!_viewModel.IsFullscreen || !_viewModel.FullscreenHideTransport) return;
+        if (!_viewModel.IsFullscreen || !_viewModel.FullscreenHideTransport || _viewModel.IsStreamingServiceActive) return;
 
         _fullscreenControlsWindow ??= new FullscreenControlsWindow(_viewModel)
         {
@@ -412,6 +453,16 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (_viewModel.IsStreamingServiceActive)
+        {
+            if (e.Key == Key.Escape && _viewModel.IsFullscreen && _viewModel.EscapeExitsFullscreen)
+            {
+                _viewModel.ToggleFullscreenCommand.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
+
         if (TransportKeyboardShortcuts.TryHandleGlobal(_viewModel, e.Key, Keyboard.Modifiers))
         {
             e.Handled = true;

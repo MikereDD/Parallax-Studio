@@ -2,16 +2,35 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.10 Native network playback
+## Current milestone — v1.0-dev.5.11 WebView2 Streaming Services
 
-Status: owner acceptance of `9e90524` is **ACCEPT WITH LIMITS**. The two corrections the owner required, `COR-01` (timeline handle click) and `OA-F2` (taskbar in fullscreen), are implemented (`PX-510-NET-OA-CORRECTION`); their independent review is pending. The owner confirmed that this replaces the earlier WebView2 streaming plan for `5.10`.
+Status: implementation and owner demonstration complete (`PX-511`); independent review pending.
+
+- [x] Reusable, lazily initialized embedded WebView2 host (`StreamingServiceHost`) with missing-runtime and browser-crash fallback panels
+- [x] User-configurable **My Services** library (`services.json`) supporting add, edit, open, and remove by name and URL
+- [x] Isolated persistent per-service browser profiles under `%LOCALAPPDATA%\ParallaxStudio\services\<id>\`, preserved by default on removal with explicit delete-browser-data controls
+- [x] HTTPS-by-default policy with explicit local/self-hosted HTTP opt-in; TLS certificate validation never bypassed; origin-only logging/redaction
+- [x] Managed in-app authentication popup window (`StreamingAuthPopupWindow`) sharing the service's isolated profile; unmanaged popups, downloads, external schemes, and host bridges blocked
+- [x] Surface switching between native libmpv `VideoHost` and `StreamingServiceHost`, HTML5 fullscreen bridge, and preserved themes/keyboard bindings
+- [x] Owner demonstration confirmed **PASS** for authentication, DRM video, audio, playback controls, and session persistence across restart on **Prime Video**, **Netflix**, and **Hulu**
+- [ ] Independent review of `PX-511`
+
+Remaining limitations:
+
+- Requires Microsoft Edge WebView2 Runtime on the host machine (native playback remains unaffected if absent)
+- Live DRM playback compatibility depends on each streaming provider's current WebView2/Edge EME policy; hardware-protected DRM surfaces (observed on Netflix) render black in OS screenshots while displaying video normally on screen
+- Browser profile storage uses the standard `%LOCALAPPDATA%\ParallaxStudio\services\<id>\` root (`AppPaths` / `SpecialFolder.LocalApplicationData`, same `REV-510-03` boundary)
+- Public release remains **BLOCKED by PX-A02**
+
+## v1.0-dev.5.10 — Native network playback
+
+Status: closed as **ACCEPT WITH LIMITS** (integrated on local `main` at `5697abd`; optional desktop acceptance check waived following conclusive Windows Sandbox evidence and independent review `PX-510-NET-OA-CORRECTION-REVIEW`).
 
 - [x] Direct HTTP/HTTPS media, HLS on demand, live HLS and live audio through libmpv
 - [x] Security policy enforced for every engine entry, including entries of local playlists
 - [x] 45-second loading limit, buffering, truthful length, seeking and ending
 - [x] No saved addresses, positions, history or online lookups for network streams
-- [x] Independent correction verification and owner acceptance, with limits
-- [ ] Independent review of the `COR-01` and `OA-F2` corrections
+- [x] Independent correction verification, owner acceptance, `COR-01` / `OA-F2` corrections, and independent review, with limits
 
 Deferred, each needs its own decision:
 
