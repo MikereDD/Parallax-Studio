@@ -236,6 +236,7 @@ internal static class Program
         tests.Run("Window placement across real monitors", ViewModelChecks.WindowPlacementChecks);
         await tests.RunGroupAsync("Settings from the previous version", ViewModelChecks.RunSettingsMigrationChecksAsync);
         await tests.RunGroupAsync("Presentation changes in the real window", ViewModelChecks.RunPresentationWindowChecksAsync);
+        await tests.RunAsync("Closing while discs are scanned", ViewModelChecks.ClosingDuringDiscScanChecks);
         tests.Run("When controls over video show and hide", ViewModelChecks.OverlayRuleChecks);
         await tests.RunGroupAsync("Layouts, pages, Escape and problems", ViewModelChecks.RunPresentationStateFlowChecksAsync);
         await tests.RunGroupAsync("Overlay windows over the video", ViewModelChecks.RunOverlayWindowChecksAsync);

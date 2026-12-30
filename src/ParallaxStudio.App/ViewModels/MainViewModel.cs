@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.Services;
@@ -1928,7 +1929,8 @@ public sealed partial class MainViewModel : ObservableObject
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher is not null && !dispatcher.CheckAccess())
             {
-                await dispatcher.InvokeAsync(() => ApplyDiscSnapshot(discs, snapshotKey, isAutomatic));
+                // Shutdown waits for this on the UI thread, so cancelling must also withdraw what is queued there.
+                await dispatcher.InvokeAsync(() => ApplyDiscSnapshot(discs, snapshotKey, isAutomatic), DispatcherPriority.Normal, cancellationToken);
             }
             else
             {

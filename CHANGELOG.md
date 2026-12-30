@@ -13,6 +13,7 @@
 - hiding the side panel during playback (formerly Cinema Auto-Expand) is off after the update, because Basic keeps its panel and Immersive gives video the whole window. It can be turned on in Settings
 - fullscreen settings now apply to all controls over video. Controls can also be kept on screen
 - a settings file with an unusable window size or position no longer prevents the window from opening
+- closing the application while drives are being checked no longer leaves it hanging. This was possible since August
 - known limitation: the floating transport covers subtitles near the lower edge while it is visible
 
 Foundation:

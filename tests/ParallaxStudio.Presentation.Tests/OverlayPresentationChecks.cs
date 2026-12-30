@@ -204,6 +204,37 @@ internal static partial class ViewModelChecks
         return passed;
     }
 
+    /// <summary>
+    /// The application waits for shutdown on the UI thread. The disc watcher may have queued work for that
+    /// same thread a moment earlier, and must not wait for it any longer.
+    /// </summary>
+    public static async Task ClosingDuringDiscScanChecks()
+    {
+        var discs = new SecondScanDiscs();
+        var vm = new MainViewModel(System.Reflection.DispatchProxy.Create<IPlaybackService, PlaybackDouble>(), new SettingsDouble(), new ResumeDouble(), discs, new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
+        await vm.InitializeViewAsync();
+        await discs.Started.Task;
+        Require(Application.Current.Dispatcher.CheckAccess(), "Precondition: this must be the UI thread");
+        discs.Finish.Set();
+        Thread.Sleep(500); // the UI thread is busy while the watcher queues its result
+        Require(vm.ShutdownAsync().Wait(TimeSpan.FromSeconds(5)), "Closing hung: shutdown and the disc watcher wait for each other");
+    }
+
+    private sealed class SecondScanDiscs : IDiscService
+    {
+        private int _scans;
+        public TaskCompletionSource Started { get; } = new();
+        public ManualResetEventSlim Finish { get; } = new();
+
+        public Task<IReadOnlyList<DiscSource>> GetAvailableDiscsAsync(CancellationToken token = default)
+        {
+            if (Interlocked.Increment(ref _scans) == 1) return Task.FromResult<IReadOnlyList<DiscSource>>([]);
+            Started.TrySetResult();
+            Finish.Wait(CancellationToken.None);
+            return Task.FromResult<IReadOnlyList<DiscSource>>([]);
+        }
+    }
+
     private sealed class FixedSettings(AppSettings value) : ISettingsService
     {
         public Task<AppSettings> LoadAsync(CancellationToken token = default) => Task.FromResult(value);
