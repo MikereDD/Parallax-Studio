@@ -1,3 +1,17 @@
+## 1.0-dev.5.12 — Presentation (in development)
+
+Foundation only (`PX-512` Gate 1). The version number changes when the milestone is complete. The new Basic, Immersive, media reveal and Mini Player views are not included yet.
+
+- **Text size** works: Standard, Large and Extra Large scale all text in every window (Settings, Appearance). The setting existed before but had no effect and no control
+- the chosen typeface now applies to all text. Before, it reached only a few headings
+- text is never smaller than 12, and small text is semibold. Icons are no longer artificially thickened
+- all six themes keep their colors, with slightly lighter muted text, small headings and control outlines where contrast was too low
+- check boxes, the media details header, confirmations and error messages follow the theme. Enter no longer confirms a permanent deletion
+- opening a streaming service saves the current film's position first (`PX-511` `N1`)
+- media opened while a streaming service is still starting wins, so both can no longer play at once (`PX-511` `N2`)
+- closing the application in fullscreen no longer saves the fullscreen size as the window size. A window saved on a disconnected monitor, or in a gap between monitors, returns to a visible one
+- settings move to version 7. All existing choices are kept, and the previous file is kept once as `settings.json.schema6.bak`
+
 ## 1.0-dev.5.11 — WebView2 Streaming Services
 
 - adds a reusable, lazily initialized embedded WebView2 streaming-service host (`StreamingServiceHost`) using `Microsoft.Web.WebView2` (`1.0.4370.26`). WebView2 is not instantiated until a streaming service is opened, and local, optical-disc, and direct network playback remain available when the WebView2 Runtime is missing or unavailable

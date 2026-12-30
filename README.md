@@ -185,7 +185,7 @@ Parallax Studio keeps its state separate from classic Parallax:
 
 ```text
 %LOCALAPPDATA%\ParallaxStudio\
-├── settings.json
+├── settings.json                (settings.json.schema6.bak: the previous version's file, kept once)
 ├── resume.json
 ├── services.json
 ├── preserved-services.json

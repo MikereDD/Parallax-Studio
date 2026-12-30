@@ -2,7 +2,18 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.11 WebView2 Streaming Services
+## Current milestone — v1.0-dev.5.12 Presentation (`PX-512`)
+
+Status: Gate 1 implemented on `feat/px-512-presentation`; CD review pending. Gates 2 and 3 each need authorization. The design is recorded in `PX-512-DESIGN-c2b376c`.
+
+- [x] Gate 1: shared views, presentation state and controller, settings 7, theme meanings, text sizes, themed dialogs, `N1` and `N2`
+- [ ] Gate 2: redesigned Basic, Immersive overlays and fullscreen
+- [ ] Gate 3: media reveal and Mini Player, including a decision on streaming services in Mini Player
+- [ ] Mixed display scaling: deferred. The application is still only system-DPI aware
+
+Immersive is already the stored default layout, but it has no visible effect before Gate 2. Mini Player cannot be entered before Gate 3.
+
+## v1.0-dev.5.11 WebView2 Streaming Services
 
 Status: closed as **ACCEPT WITH LIMITS**. The independent review of `464e969` (`PX-511-R1-REVIEW-464e969`) confirmed that the core defect in each of the findings `R1`–`R11` is corrected; CD accepted it on 2026-12-30 and authorized integration on local `main`. Private Forgejo synchronization and packaging each need separate owner authorization.
 
@@ -25,10 +36,10 @@ Remaining limitations:
 - `services.json` and `preserved-services.json` store addresses exactly as entered, including any token in them
 - Public release remains **BLOCKED by PX-A02**
 
-Outstanding follow-ups from the independent review. None is fixed in this version:
+Follow-ups from the independent review. None is fixed in `1.0-dev.5.11`:
 
-- [ ] `N1` (Low, regression from the `R3` correction): opening a service during a film does not save the current position first. Up to about 10 seconds of progress can be lost
-- [ ] `N2` (Low, older than the corrections): a file, stream or disc opened while a service is waiting for native playback to stop can leave both active
+- [x] `N1`, fixed in `PX-512` Gate 1 (Low, regression from the `R3` correction): opening a service during a film does not save the current position first. Up to about 10 seconds of progress can be lost
+- [x] `N2`, fixed in `PX-512` Gate 1 (Low, older than the corrections): a file, stream or disc opened while a service is waiting for native playback to stop can leave both active
 - [ ] `N3` (Low, new code in the `R2` correction): if `preserved-services.json` is damaged, unreadable or locked, some saved profiles can no longer be restored, only deleted. The browser data itself is kept
 - [ ] `N4` (Low, regression from the `R5` correction): saving any edit to the open service, even only its name, returns it to its start page
 - [ ] `N5` (Low, tests): nothing protects the popup window's permission, navigation and external-scheme handlers, microphone denial, download blocking or the `F11` exit against future changes. The live test also uses a fixed port range and can fail when a port is taken
@@ -213,7 +224,7 @@ Status: requirements recorded, architecture investigated, implementation not sta
 Design constraints:
 
 - One playback session. Mini Player is a presentation mode of the existing main window, like fullscreen. The `VideoSurfaceHost` HWND given to libmpv (`wid`) and to the DVD playback host stays the same.
-- Never remove `VideoSurfaceHost` from the visual tree to switch modes. That destroys the HWND, and the playback service does not re-attach an initialized libmpv context to a new one.
+- Never remove `VideoSurfaceHost` from the visual tree to switch modes. The playback service does not re-attach an initialized libmpv context to a new HWND. (On .NET 10 the HWND survives removal and even a move to another window; earlier versions of this note said it is destroyed.)
 - Controls stay in a separate owned window, because WPF content cannot cover the native video surface. The same applies to WebView2, whose composition control cannot play protected video.
 - Prerequisites found in the current fullscreen code: window geometry is not separated by mode, physical monitor pixels are used as WPF units, and the on-screen check tests the virtual desktop's bounding box instead of real monitors.
 

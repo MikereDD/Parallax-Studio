@@ -45,6 +45,14 @@ App owns presentation and composition: WPF windows/controls/resources, ViewModel
 
 Code-behind remains limited to view responsibilities such as native host lifecycle, window chrome, keyboard routing, fullscreen geometry, and window-state capture. Playback actions and application state stay in ViewModels/services.
 
+## Presentation
+
+`PresentationState` holds two independent choices: the **layout** (Immersive or Basic, the user's lasting preference) and the **window shape** (normal, fullscreen or Mini Player, temporary). Only one shape exists at a time. `PresentationController` is the only code that sizes, places or raises the main window. It never touches playback, and the native video surface keeps its handle.
+
+The interface consists of shared views in `Views/` (`TransportBar`, `MediaInfoView`, `SourcesView`, `PlaybackOptionsView`, `DiscTitlesView`, `SettingsView`, `StartView`), all bound to the one `MainViewModel`. The main window and the floating fullscreen controls use the same transport.
+
+Themes have three layers: palette colors, meanings (`EyebrowBrush`, `ControlBorderBrush`, `FocusRingBrush`, `OverlaySurfaceBrush`) and control styles. Text uses the `StudioFont*` sizes, which `StudioAppearanceService` scales with the text size setting. WPF does not apply implicit styles to derived windows, so every window names `StudioWindow`.
+
 ## Native video surface
 
 WPF does not expose an HWND-backed rendering element directly. The App project therefore owns a small `HwndHost` that creates a native child window. For local-file and Blu-ray playback, Infrastructure sets libmpv's `wid` before initialization so mpv renders into that child HWND.

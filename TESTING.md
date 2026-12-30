@@ -1,5 +1,13 @@
 # Parallax Studio v1.0-dev.5.11 Test Guide
 
+## Presentation foundation (`PX-512` Gate 1)
+
+Covered by the Presentation suite (`PresentationFoundationChecks.cs`, `ServiceHandoffChecks.cs`): layout and window shape rules, restoring windows across monitors and gaps, settings from the previous version, the video surface and saved size through fullscreen in a real window, contrast in every theme, and every window at every text size, density and typeface for small, thin or cut-off text. Also `PX-511` `N1` and `N2`.
+
+Manual check: change **Text size**, theme and typeface while a film plays; enter and leave fullscreen; close in fullscreen and start again. The film must not stutter, and the window must return to its normal size.
+
+Not covered: mixed display scaling, screen readers, and physical discs after these changes.
+
 ## WebView2 streaming services
 
 ```powershell
