@@ -12,7 +12,7 @@ The first command takes about four minutes. The `network engine:` checks run the
 - `PARALLAX_TEST_REAL_VIDEO=1` renders into a hidden window. Some pause and end behavior depends on a real video output.
 - `PARALLAX_TEST_FULL_DEADLINE=1` adds one check that waits for the full 45 seconds.
 
-Covered: address validation, whitespace normalization and fail-closed protocol selection (`REV-510-01`), redaction, hostile manifests and playlists, redirects, certificates, byte ranges, live length, buffering, interruption, deadlines, replacement, shutdown, pause across sources, saved-position isolation, seek-movement confirmation versus linear drift across speeds/pause/buffering (`REV-510-02`), the dialog and the shortcut.
+Covered: address validation, whitespace normalization and fail-closed protocol selection (`REV-510-01`), redaction, hostile manifests and playlists, redirects, certificates, byte ranges, live length, buffering, interruption, deadlines, replacement, shutdown, pause across sources, saved-position isolation, seek-movement confirmation versus linear drift across speeds/pause/buffering (`REV-510-02`), the dialog and the shortcut, clicks and drags on the timeline handle in both windows (`COR-01`), and fullscreen and maximized bounds across taskbar positions, monitors and display scaling (`OA-F2`).
 
 Not covered automatically: actual packaged executable startup under profile isolation (`REV-510-03`, deferred; verified at assembly level in isolation), audible output, `Ctrl+U` pressed on a real keyboard, fullscreen with a stream, physical discs before or after a stream, real internet radio and live services, proxies, IPv6 and slow or changing connections.
 

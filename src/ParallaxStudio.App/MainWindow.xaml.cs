@@ -309,11 +309,7 @@ public partial class MainWindow : Window
 
         if (monitor != nint.Zero && GetMonitorInfo(monitor, ref info))
         {
-            return new Rect(
-                info.Monitor.Left,
-                info.Monitor.Top,
-                info.Monitor.Right - info.Monitor.Left,
-                info.Monitor.Bottom - info.Monitor.Top);
+            return FullscreenGeometry.ToWindowUnits(info.Monitor.ToRect(), VisualTreeHelper.GetDpi(this));
         }
 
         return new Rect(
@@ -387,13 +383,10 @@ public partial class MainWindow : Window
     private static bool IsTimelineNavigationKey(Key key) =>
         key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
 
-    private void TimelineSlider_DragStarted(object sender, DragStartedEventArgs e) => _viewModel.IsScrubbing = true;
+    private void TimelineSlider_DragStarted(object sender, DragStartedEventArgs e) => _viewModel.BeginHandleDrag();
 
-    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        _viewModel.IsScrubbing = false;
-        await _viewModel.CommitSeekAsync(_viewModel.ScrubPosition);
-    }
+    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e) =>
+        await _viewModel.CompleteHandleDragAsync();
 
 
     private async void AudioTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -450,23 +443,24 @@ public partial class MainWindow : Window
     {
         if (msg == WmGetMinMaxInfo)
         {
-            ApplyMonitorWorkArea(hwnd, lParam);
+            ApplyMonitorLimits(hwnd, lParam, _viewModel.IsFullscreen);
             handled = true;
         }
         return nint.Zero;
     }
 
-    private static void ApplyMonitorWorkArea(nint hwnd, nint lParam)
+    private static void ApplyMonitorLimits(nint hwnd, nint lParam, bool isFullscreen)
     {
         var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref info)) return;
 
         var minMax = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-        minMax.MaxPosition.X = Math.Abs(info.WorkArea.Left - info.Monitor.Left);
-        minMax.MaxPosition.Y = Math.Abs(info.WorkArea.Top - info.Monitor.Top);
-        minMax.MaxSize.X = Math.Abs(info.WorkArea.Right - info.WorkArea.Left);
-        minMax.MaxSize.Y = Math.Abs(info.WorkArea.Bottom - info.WorkArea.Top);
+        var bounds = FullscreenGeometry.MaximumBounds(info.Monitor.ToRect(), info.WorkArea.ToRect(), isFullscreen);
+        minMax.MaxPosition.X = bounds.X;
+        minMax.MaxPosition.Y = bounds.Y;
+        minMax.MaxSize.X = bounds.Width;
+        minMax.MaxSize.Y = bounds.Height;
         minMax.MaxTrackSize = minMax.MaxSize;
         Marshal.StructureToPtr(minMax, lParam, true);
     }
@@ -495,6 +489,8 @@ public partial class MainWindow : Window
         public int Top;
         public int Right;
         public int Bottom;
+
+        public readonly Int32Rect ToRect() => new(Left, Top, Right - Left, Bottom - Top);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]

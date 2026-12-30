@@ -90,11 +90,8 @@ public partial class FullscreenControlsWindow : Window
     }
 
     private void TimelineSlider_DragStarted(object sender, DragStartedEventArgs e) =>
-        _viewModel.IsScrubbing = true;
+        _viewModel.BeginHandleDrag();
 
-    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        _viewModel.IsScrubbing = false;
-        await _viewModel.CommitSeekAsync(_viewModel.ScrubPosition);
-    }
+    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e) =>
+        await _viewModel.CompleteHandleDragAsync();
 }

@@ -7,6 +7,8 @@
 - gives up on a server that does not start a stream within 45 seconds. The limit belongs to its own request
 - shows loading and buffering, and reports a finished, interrupted or ended stream instead of a pause. For live streams it says only that the stream ended, because the engine cannot tell a normal end from a lost connection
 - offers seeking only when the server supports it and the length is proven to be fixed, and reports a seek as done only when playback demonstrates actual seek movement onto the target rather than ordinary linear progression across playback speeds, pause states, and buffering (`REV-510-02`). Live streams have no timeline; DVR is not supported
+- clicking the timeline handle without moving it no longer starts a seek. A stream could never confirm it and showed "Seeking to..." for 15 seconds (`COR-01`). This also applies to local files and discs. A deliberate network seek of less than about one second still cannot be confirmed
+- fullscreen covers the whole monitor, including the taskbar, at any display scaling (`OA-F2`). Maximized windows still end at the taskbar
 - never writes, applies or removes a saved position for a network stream, and never looks up artwork or plots for one
 - reduces network addresses to scheme and server in the log, status text, tooltips and error messages
 - does not support HLS streams that carry WebVTT subtitles: the whole stream is refused. The format list was deliberately not extended

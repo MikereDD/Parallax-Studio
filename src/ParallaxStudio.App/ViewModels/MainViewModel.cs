@@ -50,6 +50,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isMuted;
     private bool _isScrubbing;
     private double _scrubPosition;
+    private bool _handleMoved;
     private string _selectedTheme = "Dark Monochrome";
     private string _selectedTypography = "Cadence";
     private double _subtitleDelay;
@@ -407,7 +408,10 @@ public sealed class MainViewModel : ObservableObject
     public double ScrubPosition
     {
         get => _scrubPosition;
-        set => SetProperty(ref _scrubPosition, Math.Clamp(value, 0, DurationSeconds));
+        set
+        {
+            if (SetProperty(ref _scrubPosition, Math.Clamp(value, 0, DurationSeconds))) _handleMoved = true;
+        }
     }
 
     public bool IsScrubbing
@@ -1021,6 +1025,23 @@ public sealed class MainViewModel : ObservableObject
         {
             StatusText = ex.Message;
         }
+    }
+
+    /// <summary>The timeline handle was pressed. Playback no longer moves it until it is released.</summary>
+    public void BeginHandleDrag()
+    {
+        IsScrubbing = true;
+        _handleMoved = false;
+    }
+
+    /// <summary>
+    /// The timeline handle was released. A press without movement is not a seek: there is nothing to
+    /// arrive at, so a network stream could never confirm it.
+    /// </summary>
+    public Task CompleteHandleDragAsync()
+    {
+        IsScrubbing = false;
+        return _handleMoved ? CommitSeekAsync(ScrubPosition) : Task.CompletedTask;
     }
 
     public async Task CommitSeekAsync(double seconds)

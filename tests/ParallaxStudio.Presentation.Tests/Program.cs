@@ -222,6 +222,14 @@ internal static class Program
         await tests.RunGroupAsync("Playback presentation races and UI checks", () => ViewModelChecks.RunAsync(args));
         await tests.RunGroupAsync("Blu-ray provider notice checks", ViewModelChecks.RunProviderNoticeAsync);
         await tests.RunGroupAsync("Network stream checks", () => ViewModelChecks.RunNetworkStreamChecksAsync(args));
+        foreach (var floating in new[] { false, true })
+        {
+            var place = floating ? "fullscreen controls" : "main window";
+            await tests.RunGroupAsync($"Timeline handle click, {place}", () => ViewModelChecks.RunHandleClickChecksAsync(floating));
+            await tests.RunGroupAsync($"Timeline handle drag, {place}", () => ViewModelChecks.RunHandleDragChecksAsync(floating));
+        }
+        tests.Run("Fullscreen and maximized bounds across taskbars, monitors and scaling", ViewModelChecks.FullscreenGeometryChecks);
+        await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
         return tests.Finish();
     }
 
