@@ -232,6 +232,8 @@ internal static class Program
         await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
         tests.Run("Streaming service URL, local-HTTP, and profile ID policy", ViewModelChecks.StreamingServiceUrlChecks);
         await tests.RunGroupAsync("Streaming services library, profiles, and surface switching", ViewModelChecks.RunStreamingServiceChecksAsync);
+        await tests.RunGroupAsync("Opening a service saves the film position (N1)", ViewModelChecks.RunServiceSavesResumePositionChecksAsync);
+        await tests.RunGroupAsync("Newer media wins over an opening service (N2)", ViewModelChecks.RunServiceYieldsToNewerOpenChecksAsync);
         await tests.RunGroupAsync("WebView2 live security and lifecycle checks", ViewModelChecks.RunWebView2SecurityChecksAsync);
         return tests.Finish();
     }

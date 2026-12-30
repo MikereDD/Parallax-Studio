@@ -267,22 +267,35 @@ public sealed partial class MainViewModel
         }
 
         // Cancel any pending native open (including asynchronous optical disc opens waiting on
-        // discovery gates) before stopping active playback.
-        BeginIntent(replacing: false);
+        // discovery gates) before stopping active playback. This also releases the film's
+        // saved-position owner, so its position is taken first, as Stop does.
+        var owner = _resumeOwner;
+        var playing = _playback.Snapshot;
+        var intent = BeginIntent(replacing: false);
         CancelBluRayTitleDiscovery();
 
-        if (HasActiveMedia || _playback.Snapshot.State is PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Loading)
+        if (HasActiveMedia || playing.State is PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Loading)
         {
             try
             {
-                await _playback.StopAsync();
+                await PersistResumeCheckpointAsync(owner, playing, force: true);
+                if (intent.IsCancellationRequested) return;
+                await _playback.StopAsync(intent);
+            }
+            catch (OperationCanceledException) when (intent.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex)
             {
+                if (intent.IsCancellationRequested) return;
                 StatusText = $"Could not stop active playback before opening {entry.Name}: {ex.Message}";
                 await _logger.WarningAsync($"Aborted opening streaming service '{entry.Name}' because native playback failed to stop: {ex.Message}");
                 return;
             }
+
+            // Media opened while this waited is newer. It wins, so both can never be live.
+            if (intent.IsCancellationRequested) return;
         }
 
         IsTracksPanelOpen = false;
