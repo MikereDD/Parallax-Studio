@@ -463,7 +463,7 @@ internal static partial class ViewModelChecks
             vm.NowPlayingOverview = "A linguist is recruited to communicate with mysterious visitors. As the team studies their language, she must decide what to trust.";
             await LayoutAsync();
             check(section.Visibility == Visibility.Visible && plot.Text == vm.NowPlayingOverview, "Rendered plot must display the supplied overview");
-            check(plot.TextWrapping == TextWrapping.Wrap && plot.FontWeight == FontWeights.Normal, "Plot must use normal-weight wrapping text");
+            check(plot.TextWrapping == TextWrapping.Wrap && plot.FontWeight == FontWeights.SemiBold && plot.FontSize == 12, "Small plot text must wrap and be semibold");
             check(Equals(plot.Foreground, Application.Current.Resources["TextSecondaryBrush"]), "Plot foreground must use the current theme");
             SavePlot("Plot-normal");
             vm.NowPlayingOverview = string.Join(" ", Enumerable.Repeat("This long synthetic overview exercises wrapping, expansion, and the sidebar's scrolling layout without using personal media.", 12));

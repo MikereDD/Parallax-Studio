@@ -232,6 +232,13 @@ internal static class Program
         await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
         tests.Run("Streaming service URL, local-HTTP, and profile ID policy", ViewModelChecks.StreamingServiceUrlChecks);
         await tests.RunGroupAsync("Streaming services library, profiles, and surface switching", ViewModelChecks.RunStreamingServiceChecksAsync);
+        tests.Run("Presentation layout and window shape rules", ViewModelChecks.PresentationStateChecks);
+        tests.Run("Window placement across real monitors", ViewModelChecks.WindowPlacementChecks);
+        await tests.RunGroupAsync("Settings from the previous version", ViewModelChecks.RunSettingsMigrationChecksAsync);
+        await tests.RunGroupAsync("Presentation changes in the real window", ViewModelChecks.RunPresentationWindowChecksAsync);
+        tests.Run("Theme meanings and contrast", ViewModelChecks.ThemeMeaningChecks);
+        await tests.RunGroupAsync("Text sizes in every window", ViewModelChecks.RunTypographyChecksAsync);
+        tests.Run("Themed message dialog", ViewModelChecks.MessageDialogChecks);
         await tests.RunGroupAsync("Opening a service saves the film position (N1)", ViewModelChecks.RunServiceSavesResumePositionChecksAsync);
         await tests.RunGroupAsync("Newer media wins over an opening service (N2)", ViewModelChecks.RunServiceYieldsToNewerOpenChecksAsync);
         await tests.RunGroupAsync("WebView2 live security and lifecycle checks", ViewModelChecks.RunWebView2SecurityChecksAsync);
