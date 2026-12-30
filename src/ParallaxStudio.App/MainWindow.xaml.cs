@@ -4,8 +4,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Controls.Primitives;
-using System.Windows.Controls;
 using System.Windows.Threading;
 using System.Windows.Media;
 using ParallaxStudio.App.Common;
@@ -20,7 +18,6 @@ public partial class MainWindow : Window
     private const uint MonitorDefaultToNearest = 2;
     private WindowState _stateBeforeFullscreen = WindowState.Normal;
     private Rect _boundsBeforeFullscreen;
-    private bool _isTimelineKeyboardScrubbing;
     private readonly DispatcherTimer _fullscreenUiTimer;
     private FullscreenControlsWindow? _fullscreenControlsWindow;
     private NativePoint _lastCursorPoint;
@@ -385,72 +382,6 @@ public partial class MainWindow : Window
         return path is not null;
     }
 
-    private async void TimelineSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not Slider slider || slider.ActualWidth <= 0) return;
-        // Let the thumb receive the press so its existing drag events can scrub.
-        if (IsWithin<Thumb>(e.OriginalSource as DependencyObject)) return;
-        if (slider.Template.FindName("PART_Track", slider) is not Track track) return;
-        var target = Math.Clamp(track.ValueFromPoint(e.GetPosition(track)), slider.Minimum, slider.Maximum);
-        e.Handled = true;
-        _viewModel.ScrubPosition = target;
-        await _viewModel.CommitSeekAsync(target);
-    }
-
-    private void TimelineSlider_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (!IsTimelineNavigationKey(e.Key)) return;
-        _isTimelineKeyboardScrubbing = true;
-        _viewModel.IsScrubbing = true;
-    }
-
-    private async void TimelineSlider_KeyUp(object sender, KeyEventArgs e)
-    {
-        if (IsTimelineNavigationKey(e.Key)) await CommitKeyboardSeekAsync();
-    }
-
-    private async void TimelineSlider_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
-        await CommitKeyboardSeekAsync();
-
-    private async Task CommitKeyboardSeekAsync()
-    {
-        if (!_isTimelineKeyboardScrubbing) return;
-        _isTimelineKeyboardScrubbing = false;
-        var target = _viewModel.ScrubPosition;
-        _viewModel.IsScrubbing = false;
-        await _viewModel.CommitSeekAsync(target);
-    }
-
-    private static bool IsTimelineNavigationKey(Key key) =>
-        key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
-
-    private void TimelineSlider_DragStarted(object sender, DragStartedEventArgs e) => _viewModel.BeginHandleDrag();
-
-    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e) =>
-        await _viewModel.CompleteHandleDragAsync();
-
-
-    private async void AudioTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaTrack track })
-            await _viewModel.SelectAudioTrackAsync(track);
-    }
-
-    private async void SubtitleTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaTrack track })
-            await _viewModel.SelectSubtitleTrackAsync(track);
-    }
-
-    private async void Chapters_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaChapter chapter })
-            await _viewModel.SelectChapterAsync(chapter);
-    }
-
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (_viewModel.IsStreamingServiceActive)
@@ -463,31 +394,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (TransportKeyboardShortcuts.TryHandleGlobal(_viewModel, e.Key, Keyboard.Modifiers))
-        {
-            e.Handled = true;
-            return;
-        }
-
-        // Selectors keep their arrow keys and type-to-select letters (including F/M).
-        if (IsWithin<ComboBox>(e.OriginalSource as DependencyObject) ||
-            IsWithin<ComboBoxItem>(e.OriginalSource as DependencyObject) ||
-            IsWithin<TextBoxBase>(e.OriginalSource as DependencyObject) ||
-            IsWithin<CheckBox>(e.OriginalSource as DependencyObject) ||
-            IsWithin<Slider>(e.OriginalSource as DependencyObject)) return;
-
-        e.Handled = TransportKeyboardShortcuts.TryHandle(_viewModel, e.Key);
+        e.Handled = TransportKeyboardShortcuts.TryHandle(_viewModel, e);
     }
 
-    private static bool IsWithin<T>(DependencyObject? source) where T : DependencyObject
-    {
-        while (source is not null)
-        {
-            if (source is T) return true;
-            source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
-        }
-        return false;
-    }
     private const int WmGetMinMaxInfo = 0x0024;
 
     private nint WindowProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)

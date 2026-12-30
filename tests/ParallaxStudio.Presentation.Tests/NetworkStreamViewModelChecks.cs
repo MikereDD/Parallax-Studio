@@ -484,7 +484,7 @@ internal static partial class ViewModelChecks
             var button = Descendants(content).OfType<Button>().Single(item => System.Windows.Automation.AutomationProperties.GetName(item) == "Open network stream");
             check(ReferenceEquals(button.Command, vm.OpenNetworkStreamCommand) && button.ActualHeight > 20, "The entry must be visible beside Open video");
             Save(content, "Network-idle");
-            var timeline = (Slider)window.FindName("TimelineSlider");
+            var timeline = (Slider)((FrameworkElement)window.FindName("Transport")).FindName("TimelineSlider");
             backend.Publish(Stream(PlaybackState.Playing, position: 65));
             await vm.OpenNetworkAsync(StreamAddress);
             await LayoutAsync();

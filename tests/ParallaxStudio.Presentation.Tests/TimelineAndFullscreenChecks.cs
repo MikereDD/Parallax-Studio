@@ -33,7 +33,7 @@ internal static partial class ViewModelChecks
             content.Measure(new Size(1380, 860));
             content.Arrange(new Rect(0, 0, 1380, 860));
             content.UpdateLayout();
-            var slider = (Slider)window.FindName(floating ? "FullscreenTimelineSlider" : "TimelineSlider");
+            var slider = (Slider)((FrameworkElement)window.FindName("Transport")).FindName("TimelineSlider");
             var thumb = Descendants(slider).OfType<Thumb>().Single();
             Check(slider.Value == 100 && slider.Maximum == 600 && slider.ActualWidth > 100, "Precondition: the timeline shows the stream");
             await checks(Check, vm, backend, slider, thumb);

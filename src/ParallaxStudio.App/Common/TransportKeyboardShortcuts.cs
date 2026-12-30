@@ -1,3 +1,5 @@
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using ParallaxStudio.App.ViewModels;
 
@@ -11,6 +13,22 @@ namespace ParallaxStudio.App.Common;
 /// </summary>
 public static class TransportKeyboardShortcuts
 {
+    /// <summary>The key handling of every Parallax window that shows native media.</summary>
+    public static bool TryHandle(MainViewModel viewModel, KeyEventArgs e)
+    {
+        if (TryHandleGlobal(viewModel, e.Key, Keyboard.Modifiers)) return true;
+
+        // Selectors keep their arrow keys and type-to-select letters (including F/M), and
+        // other interactive controls keep their own keyboard behavior.
+        if (VisualSearch.IsWithin<ComboBox>(e.OriginalSource) ||
+            VisualSearch.IsWithin<ComboBoxItem>(e.OriginalSource) ||
+            VisualSearch.IsWithin<TextBoxBase>(e.OriginalSource) ||
+            VisualSearch.IsWithin<CheckBox>(e.OriginalSource) ||
+            VisualSearch.IsWithin<Slider>(e.OriginalSource)) return false;
+
+        return TryHandle(viewModel, e.Key);
+    }
+
     /// <summary>Shortcuts with a modifier work wherever the focus is. The dialog is modal, so
     /// they cannot repeat while it is open.</summary>
     public static bool TryHandleGlobal(MainViewModel viewModel, Key key, ModifierKeys modifiers)

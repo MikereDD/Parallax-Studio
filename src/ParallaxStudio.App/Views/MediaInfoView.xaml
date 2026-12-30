@@ -1,0 +1,100 @@
+<UserControl x:Class="ParallaxStudio.App.Views.MediaInfoView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Artwork, title, progress, plot and technical details of the current media. -->
+    <Border Style="{StaticResource CardBorder}" Padding="{DynamicResource StudioSidebarCardPadding}">
+        <StackPanel>
+            <Grid>
+                <TextBlock Text="NOW PLAYING" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                <Border Style="{StaticResource BadgeBorder}" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding NowPlayingStateText}" Style="{StaticResource BadgeText}" />
+                </Border>
+            </Grid>
+            <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="76"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Border Height="112" Style="{StaticResource InsetBorder}" Padding="0" ClipToBounds="True" VerticalAlignment="Top">
+                    <Grid Background="{DynamicResource SurfaceGradientBrush}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                            <Image Source="/ParallaxStudio.App;component/Assets/parallax-studio-icon-256.png" Width="34" Height="34" Opacity="0.55"/>
+                            <TextBlock Text="PARALLAX" FontSize="8" Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                        <Image Source="{Binding Artwork}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Local media artwork"/>
+                    </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" Margin="13,0,0,0">
+                    <TextBlock Text="{Binding NowPlayingTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" MaxHeight="78" TextTrimming="CharacterEllipsis" ToolTip="{Binding NowPlayingTitle}"/>
+                    <TextBlock Text="{Binding SourceText}" Style="{StaticResource BodyText}" FontSize="11" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,8,0,0" ToolTip="{Binding SourceLocation}"/>
+                </StackPanel>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding MediaBadges}" Margin="0,12,0,0">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate>
+                    <Border Style="{StaticResource BadgeBorder}" Padding="7,4" Margin="0,0,5,5">
+                        <TextBlock Text="{Binding}" Style="{StaticResource BadgeText}" FontSize="9"/>
+                    </Border>
+                </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding NowPlayingProgress, Mode=OneWay}" Height="3" Margin="0,8,0,0" AutomationProperties.Name="Playback progress">
+                <ProgressBar.Template><ControlTemplate TargetType="ProgressBar">
+                    <Grid x:Name="PART_Track" Background="{DynamicResource BorderBrush}" ClipToBounds="True">
+                        <Border x:Name="PART_Indicator" Background="{DynamicResource AccentBrush}" HorizontalAlignment="Left"/>
+                    </Grid>
+                </ControlTemplate></ProgressBar.Template>
+            </ProgressBar>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding ProgressText}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding RemainingText}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="8,0,0,0"/>
+            </Grid>
+            <StackPanel Margin="0,14,0,0">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasOverview}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <Grid>
+                    <TextBlock Text="PLOT" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Style="{StaticResource CommandButton}" Content="{Binding OverviewToggleLabel}" Command="{Binding ToggleOverviewCommand}" Padding="8,3" MinHeight="0" FontSize="9" ToolTip="Show the full plot or collapse it" AutomationProperties.Name="Expand or collapse plot" />
+                </Grid>
+                <TextBlock Text="{Binding NowPlayingOverview}" FontSize="11" Margin="0,6,0,0" ToolTip="{Binding NowPlayingOverview}" AutomationProperties.Name="Plot overview">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+                            <Setter Property="MaxHeight" Value="76" />
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsOverviewExpanded}" Value="True">
+                                    <Setter Property="MaxHeight" Value="Infinity" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+            <Expander Header="Media details" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11" Margin="0,16,0,0" AutomationProperties.Name="Media details">
+                <Border Style="{StaticResource InsetBorder}" Padding="11" Margin="0,9,0,0">
+                    <StackPanel>
+                        <ItemsControl ItemsSource="{Binding MediaDetails}">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <Grid Margin="0,4">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="62"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Label}" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="11" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+                                </Grid>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding MetadataStatus}" FontSize="11" TextWrapping="Wrap">
+                            <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+                                <Style.Triggers><DataTrigger Binding="{Binding MetadataStatus}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                            </Style></TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </Expander>
+        </StackPanel>
+    </Border>
+</UserControl>
