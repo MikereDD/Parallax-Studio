@@ -1,27 +1,31 @@
-# Parallax Studio 1.0-dev.5.10 — Release Notes
+# Parallax Studio 1.0-dev.5.12 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.10-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.10-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.12-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.12-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
-Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation.
+Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation. This version was tested on Windows 11 only.
+
+Streaming services need the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Without it, Parallax Studio explains what is missing, and everything else works.
 
 ## Settings and user data
 
-Settings, resume positions, artwork cache and logs are stored in `%LOCALAPPDATA%\ParallaxStudio`, never in the installation folder.
+Settings, resume positions, artwork cache, logs, your list of streaming services and their browser profiles, including saved sign-ins, are stored in `%LOCALAPPDATA%\ParallaxStudio`, never in the installation folder.
 
 - Uninstalling removes the application files and keeps this folder. Delete it manually if you want a completely clean removal.
 - Upgrading with a newer installer keeps it unchanged.
 - The portable build uses the same folder.
+- On first start, settings move to a new version. All choices are kept, and the previous file is kept once as `settings.json.schema6.bak`.
 
 ## Included components
 
 - Parallax Studio application, isolated DVD playback host (`dvd-host`) and DVD safety probe (`dvd-probe`)
 - .NET 10 runtime (self-contained)
 - libmpv (`libmpv-2.dll`), the playback engine
+- Microsoft Edge WebView2 SDK files, which connect to the WebView2 Runtime of Windows
 
 License and notice files are in `LICENSE.txt`, `THIRD-PARTY-NOTICES.md` and the `licenses` folder.
 
@@ -44,19 +48,27 @@ Protected discs may require components that you obtain and install yourself:
 
 The suitability of these components and the right to use them are your responsibility.
 
-## Changes in this build
+## What is new since 1.0-dev.5.10
 
-See `CHANGELOG.md` in the source repository for the full history. Highlights:
+- **Immersive and Basic.** In Immersive, the default, video fills the window and controls float over it when needed. Basic keeps a side panel and the transport around the video. Switch at any time without disturbing playback.
+- **Films introduce themselves.** In Immersive and fullscreen, a card shows poster, title, year and plot for a few seconds when a film or disc starts. Without a confirmed match it shows only what is certain. `I` brings the information back.
+- **Mini Player** (`P`). A small picture that stays on top, for files, discs, streams and streaming services. Playback continues without interruption.
+- **Streaming services.** Add services by name and website under **My Services**. Each has its own separate browser profile, and you sign in on the provider's page. The sign-in is kept only in that profile.
+- **Text size, typeface and themes.** Three text sizes scale all text, the chosen typeface applies everywhere, and contrast was raised in all six themes where it was too low.
+- **Subtitles** move up while floating controls would cover them. Not on DVDs.
+- Fullscreen covers the whole monitor, and clicking the timeline handle no longer starts a seek.
 
-- Network streams: direct HTTP/HTTPS media, HLS and live audio (`Ctrl+U`). Not supported: redirected addresses, MPEG-DASH, remote playlists, HLS with WebVTT subtitles, addresses with a user name or password, and seeking in live streams
-- Network entries in local playlists follow the same security rules
-- Delayed local-file loads now complete presentation and restore saved playback positions once playback starts, while keeping Stop, replacement, and failure isolation bound to the owning request
-- Status text now updates to `Playback stopped.` when the active request stops without a failure
-- Protected-Blu-ray notice clears after confirmed playback of the disc, and provider status is reported more accurately
-- Playback failures follow the current request. Native log lines without an owner stay in the log; the player may show a generic message instead of guessing a cause. Local playlist redirects now follow the active entry.
-- Nonblocking protected-Blu-ray notice with static LibMMBD provider checks; unprotected Blu-rays no longer require `KEYDB.cfg`
-- Uninstall removes only installed files, and installing into the user-data folder is refused
-- First Windows installer and portable ZIP
-- Verified public packaging that excludes optional optical-provider components
-- TMDB plot overview in Now Playing
-- Safer DVD title mapping, DVD host lifecycle hardening and physical-disc identity caching
+Parallax Studio also plays direct HTTP and HTTPS media, HLS and internet radio (`Ctrl+U`), added in 1.0-dev.5.10.
+
+See `CHANGELOG.md` in the source repository for the full history.
+
+## Known limitations
+
+- **DVDs can take a while to start.** In one test a disc needed about half a minute.
+- **DVD subtitles** near the lower edge can be covered while the floating controls are visible.
+- Closing the application can take long if an optical drive stops responding.
+- Streaming providers decide what works in an embedded browser, and may show another layout in a small window.
+- Online posters and plots need your own TMDB access token in the `PARALLAX_TMDB_TOKEN` environment variable. Local artwork works without it.
+- Network streams: redirected addresses, MPEG-DASH, remote playlists, HLS with WebVTT subtitles, addresses with a user name or password, and seeking in live streams are not supported.
+- Not tested: HDR, monitors with different display scaling, screen readers and Windows 10.
+- The installer and the application are not digitally signed, so Windows may show a warning.

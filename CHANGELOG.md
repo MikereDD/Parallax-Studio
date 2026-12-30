@@ -1,6 +1,12 @@
-## 1.0-dev.5.12 — Presentation (in development)
+## 1.0-dev.5.12 — Presentation
 
-`PX-512`. The version number changes when the milestone is closed.
+`PX-512`, closed as **ACCEPT WITH LIMITS**. All three gates were reviewed independently, and the owner accepted Blu-ray, DVD, local films, the introduction card, the Mini Player and three streaming services on a development build. This is the first packaged version since `1.0-dev.5.10`, so its packages also bring the streaming services of `1.0-dev.5.11`. Public release remains **BLOCKED by PX-A02**. Known limitations are listed in `RELEASE-NOTES.md` and `ROADMAP.md`.
+
+Packaging:
+
+- the packages contain the Microsoft Edge WebView2 SDK license and notice, and the gate refuses a package without them or without the SDK files
+
+Films and the Mini Player:
 
 - **Films introduce themselves.** When a file or disc starts in Immersive or fullscreen, a card shows poster, title, year, running time, plot and technical facts for about six seconds. Pointing at it holds it, a click opens the information panel, `Esc` dismisses it, and `I` brings the information back. Without a confirmed match it shows only the name of the file or disc and what the player measured. Each item is introduced once per session. The card and its time can be changed in Settings
 - a confirmed title, year and kind now also appear in the information panel, in Basic too

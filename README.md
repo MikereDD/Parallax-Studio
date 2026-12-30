@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.10-2d2d2d" alt="version 1.0-dev.5.10">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.12-2d2d2d" alt="version 1.0-dev.5.12">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -31,6 +31,7 @@ Parallax Studio pairs a restrained cinematic shell with native video playback: d
 - **Fullscreen:** the same floating controls in both layouts. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds, the previous maximized state and the layout are restored on exit.
 - **Introductions:** a short card with poster, title, year and plot when a film or disc starts, from confirmed matches only.
 - **Mini Player:** a small picture that stays on top, for films, discs, streams and services, without interrupting playback (`P`).
+- **Streaming services:** add websites such as streaming providers under **My Services**. Each opens inside Parallax with its own separate browser profile, and you sign in on the provider's page.
 - **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
 - **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
 - **Network streams:** open a direct media file, an HLS stream or live audio by its HTTP or HTTPS address (`Ctrl+U`). Live streams are shown without a length and cannot be sought. Redirects, MPEG-DASH, remote playlists and HLS streams with WebVTT subtitles are not supported. Addresses, positions and history are not saved.
@@ -65,7 +66,7 @@ Windows builds are distributed in two forms, both self-contained (no separate .N
 
 Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, configured streaming services (`services.json` and isolated browser profiles including saved sign-ins under `services\`), cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
 
-Public builds bundle **libmpv only**. They do **not** include, download or install MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Local files and unencrypted discs need none of them. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
+Public builds bundle **libmpv** and the Microsoft Edge WebView2 SDK files. Streaming services also need the Microsoft Edge WebView2 Runtime, which Windows 11 includes. The packages do **not** include, download or install MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Local files and unencrypted discs need none of them. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## Requirements
 
@@ -173,8 +174,11 @@ Ready Blu-ray and DVD sources appear automatically as drives change. Scans are s
 | Up / Down | Change volume by 5% |
 | M | Mute/unmute |
 | F | Toggle fullscreen |
+| P | Mini Player on or off |
+| I | Media information |
+| T | Audio, subtitles and chapters |
 | Ctrl+U | Open a network stream |
-| Escape | Leave fullscreen, when enabled in Settings |
+| Escape | Close an open panel or the introduction card, leave the Mini Player, or leave fullscreen when enabled in Settings |
 
 Selectors, text fields, toggles, and sliders retain their own keyboard navigation.
 

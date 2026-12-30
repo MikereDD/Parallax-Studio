@@ -1,4 +1,13 @@
-# Parallax Studio v1.0-dev.5.11 Test Guide
+# Parallax Studio v1.0-dev.5.12 Test Guide
+
+## `1.0-dev.5.12` acceptance record (`PX-512`)
+
+These are retained results, not new runs for this entry. Full evidence is recorded in `PX-512-G3-4c216c8` (implementation), `PX-512-G3-REVIEW-2fcbdc6` (independent review) and `PX-512-OA-2fcbdc6` (owner acceptance), all for `2fcbdc6`.
+
+- Implementation: Presentation 1,353, TMDB 36 and Infrastructure 243 checks passed in Release and Debug.
+- Independent review: Presentation 1,353 and TMDB 36 passed. Infrastructure 242 of 243; the remaining check passed three of three repeats (`F-G3-01`, see `ROADMAP.md`). In both, 21 Infrastructure checks were skipped because they need libmpv beside the tests.
+- Owner acceptance on 2026-12-30: **PASS** for Blu-ray, DVD, local films, the introduction card, the Mini Player, and Prime Video, Netflix and Hulu with Mini Player and return. The build was a development build with locally supplied disc components, which the packages do not contain.
+- Online TMDB lookup is supported by the log and cache of the owner session. It was not qualified independently.
 
 ## Introducing films, and the Mini Player (`PX-512` Gate 3)
 
@@ -13,7 +22,7 @@ Manual check:
 5. Repeat 1 to 3 with a DVD and a Blu-ray.
 6. Open each signed-in service, start a video, switch to the Mini Player, and use the page's own fullscreen. Sign-in, picture and sound must continue.
 
-Not covered: physical discs, signed-in services, HDR, mixed display scaling, screen readers, and real pointer dragging.
+Not covered by the suites: physical discs and signed-in services (see the owner acceptance above), HDR, mixed display scaling, screen readers, and real pointer dragging.
 
 ## Basic and Immersive (`PX-512` Gate 2)
 

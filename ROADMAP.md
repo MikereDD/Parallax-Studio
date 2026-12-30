@@ -2,19 +2,26 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
-## Current milestone — v1.0-dev.5.12 Presentation (`PX-512`)
+## v1.0-dev.5.12 Presentation (`PX-512`)
 
-Status: Gate 1 (`eb13b83`) accepted with limits. Gate 2 (`4c216c8`) accepted with limits. Gate 3 implemented on `feat/px-512-presentation`; CD review pending. The design is recorded in `PX-512-DESIGN-c2b376c`.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-30. Gates 1 (`eb13b83`), 2 (`4c216c8`) and 3 (`2fcbdc6`) were each accepted with limits, and the owner accepted `2fcbdc6` (`PX-512-OA-2fcbdc6`). The design is recorded in `PX-512-DESIGN-c2b376c`. Integration into `main`, synchronization and publication each need separate authorization. Public release remains **BLOCKED by PX-A02**.
 
 - [x] Gate 1: shared views, presentation state and controller, settings 7, theme meanings, text sizes, themed dialogs, `N1` and `N2`
 - [x] Gate 2: redesigned Basic, Immersive overlays and fullscreen, and the Gate 1 review findings `F-G1-01` to `F-G1-03`
 - [x] Gate 3: media reveal, Mini Player for films, discs, network streams and services, subtitles above floating controls, and `F-G2-02` and `F-G2-03`
-- [ ] Mixed display scaling: deferred. The application is still only system-DPI aware
+- [x] Owner check of the Mini Player and return with signed-in Prime Video, Netflix and Hulu
+- [x] Owner check of physical DVD and Blu-ray playback with the new presentation, on a development build with locally supplied disc components
+- [x] Release packages with the WebView2 SDK files and license
 
-- [ ] Owner check of the Mini Player with each signed-in streaming service. Providers may show another layout in a small window
-- [ ] Raise subtitles on DVDs too. This needs a new command for the DVD process
+Accepted limitations and deferred work:
+
+- [ ] Slow DVD start. In the owner session a disc took 34 seconds to load, and stopping an earlier attempt needed the DVD process to be ended after 3 seconds. The cause was not investigated
+- [ ] Raise subtitles on DVDs too. Floating controls can cover them. This needs a new command for the DVD process
 - [ ] Bound the wait for a stalled optical drive when closing (`F-G2-01`, deferred hardening)
-- [ ] Check controls over video with a physical DVD and Blu-ray. The separate-process case was tested with a stand-in only
+- [ ] `F-G3-01` (tests): the check `network service: loading, buffering, seeking and the end follow the engine` can fail now and then, because its simulated file ends before the length is known. Three of three repeats passed. Make the check wait for the length
+- [ ] Online TMDB lookup: the owner session's log and cache show two successful lookups. This was not qualified independently, and slow or failing servers were not tested
+- [ ] Mixed display scaling. The application is still only system-DPI aware
+- Not qualified: HDR, screen readers and Windows 10
 
 ## v1.0-dev.5.11 WebView2 Streaming Services
 
@@ -46,7 +53,7 @@ Follow-ups from the independent review. None is fixed in `1.0-dev.5.11`:
 - [ ] `N3` (Low, new code in the `R2` correction): if `preserved-services.json` is damaged, unreadable or locked, some saved profiles can no longer be restored, only deleted. The browser data itself is kept
 - [ ] `N4` (Low, regression from the `R5` correction): saving any edit to the open service, even only its name, returns it to its start page
 - [ ] `N5` (Low, tests): nothing protects the popup window's permission, navigation and external-scheme handlers, microphone denial, download blocking or the `F11` exit against future changes. The live test also uses a fixed port range and can fail when a port is taken
-- [ ] WebView2 packaging: the packaging gate does not require the WebView2 SDK license notice, so a package without it could pass. Add the license to the package and to `requiredFiles` in `packaging/public-release-policy.json`, and list the SDK as bundled in `docs/PACKAGING.md`. Packaging has not been run with the WebView2 files. Required before public release
+- [x] WebView2 packaging, done in `1.0-dev.5.12`: the packages contain the WebView2 SDK license and notice, and the gate requires them and the SDK files
 
 ## v1.0-dev.5.10 — Native network playback
 
