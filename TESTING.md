@@ -1,5 +1,21 @@
 # Parallax Studio v1.0-dev.5.11 Test Guide
 
+## Basic and Immersive (`PX-512` Gate 2)
+
+Covered by the Presentation suite (`OverlayPresentationChecks.cs`): when controls show, stay and fade; pins and window edges; layouts, pages, `Esc` and problem messages; the floating windows in the real main window (place, order, move, resize, minimize, narrow window, fullscreen, layout changes on one video surface); keyboard focus between them; and unusable window sizes in the settings file. The keyboard group prints `SKIP` when Windows does not let the test window become active.
+
+Manual check, with a film playing:
+
+1. Leave the pointer still: only video remains. Move it in the upper half, then the lower half. Rest at the left and right edges.
+2. Pin a panel, minimize and restore, then enter and leave fullscreen. The panel must stay.
+3. Drag the window by its top region and resize it at every edge and corner.
+4. Switch between Immersive and Basic several times, also in Settings and while paused. The film must not jump or stop.
+5. Use only the keyboard: `Tab`, `F6`, `I`, `T`, `Esc`, `Space`, the arrows and `F`.
+6. Repeat 1 to 4 with a DVD and a Blu-ray.
+7. Open a service in both layouts. No Parallax control may cover its page.
+
+Not covered: physical discs, HDR, mixed display scaling, screen readers, and real pointer dragging.
+
 ## Presentation foundation (`PX-512` Gate 1)
 
 Covered by the Presentation suite (`PresentationFoundationChecks.cs`, `ServiceHandoffChecks.cs`): layout and window shape rules, restoring windows across monitors and gaps, settings from the previous version, the video surface and saved size through fullscreen in a real window, contrast in every theme, and every window at every text size, density and typeface for small, thin or cut-off text. Also `PX-511` `N1` and `N2`.
@@ -272,16 +288,16 @@ build output carries the intended disc-decryption provider (MakeMKV LibMMBD when
    timeline, drag the thumb, and use its arrow/Home/End/Page keys. The thumb must
    follow the pointer while dragging and commit the seek on release.
 4. Enter and leave fullscreen from normal and maximized windows. Confirm the
-   video fits its host, cinema heading/footer hide in fullscreen, and sidebar,
-   title bar, window bounds, and margins return correctly.
-5. With multiple optical drives/discs, scroll the sidebar at minimum window
+   video fits its host, controls float over it in fullscreen, and the layout,
+   window bounds, and margins return correctly.
+5. With multiple optical drives/discs, scroll the Disc menu at minimum window
    size. Confirm scan and both disc actions remain reachable. Browse titles
    during playback, cancel discovery, and select a title. Check long names and
    classification labels wrap, and the active title has an accent border and a
    readable PLAYING badge.
 6. Open Audio, Subtitles, and Chapters. Check long stream labels, active badges,
    scrolling, external subtitle loading, subtitle delay, and chapter changes.
-   Close each panel and confirm the sidebar returns without covering video.
+   In Basic, return to Info. In Immersive, close the panel; the video must be clear.
 7. Repeat resize, panel, and focus checks at 125%, 150%, and 200% display scaling.
    Check the native video stays opaque and unobstructed; its ancestors must not
    acquire WPF bitmap effects or animated transforms.

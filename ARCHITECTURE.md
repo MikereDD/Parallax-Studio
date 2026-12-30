@@ -49,7 +49,15 @@ Code-behind remains limited to view responsibilities such as native host lifecyc
 
 `PresentationState` holds two independent choices: the **layout** (Immersive or Basic, the user's lasting preference) and the **window shape** (normal, fullscreen or Mini Player, temporary). Only one shape exists at a time. `PresentationController` is the only code that sizes, places or raises the main window. It never touches playback, and the native video surface keeps its handle.
 
-The interface consists of shared views in `Views/` (`TransportBar`, `MediaInfoView`, `SourcesView`, `PlaybackOptionsView`, `DiscTitlesView`, `SettingsView`, `StartView`), all bound to the one `MainViewModel`. The main window and the floating fullscreen controls use the same transport.
+The interface consists of shared views in `Views/` (`TopBar`, `TransportBar`, `MediaInfoView`, `PlaybackOptionsView`, `DiscTitlesView`, `DiscsView`, `ServicesView`, `SettingsView`, `NoticeView`, `StartView`), all bound to the one `MainViewModel`. `MainWindow` shows them around the video, or hands over to `OverlayManager`, which shows the same views over it. `MainViewModel.IsOverlayPresentation` decides which: in fullscreen, and in Immersive with media open, but never over a streaming service.
+
+Controls over video are separate owned windows (`OverlayWindow`), because WPF content cannot be drawn above a native child window. This also works while the DVD process draws into the surface. Rules that must hold:
+
+- `OverlayVisibility` alone decides what is visible. It has no timer and no windows. `OverlayManager` supplies time, pointer and focus every 60 ms
+- after the main window's `Topmost` changes, every overlay must be raised again, or it stays behind the video
+- the main window must be active before a focused overlay hides, or the keyboard is lost
+- a region must hide before the rules run again when the user closes it, because the pointer is usually on it
+- the video and the overlays let the outer 7 pixels through (`WindowEdges`), so the window can be resized
 
 Themes have three layers: palette colors, meanings (`EyebrowBrush`, `ControlBorderBrush`, `FocusRingBrush`, `OverlaySurfaceBrush`) and control styles. Text uses the `StudioFont*` sizes, which `StudioAppearanceService` scales with the text size setting. WPF does not apply implicit styles to derived windows, so every window names `StudioWindow`.
 

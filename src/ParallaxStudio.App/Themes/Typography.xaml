@@ -6,6 +6,7 @@
     <FontFamily x:Key="StudioDisplayFontFamily">Segoe UI Variable Display, Segoe UI</FontFamily>
     <FontFamily x:Key="StudioIconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="StudioMonoFontFamily">Cascadia Mono, Consolas</FontFamily>
+    <sys:Double x:Key="StudioTextScale">1</sys:Double>
     <sys:Double x:Key="StudioFontCaption">12</sys:Double>
     <sys:Double x:Key="StudioFontBody">13</sys:Double>
     <sys:Double x:Key="StudioFontEmphasis">14</sys:Double>

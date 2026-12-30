@@ -12,6 +12,7 @@ using ParallaxStudio.App;
 using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.Services;
 using ParallaxStudio.App.ViewModels;
+using ParallaxStudio.App.Views;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Core.Services;
@@ -251,7 +252,7 @@ internal static partial class ViewModelChecks
         var profile = new PreservedServiceProfile { Id = "sample", Name = "Sample service", Url = "https://service.example/" };
         var windows = new Window[]
         {
-            main, new FullscreenControlsWindow(vm), new OpenNetworkStreamWindow(), new StreamingServiceDialog(), new RemoveStreamingServiceDialog(vm.StreamingServices[0], true),
+            main, new OverlayWindow("Playback controls", new TransportBar(), default) { DataContext = vm, Width = 772, Height = 120 }, new OpenNetworkStreamWindow(), new StreamingServiceDialog(), new RemoveStreamingServiceDialog(vm.StreamingServices[0], true),
             new PreservedProfilesDialog([profile], () => Task.FromResult<IReadOnlyList<PreservedServiceProfile>>([profile]), _ => Task.CompletedTask, _ => Task.CompletedTask),
             new StreamingAuthPopupWindow("Sample service", "https://service.example", false), new StudioMessageDialog("Heading", "A message that explains what will happen.", "Delete permanently", "Cancel", true)
         };
@@ -260,6 +261,7 @@ internal static partial class ViewModelChecks
             var defined = typeof(MainWindow).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(Window))).ToArray();
             Check(defined.Length == windows.Length && defined.All(t => windows.Any(w => w.GetType() == t)), "A new window must be added to this check");
             vm.CinemaAutoExpand = false;
+            vm.PresentationLayout = PresentationLayout.Basic;
             backend.Publish(Playing(@"C:\presentation-fixture\Sample.mkv", "Sample film") with { Position = TimeSpan.FromMinutes(75) });
             vm.NowPlayingOverview = "A synopsis that is long enough to wrap over several lines in the media information card.";
             for (var i = 0; i < 2; i++) vm.BluRayTitles.Add(new BluRayTitle(i, i == 0, TimeSpan.FromMinutes(100 + i), 12, $"0080{i}.mpls", IsLikelyMainFeature: i == 0));
@@ -275,9 +277,10 @@ internal static partial class ViewModelChecks
                 var sizes = tokens.Select(token => (double)Application.Current.Resources[token]).ToHashSet();
                 Require((double)Application.Current.Resources["StudioFontCaption"] == size switch { "Large" => 13.5, "Extra Large" => 15, _ => 12 }, $"{size} must scale the smallest text");
                 foreach (var window in windows)
-                foreach (var panel in window == main ? new[] { "sidebar", "tracks", "titles", "settings" } : ["window"])
+                foreach (var panel in window == main ? new[] { "info", "tracks", "titles", "settings", "problem" } : ["window"])
                 {
                     (vm.IsTracksPanelOpen, vm.IsBluRayPanelOpen, vm.IsSettingsPanelOpen) = (panel == "tracks", panel == "titles", panel == "settings");
+                    if (window == main) ShowSampleNotice(vm, panel == "problem");
                     var place = $"{window.GetType().Name}/{panel} at {size}, {density}, {type}";
                     var content = (FrameworkElement)window.Content;
                     await content.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
@@ -325,6 +328,16 @@ internal static partial class ViewModelChecks
         }
 
         return passed;
+    }
+
+    // Collapsed text escapes a check of what is on screen, so both notices are shown for real (F-G1-01).
+    private static void ShowSampleNotice(MainViewModel vm, bool show)
+    {
+        void Set(string property, object? value) => typeof(MainViewModel).GetProperty(property)!.SetValue(vm, value);
+        Set("ProblemText", show ? "The file could not be opened. It may have been moved or it may be damaged." : null);
+        Set("ProviderNoticeMessage", "Playing it needs a component that is not installed on this computer.");
+        Set("ProviderNoticeDetail", "Unprotected discs and files are not affected.");
+        Set("IsProviderNoticeVisible", show);
     }
 
     public static void MessageDialogChecks()

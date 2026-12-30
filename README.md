@@ -26,8 +26,9 @@ Parallax Studio is a separate modern implementation of the original PowerShell/W
 
 Parallax Studio pairs a restrained cinematic shell with native video playback: dark layered surfaces, clear typography, quiet accents, and controls that give the picture room to breathe.
 
-- **Cinema Mode:** Auto-Expand hides the sidebar during playback. Settings control its behavior when paused or stopped, and the sidebar can also be toggled manually.
-- **Fullscreen:** the cinema surface fills the window, with floating controls in a separate owned window above the native video surface. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds and the previous maximized state are restored on exit.
+- **Immersive:** video fills the window. Sources, playback, media information and playback options float over it when needed and fade when idle. Panels can be pinned.
+- **Basic:** a permanent side panel and transport around the video. The panel can be hidden, also automatically during playback.
+- **Fullscreen:** the same floating controls in both layouts. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds, the previous maximized state and the layout are restored on exit.
 - **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
 - **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
 - **Network streams:** open a direct media file, an HLS stream or live audio by its HTTP or HTTPS address (`Ctrl+U`). Live streams are shown without a length and cannot be sought. Redirects, MPEG-DASH, remote playlists and HLS streams with WebVTT subtitles are not supported. Addresses, positions and history are not saved.

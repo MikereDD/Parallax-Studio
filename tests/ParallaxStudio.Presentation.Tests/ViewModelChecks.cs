@@ -425,6 +425,7 @@ internal static partial class ViewModelChecks
     {
         if (directory is not null) Directory.CreateDirectory(directory);
         vm.CinemaAutoExpand = false;
+        vm.PresentationLayout = ParallaxStudio.App.Presentation.PresentationLayout.Basic;
         backend.Tracks = Tracks("3840×2160 • 23.976 fps • HDR (PQ)", "truehd");
         backend.Publish(Playing(@"C:\presentation-fixture\The Long Way Home.mkv", "The Long Way Home") with { Position = TimeSpan.FromMinutes(23) });
         await vm.OpenPathAsync(@"C:\presentation-fixture\The Long Way Home.mkv");

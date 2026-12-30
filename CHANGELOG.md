@@ -1,6 +1,21 @@
 ## 1.0-dev.5.12 — Presentation (in development)
 
-Foundation only (`PX-512` Gate 1). The version number changes when the milestone is complete. The new Basic, Immersive, media reveal and Mini Player views are not included yet.
+`PX-512` Gates 1 and 2. The version number changes when the milestone is complete. The media reveal and Mini Player are not included yet.
+
+- **Immersive** is the default layout. Video fills the window, and the controls float over it: sources, layout, settings and window buttons at the top, playback at the bottom, media information on the left, and audio, subtitles, chapters, disc titles and settings on the right. They fade when idle and return with the pointer or keyboard. Rest at the left or right edge to open its panel; the pin keeps a panel open
+- **Basic** keeps everything around the video: one side panel with Info, Audio, Subtitles, Chapters and Titles, and a permanent transport. Switch layouts in the top bar or in Settings; the change is immediate and does not disturb playback
+- fullscreen shows the same floating controls in both layouts and returns to the layout it came from
+- the title bar has Open, Disc, Network and Services. Discs and services open as menus
+- without media, a start screen offers files, discs, network streams and services
+- failures stay visible until they are dismissed or something new is opened. Before, the next status message replaced them
+- new keys: `I` media information, `T` audio, subtitles and chapters, `Tab` and `F6` move into and between floating controls. `Esc` closes an open menu or panel first, then leaves fullscreen. Existing keys are unchanged
+- the window can still be resized at its edges when video fills it
+- hiding the side panel during playback (formerly Cinema Auto-Expand) is off after the update, because Basic keeps its panel and Immersive gives video the whole window. It can be turned on in Settings
+- fullscreen settings now apply to all controls over video. Controls can also be kept on screen
+- a settings file with an unusable window size or position no longer prevents the window from opening
+- known limitation: the floating transport covers subtitles near the lower edge while it is visible
+
+Foundation:
 
 - **Text size** works: Standard, Large and Extra Large scale all text in every window (Settings, Appearance). The setting existed before but had no effect and no control
 - the chosen typeface now applies to all text. Before, it reached only a few headings

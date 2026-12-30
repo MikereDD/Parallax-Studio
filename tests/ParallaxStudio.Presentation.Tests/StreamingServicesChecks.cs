@@ -198,6 +198,9 @@ internal static partial class ViewModelChecks
                 vm.StreamingServiceActivationRequested += (_, e) => { lastActivated = e.Service; activatedDir = e.ProfileDirectory; };
                 await vm.OpenStreamingServiceAsync(prime);
                 Check(vm.IsStreamingServiceActive && vm.ActiveStreamingService?.Id == prime.Id, "Streaming service activated");
+                vm.SetFullscreen(true);
+                Check(vm.IsFullscreen && !vm.IsOverlayPresentation && !vm.IsSidePanelVisible, "No Parallax control may cover a provider page, in fullscreen either");
+                vm.SetFullscreen(false);
                 Check(activatedDir == primeProfile, "Activation passes isolated profile directory");
                 Check(vm.EmptyStateVisibility == Visibility.Collapsed, "Empty state hidden while streaming service is active");
                 Check(playback.Stops >= 1, "Opening a streaming service must stop active native playback");

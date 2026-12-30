@@ -1,0 +1,24 @@
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.Presentation.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Parallax Studio controls"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False" AllowDrop="True">
+    <!-- An owned window, because WPF content cannot be drawn over native video or WebView2. -->
+    <Border x:Name="Surface" Style="{StaticResource OverlaySurface}" Opacity="0">
+        <Border.RenderTransform><TranslateTransform x:Name="Slide" /></Border.RenderTransform>
+        <DockPanel>
+            <Grid x:Name="Header" DockPanel.Dock="Top" Margin="4,0,0,10" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="HeaderText" Style="{StaticResource TitleText}" />
+                <ToggleButton x:Name="PinButton" Grid.Column="1" Style="{StaticResource PinButton}" />
+                <Button x:Name="CloseButton" Grid.Column="2" Content="&#xE8BB;" Style="{StaticResource BarIconButton}" ToolTip="Close (Esc)" />
+            </Grid>
+            <ContentPresenter x:Name="Host" />
+        </DockPanel>
+    </Border>
+</Window>

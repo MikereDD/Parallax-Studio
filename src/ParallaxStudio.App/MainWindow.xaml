@@ -1,296 +1,59 @@
-<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" xmlns:interop="clr-namespace:ParallaxStudio.App.Interop" xmlns:views="clr-namespace:ParallaxStudio.App.Views" Title="Parallax Studio" Width="1380" Height="860" MinWidth="1020" MinHeight="680" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize" KeyDown="Window_KeyDown" Loaded="Window_Loaded" Closing="Window_Closing" AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop">
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:interop="clr-namespace:ParallaxStudio.App.Interop"
+        xmlns:views="clr-namespace:ParallaxStudio.App.Views"
+        Title="Parallax Studio" Width="1380" Height="860" MinWidth="820" MinHeight="520"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+        Focusable="True" FocusVisualStyle="{x:Null}" AllowDrop="True"
+        KeyDown="Window_KeyDown" PreviewKeyDown="Window_PreviewKeyDown"
+        Loaded="Window_Loaded" Closing="Window_Closing" DragOver="Window_DragOver" Drop="Window_Drop">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="48" ResizeBorderThickness="7" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+        <shell:WindowChrome CaptionHeight="54" ResizeBorderThickness="7" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
-    <Window.Resources>
-        <Style x:Key="TitleBarIconPicker" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-            <Setter Property="Width" Value="46" />
-            <Setter Property="Height" Value="34" />
-            <Setter Property="MinHeight" Value="34" />
-            <!-- Inset the stock chevron so it no longer crowds the right outline. -->
-            <Setter Property="Padding" Value="0,0,6,0" />
-            <!-- Keep the selected string available to automation/keyboard behavior, but let the title bar show only the icon. -->
-            <Setter Property="Foreground" Value="Transparent" />
-        </Style>
-        <Style x:Key="CinemaChrome" TargetType="Border">
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                    <Setter Property="Visibility" Value="Collapsed" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
+    <!-- Controls surround the video here. When they float over it instead, OverlayManager shows them in
+         windows of their own and this window holds nothing but the video. -->
     <Grid Background="{DynamicResource ShellBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition x:Name="TitleBarRow" Height="48" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <!-- Lighting stays behind the shell. The native video host keeps its opaque surface. -->
         <Border Grid.RowSpan="3" Background="{DynamicResource AtmosphereBrush}" IsHitTestVisible="False" />
-        <Border Grid.Row="0" Style="{StaticResource CinemaChrome}" Background="{DynamicResource SurfaceGradientBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel Orientation="Horizontal" Margin="20,0,16,0" VerticalAlignment="Center">
-                    <Image Source="Assets/parallax-studio-icon-256.png" Width="30" Height="30" Margin="0,0,11,0" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock Text="Parallax Studio" Style="{StaticResource TitleText}" ToolTip="{Binding AppTitle}" />
-                    <Border Style="{StaticResource BadgeBorder}" Margin="12,0,0,0" Padding="8,3" VerticalAlignment="Center">
-                        <TextBlock Text="CINEMA" Style="{StaticResource BadgeText}" />
-                    </Border>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Grid Width="46" Height="34">
-                        <ComboBox Style="{StaticResource TitleBarIconPicker}"
-                                  ItemsSource="{Binding ThemeNames}"
-                                  SelectedItem="{Binding SelectedTheme, Mode=TwoWay}"
-                                  ToolTip="{Binding SelectedTheme}"
-                                  AutomationProperties.Name="Studio theme" />
-                        <TextBlock Text="&#xE790;"
-                                   FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}"
-                                   FontSize="14"
-                                   Foreground="{DynamicResource TextBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,0"
-                                   IsHitTestVisible="False" />
-                    </Grid>
-                    <Grid Width="46" Height="34" Margin="7,0,0,0">
-                        <ComboBox Style="{StaticResource TitleBarIconPicker}"
-                                  ItemsSource="{Binding TypographyNames}"
-                                  SelectedItem="{Binding SelectedTypography, Mode=TwoWay}"
-                                  ToolTip="{Binding SelectedTypography}"
-                                  AutomationProperties.Name="Typography profile" />
-                        <TextBlock Text="Aa"
-                                   FontFamily="{DynamicResource StudioDisplayFontFamily}"
-                                   FontSize="{DynamicResource StudioFontBody}"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,10,0"
-                                   IsHitTestVisible="False" />
-                    </Grid>
-                    <Button Content="&#xE713;" Style="{StaticResource IconButton}" Command="{Binding ToggleSettingsCommand}" Width="34" Height="34" Margin="7,0,0,0" ToolTip="Settings" AutomationProperties.Name="Open settings" />
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button Content="" Style="{StaticResource CaptionButton}" Click="Minimize_Click" ToolTip="Minimize" AutomationProperties.Name="Minimize" />
-                    <Button Content="" Style="{StaticResource CaptionButton}" Click="Maximize_Click" ToolTip="Maximize or restore" AutomationProperties.Name="Maximize or restore" />
-                    <Button Content="" Style="{StaticResource CloseCaptionButton}" Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close" />
-                </StackPanel>
-            </Grid>
+        <Border x:Name="TopBarFrame" Background="{DynamicResource SurfaceGradientBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+            <views:TopBar x:Name="DockedTopBar" />
         </Border>
-        <Grid x:Name="MainContentGrid" Grid.Row="1" Margin="20,18,20,12">
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition x:Name="SidebarColumn" Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <!-- HWND video cannot be rasterized by WPF effects or covered by WPF overlays. -->
-            <Border x:Name="VideoBorder" Grid.Column="0">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource CinemaFrameBorder}">
-                        <Setter Property="Margin" Value="0,0,14,0" />
-                        <Style.Triggers>
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding IsCinemaSidebarHidden}" Value="True" />
-                                    <Condition Binding="{Binding IsBluRayPanelOpen}" Value="False" />
-                                    <Condition Binding="{Binding IsTracksPanelOpen}" Value="False" />
-                                    <Condition Binding="{Binding IsSettingsPanelOpen}" Value="False" />
-                                </MultiDataTrigger.Conditions>
-                                <Setter Property="Margin" Value="0" />
-                            </MultiDataTrigger>
-                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                <Setter Property="Margin" Value="0" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <!-- A row of its own, because nothing in this window can cover the native video. -->
+            <Border x:Name="DockedNotice" Margin="14,14,14,0"><views:NoticeView /></Border>
+            <Border x:Name="Stage" Grid.Row="1" Background="Black">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Border Style="{StaticResource CinemaChrome}" Padding="20,17,20,15" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="PARALLAX / CINEMA" Style="{StaticResource EyebrowText}" />
-                                <TextBlock Text="{Binding NowPlayingTitle}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontEmphasis}" FontWeight="SemiBold" Margin="0,6,12,0" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="&#xE700;" Style="{StaticResource IconButton}" Command="{Binding ToggleSidebarCommand}" ToolTip="Show or hide sidebar" AutomationProperties.Name="Toggle sidebar" Margin="0,0,8,0" />
-                                <Button Content="" Style="{StaticResource IconButton}" Command="{Binding ToggleFullscreenCommand}" ToolTip="Fullscreen (F)" AutomationProperties.Name="Enter fullscreen" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                    <!-- Nonblocking protected-Blu-ray notice. A row of its own: WPF cannot overlay the HWND video. -->
-                    <Border Grid.Row="1" Margin="8,8,8,0" Padding="16,12" CornerRadius="{StaticResource StudioRadiusSmall}" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" AutomationProperties.Name="Blu-ray playback notice">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsProviderNoticeVisible}" Value="True">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="&#xE7BA;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,12,0" AutomationProperties.Name="Warning" />
-                            <StackPanel Grid.Column="1">
-                                <TextBlock Text="{Binding ProviderNoticeTitle}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding ProviderNoticeMessage}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="Medium" TextWrapping="Wrap" Margin="0,4,0,0" />
-                                <TextBlock Text="{Binding ProviderNoticeDetail}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" FontWeight="Medium" TextWrapping="Wrap" Margin="0,4,0,0" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
-                                <Button Content="Learn about MakeMKV" Style="{StaticResource CommandButton}" Command="{Binding OpenMakeMkvWebsiteCommand}" ToolTip="{Binding MakeMkvWebsite}" Margin="0,0,8,0" AutomationProperties.Name="Open the official MakeMKV website" />
-                                <Button Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissProviderNoticeCommand}" ToolTip="Hide this notice for this disc" AutomationProperties.Name="Dismiss Blu-ray notice" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
-                    <Border Grid.Row="2" Background="Black">
-                        <Border.Style>
-                            <Style TargetType="Border">
-                                <Setter Property="Margin" Value="8,8,8,0" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                        <Setter Property="Margin" Value="0" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Border.Style>
-                        <Grid>
-                            <interop:VideoSurfaceHost x:Name="VideoHost"
-                                                      HandleCreated="VideoHost_HandleCreated"
-                                                      DoubleClicked="VideoHost_DoubleClicked" />
-                            <views:StreamingServiceHost x:Name="StreamingServiceHost"
-                                                        Visibility="Collapsed" />
-
-                            <views:StartView Visibility="{Binding EmptyStateVisibility}" />
-                        </Grid>
-                    </Border>
-                    <Border Grid.Row="3" Style="{StaticResource CinemaChrome}" Padding="18,12">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding SourceText}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" Margin="0,0,12,0" VerticalAlignment="Center" />
-                            <Border Grid.Column="1" Style="{StaticResource BadgeBorder}" MaxWidth="220" ToolTip="{Binding BackendText}">
-                                <TextBlock Text="{Binding BackendText}" Style="{StaticResource BadgeText}" TextTrimming="CharacterEllipsis" />
-                            </Border>
-                        </Grid>
-                    </Border>
+                    <interop:VideoSurfaceHost x:Name="VideoHost" HandleCreated="VideoHost_HandleCreated" DoubleClicked="VideoHost_DoubleClicked" />
+                    <views:StreamingServiceHost x:Name="StreamingServiceHost" Visibility="Collapsed" />
+                    <views:StartView Visibility="{Binding EmptyStateVisibility}" />
                 </Grid>
             </Border>
-            <ScrollViewer Grid.Column="1" Width="{DynamicResource StudioSidebarWidth}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,3,0" Focusable="False">
-                <ScrollViewer.Style>
-                    <Style TargetType="ScrollViewer">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsBluRayPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsTracksPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsSettingsPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsCinemaSidebarHidden}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </ScrollViewer.Style>
-                <StackPanel>
-                    <views:MediaInfoView Margin="0,0,0,12" />
-                    <views:SourcesView />
-                </StackPanel>
-            </ScrollViewer>
-            <Border Grid.Column="1" Width="500" Panel.ZIndex="21">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource PanelBorder}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsBluRayPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <views:DiscTitlesView />
-            </Border>
-            <Border Grid.Column="1" Width="520" Panel.ZIndex="20">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource PanelBorder}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsTracksPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <views:PlaybackOptionsView />
-            </Border>
-            <Border Grid.Column="1" Width="520" Panel.ZIndex="30">
-                <Border.Style>
-                    <Style TargetType="Border" BasedOn="{StaticResource PanelBorder}">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsSettingsPanelOpen}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <views:SettingsView />
+            <Border x:Name="SidePanel" Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource PanelBorder}" CornerRadius="{StaticResource StudioRadiusCard}" Padding="14" Margin="0,14,14,0">
+                <DockPanel>
+                    <Grid x:Name="SettingsHeader" DockPanel.Dock="Top" Margin="4,0,0,10" Visibility="Collapsed">
+                        <TextBlock Text="Settings" Style="{StaticResource TitleText}" FontSize="{DynamicResource StudioFontHeading}" />
+                        <Button Content="&#xE8BB;" Style="{StaticResource BarIconButton}" Command="{Binding ToggleSettingsCommand}" ToolTip="Close settings (Esc)" AutomationProperties.Name="Close settings" HorizontalAlignment="Right" />
+                    </Grid>
+                    <ContentControl x:Name="SidePanelHost" Focusable="False" />
+                </DockPanel>
             </Border>
         </Grid>
-        <Border x:Name="TransportDeck" Grid.Row="2" Margin="20,0,20,18" Padding="{DynamicResource StudioTransportPadding}">
-            <Border.Style>
-                <Style TargetType="Border" BasedOn="{StaticResource TransportBorder}">
-                    <Style.Triggers>
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding IsFullscreen}" Value="True" />
-                                <Condition Binding="{Binding FullscreenHideTransport}" Value="True" />
-                            </MultiDataTrigger.Conditions>
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </MultiDataTrigger>
-                        <DataTrigger Binding="{Binding IsStreamingServiceActive}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <views:TransportBar x:Name="Transport" />
+        <Border x:Name="TransportDeck" Grid.Row="2" Style="{StaticResource PanelBorder}" CornerRadius="{StaticResource StudioRadiusCard}" Padding="{DynamicResource StudioTransportPadding}" Margin="14">
+            <ContentControl x:Name="TransportHost" Focusable="False" />
         </Border>
     </Grid>
 </Window>

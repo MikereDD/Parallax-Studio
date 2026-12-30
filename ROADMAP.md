@@ -4,14 +4,17 @@ Parallax Studio uses its own version line. Development builds remain under the `
 
 ## Current milestone — v1.0-dev.5.12 Presentation (`PX-512`)
 
-Status: Gate 1 implemented on `feat/px-512-presentation`; CD review pending. Gates 2 and 3 each need authorization. The design is recorded in `PX-512-DESIGN-c2b376c`.
+Status: Gate 1 (`eb13b83`) accepted with limits. Gate 2 implemented on `feat/px-512-presentation`; CD review pending. Gate 3 needs authorization. The design is recorded in `PX-512-DESIGN-c2b376c`.
 
 - [x] Gate 1: shared views, presentation state and controller, settings 7, theme meanings, text sizes, themed dialogs, `N1` and `N2`
-- [ ] Gate 2: redesigned Basic, Immersive overlays and fullscreen
+- [x] Gate 2: redesigned Basic, Immersive overlays and fullscreen, and the Gate 1 review findings `F-G1-01` to `F-G1-03`
 - [ ] Gate 3: media reveal and Mini Player, including a decision on streaming services in Mini Player
 - [ ] Mixed display scaling: deferred. The application is still only system-DPI aware
 
-Immersive is already the stored default layout, but it has no visible effect before Gate 2. Mini Player cannot be entered before Gate 3.
+- [ ] Raise subtitles while the floating transport is visible. This needs a new playback command for libmpv and the DVD process
+- [ ] Check controls over video with a physical DVD and Blu-ray. The separate-process case was tested with a stand-in only
+
+Mini Player cannot be entered before Gate 3.
 
 ## v1.0-dev.5.11 WebView2 Streaming Services
 

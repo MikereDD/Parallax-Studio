@@ -117,7 +117,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     private CancellationToken BeginIntent(bool replacing = false)
     {
-        if (replacing && IsStreamingServiceActive) CloseStreamingService();
+        if (replacing)
+        {
+            ClearProblem();
+            if (IsStreamingServiceActive) CloseStreamingService();
+        }
+
         var previous = _playbackIntent;
         var next = new CancellationTokenSource();
         _playbackIntent = next;
@@ -160,7 +165,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (snapshot.State == PlaybackState.Faulted ||
             (snapshot.State == PlaybackState.Stopped && snapshot.FailureDetail is not null))
         {
-            StatusText = snapshot.Network is not null
+            ReportProblem(snapshot.Network is not null
                 ? snapshot.FailureDetail ?? "The stream could not be opened. Open the Parallax Studio log for details."
                 : _presentedKind switch
             {
@@ -169,7 +174,7 @@ public sealed partial class MainViewModel : ObservableObject
                 _ => snapshot.FailureDetail is { Length: > 0 } detail
                     ? $"File loading failed: {detail}"
                     : "File loading failed. Open the Parallax Studio log for details."
-            };
+            });
             return true;
         }
         if (snapshot.State == PlaybackState.Stopped)
@@ -234,7 +239,7 @@ public sealed partial class MainViewModel : ObservableObject
         StopCommand = new AsyncRelayCommand(StopAsync);
         SeekBackCommand = _seekBackCommand = new AsyncRelayCommand(() => SeekAsync(-SeekStepSeconds), () => CanSeek);
         SeekForwardCommand = _seekForwardCommand = new AsyncRelayCommand(() => SeekAsync(SeekStepSeconds), () => CanSeek);
-        ToggleTracksCommand = new AsyncRelayCommand(ToggleTracksAsync);
+        ToggleTracksCommand = new RelayCommand(ToggleTracks);
         ToggleFullscreenCommand = new RelayCommand(ToggleFullscreen);
         ToggleSettingsCommand = new RelayCommand(ToggleSettingsPanel);
         ToggleSidebarCommand = new RelayCommand(ToggleSidebarVisibility);
@@ -246,10 +251,7 @@ public sealed partial class MainViewModel : ObservableObject
         NextChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(1));
         ToggleOverviewCommand = new RelayCommand(() => IsOverviewExpanded = !IsOverviewExpanded);
         InitializeStreamingServiceCommands();
-        Presentation.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(PresentationState.IsFullscreen)) OnPropertyChanged(nameof(IsFullscreen));
-        };
+        InitializePresentation();
     }
 
     public event EventHandler? CinemaSettingsChanged;
@@ -402,6 +404,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (!SetProperty(ref _hasActiveMedia, value)) return;
             OnPropertyChanged(nameof(EmptyStateVisibility));
+            NotifyArrangement();
             MediaPresentationChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -532,13 +535,19 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsTracksPanelOpen
     {
         get => _isTracksPanelOpen;
-        set => SetProperty(ref _isTracksPanelOpen, value);
+        set
+        {
+            if (SetProperty(ref _isTracksPanelOpen, value)) OnSideFlagChanged(value, IsTracksPage(SidePage), _lastTracksPage);
+        }
     }
 
     public bool IsBluRayPanelOpen
     {
         get => _isBluRayPanelOpen;
-        set => SetProperty(ref _isBluRayPanelOpen, value);
+        set
+        {
+            if (SetProperty(ref _isBluRayPanelOpen, value)) OnSideFlagChanged(value, SidePage == SidePage.Titles, SidePage.Titles);
+        }
     }
 
     public bool IsFullscreen
@@ -546,31 +555,25 @@ public sealed partial class MainViewModel : ObservableObject
         get => Presentation.IsFullscreen;
     }
 
-    public PresentationState Presentation { get; } = new();
-
-    public PresentationLayout PresentationLayout
-    {
-        get => Presentation.Layout;
-        set
-        {
-            if (Presentation.Layout == value) return;
-            Presentation.Layout = value;
-            _settings.PresentationLayout = value.ToString();
-            OnPropertyChanged();
-            QueueSettingsSave();
-        }
-    }
-
     public bool IsSettingsPanelOpen
     {
         get => _isSettingsPanelOpen;
-        set => SetProperty(ref _isSettingsPanelOpen, value);
+        set
+        {
+            if (!SetProperty(ref _isSettingsPanelOpen, value)) return;
+            OnPropertyChanged(nameof(IsOptionsOpen));
+            if (!IsOptionsOpen) IsOptionsPinned = false;
+            NotifyArrangement();
+        }
     }
 
     public bool IsCinemaSidebarHidden
     {
         get => _isCinemaSidebarHidden;
-        private set => SetProperty(ref _isCinemaSidebarHidden, value);
+        private set
+        {
+            if (SetProperty(ref _isCinemaSidebarHidden, value)) NotifyArrangement();
+        }
     }
 
     public bool CinemaAutoExpand
@@ -784,7 +787,7 @@ public sealed partial class MainViewModel : ObservableObject
 
             if (!backend.IsAvailable)
             {
-                StatusText = "libmpv-2.dll is missing. Copy it into the native folder, rebuild, and relaunch.";
+                ReportProblem("libmpv-2.dll is missing. Copy it into the native folder, rebuild, and relaunch.");
                 await _logger.WarningAsync(backend.Error ?? StatusText);
                 return;
             }
@@ -797,7 +800,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             BackendText = "libmpv unavailable";
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
             await _logger.ErrorAsync("Could not attach libmpv to the WPF video surface.", ex);
         }
     }
@@ -895,7 +898,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) StatusText = ex.Message;
+            if (!intent.IsCancellationRequested) ReportProblem(ex.Message);
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
         }
     }
@@ -937,7 +940,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) StatusText = NetworkMediaUrl.Redact(ex.Message);
+            if (!intent.IsCancellationRequested) ReportProblem(NetworkMediaUrl.Redact(ex.Message));
             await _logger.ErrorAsync($"Could not open {NetworkMediaUrl.SourceLabel(address.OriginalString)}", ex);
         }
     }
@@ -997,18 +1000,22 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             if (!_shutdown && !intent.IsCancellationRequested && _presentedRequest == requestId)
-                StatusText = ex.Message;
+                ReportProblem(ex.Message);
             await _logger.ErrorAsync($"Could not complete media open: {resumePath}", ex);
         }
     }
 
 
-    private async Task ToggleTracksAsync()
+    private void ToggleTracks()
     {
         IsSettingsPanelOpen = false;
         IsTracksPanelOpen = !IsTracksPanelOpen;
-        if (!IsTracksPanelOpen) return;
+        // Not awaited: a second press must close the panel while its contents are still loading.
+        if (IsTracksPanelOpen) _ = RefreshOpenedTracksAsync();
+    }
 
+    private async Task RefreshOpenedTracksAsync()
+    {
         // The native video host and libmpv can finish restoring asynchronously after
         // fullscreen. Refresh until the complete navigation snapshot is available.
         await Task.Delay(75);
@@ -1026,7 +1033,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1041,7 +1048,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1063,7 +1070,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1107,7 +1114,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1314,7 +1321,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1348,7 +1355,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1382,7 +1389,7 @@ public sealed partial class MainViewModel : ObservableObject
             else
             {
                 RestoreAfterRefusal(intent);
-                StatusText = "This optical-disc type is not yet playable.";
+                ReportProblem("This optical-disc type is not yet playable.");
                 return;
             }
 
@@ -1401,7 +1408,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.";
+            if (!intent.IsCancellationRequested) ReportProblem($"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.");
             await _logger.ErrorAsync($"Could not open {disc.KindLabel} from {disc.DriveRoot}", ex);
         }
     }
@@ -1473,7 +1480,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = $"{disc.KindLabel} titles could not be read. Check the playback log for details.";
+            ReportProblem($"{disc.KindLabel} titles could not be read. Check the playback log for details.");
             BluRayTitleSummary = "Title discovery failed. The playback log contains the discovery details.";
             await _logger.ErrorAsync($"Could not browse {disc.KindLabel} titles from {disc.DriveRoot}", ex);
         }
@@ -1546,7 +1553,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (intent.IsCancellationRequested) return;
             // An explained refusal (for example an ambiguous DVD title map), not a playback
             // failure: show the reason, keep current playback, and log it once per message.
-            StatusText = $"{disc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}";
+            ReportProblem($"{disc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}");
             BluRayTitleSummary = StatusText;
             if (!string.Equals(_lastTitleUnavailableMessage, ex.Message, StringComparison.Ordinal))
             {
@@ -1557,7 +1564,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) StatusText = $"{disc.KindLabel} title {title.DisplayNumber} could not be opened.";
+            if (!intent.IsCancellationRequested) ReportProblem($"{disc.KindLabel} title {title.DisplayNumber} could not be opened.");
             await _logger.ErrorAsync(StatusText, ex);
         }
     }
@@ -1572,7 +1579,10 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsProviderNoticeVisible
     {
         get => _isProviderNoticeVisible;
-        private set => SetProperty(ref _isProviderNoticeVisible, value);
+        private set
+        {
+            if (SetProperty(ref _isProviderNoticeVisible, value)) OnPropertyChanged(nameof(HasNotice));
+        }
     }
 
     public string ProviderNoticeMessage
@@ -1930,7 +1940,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (!isAutomatic) StatusText = "Optical-drive scan failed.";
+            if (!isAutomatic) ReportProblem("Optical-drive scan failed.");
             await _logger.ErrorAsync("Optical-drive scan failed.", ex, cancellationToken);
         }
         finally
@@ -2019,7 +2029,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -2038,7 +2048,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (!intent.IsCancellationRequested) StatusText = ex.Message;
+            if (!intent.IsCancellationRequested) ReportProblem(ex.Message);
         }
     }
 
@@ -2054,7 +2064,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -2073,12 +2083,6 @@ public sealed partial class MainViewModel : ObservableObject
     private void ToggleSettingsPanel()
     {
         IsSettingsPanelOpen = !IsSettingsPanelOpen;
-        if (IsSettingsPanelOpen)
-        {
-            IsTracksPanelOpen = false;
-            if (IsBluRayPanelOpen && IsBluRayTitleDiscoveryBusy) CancelBluRayTitleDiscovery();
-            IsBluRayPanelOpen = false;
-        }
     }
 
     private void ToggleSidebarVisibility()
@@ -2090,10 +2094,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void ToggleFullscreen()
     {
-        IsSettingsPanelOpen = false;
-        IsTracksPanelOpen = false;
-        if (IsBluRayPanelOpen && IsBluRayTitleDiscoveryBusy) CancelBluRayTitleDiscovery();
-        IsBluRayPanelOpen = false;
+        CloseSideRegions(keepPinned: PresentationLayout == PresentationLayout.Immersive);
         Presentation.ToggleFullscreen();
     }
 
@@ -2635,10 +2636,11 @@ public sealed partial class MainViewModel : ObservableObject
         destination.SchemaVersion = Math.Max(AppSettings.CurrentSchemaVersion, source.SchemaVersion);
         destination.Volume = Math.Clamp(source.Volume, 0, 100);
         destination.LastOpenDirectory = source.LastOpenDirectory;
-        destination.WindowWidth = source.WindowWidth;
-        destination.WindowHeight = source.WindowHeight;
-        destination.WindowLeft = source.WindowLeft;
-        destination.WindowTop = source.WindowTop;
+        // A damaged or hand-edited file must not stop the window from opening.
+        destination.WindowWidth = double.IsFinite(source.WindowWidth) && source.WindowWidth > 0 ? Math.Min(source.WindowWidth, 16384) : 1380;
+        destination.WindowHeight = double.IsFinite(source.WindowHeight) && source.WindowHeight > 0 ? Math.Min(source.WindowHeight, 16384) : 860;
+        destination.WindowLeft = source.WindowLeft is double left && double.IsFinite(left) ? left : null;
+        destination.WindowTop = source.WindowTop is double top && double.IsFinite(top) ? top : null;
         destination.IsMaximized = source.IsMaximized;
         destination.ThemeName = string.IsNullOrWhiteSpace(source.ThemeName) ? "Dark Monochrome" : source.ThemeName;
         destination.TypographyProfile = string.IsNullOrWhiteSpace(source.TypographyProfile) ? "Cadence" : source.TypographyProfile;
@@ -2647,7 +2649,9 @@ public sealed partial class MainViewModel : ObservableObject
         destination.InterfaceDensity = source.InterfaceDensity == "Compact" ? "Compact" : "Comfortable";
         destination.OnlineArtworkEnabled = source.OnlineArtworkEnabled;
         destination.CacheOnlineArtwork = source.CacheOnlineArtwork;
-        destination.CinemaAutoExpand = source.CinemaAutoExpand;
+        // Basic keeps its panel open and Immersive gives video the whole window, so hiding the panel during
+        // playback is now a choice. It was on by default before version 7.
+        destination.CinemaAutoExpand = source.SchemaVersion >= 7 && source.CinemaAutoExpand;
         destination.RestoreSidebarWhenPlaybackStops = source.RestoreSidebarWhenPlaybackStops;
         destination.ShowSidebarWhenPaused = source.ShowSidebarWhenPaused;
         destination.ResumePlayback = source.ResumePlayback;

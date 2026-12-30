@@ -7,15 +7,13 @@
     <CornerRadius x:Key="StudioRadiusCard">14</CornerRadius>
     <CornerRadius x:Key="StudioRadiusPanel">20</CornerRadius>
     <!-- Comfortable defaults are available before settings load; resources update live. -->
-    <sys:Double x:Key="StudioSidebarWidth">330</sys:Double>
-    <Thickness x:Key="StudioSidebarCardPadding">20</Thickness>
+    <sys:Double x:Key="StudioSidebarWidth">392</sys:Double>
+    <sys:Double x:Key="StudioSettingsWidth">480</sys:Double>
     <Thickness x:Key="StudioSidebarItemPadding">14,12</Thickness>
-    <Thickness x:Key="StudioTransportPadding">20,16</Thickness>
+    <Thickness x:Key="StudioTransportPadding">14,12</Thickness>
     <sys:Double x:Key="StudioIconButtonSize">42</sys:Double>
     <sys:Double x:Key="StudioPlayButtonWidth">62</sys:Double>
     <sys:Double x:Key="StudioPlayButtonHeight">48</sys:Double>
-    <Thickness x:Key="StudioTransportStatusMargin">0,14,0,0</Thickness>
-    <Thickness x:Key="StudioFloatingTransportPadding">16,12</Thickness>
 
     <!-- Reduced motion keeps feedback immediate and removes press scaling/fades. -->
     <ControlTemplate x:Key="ReducedMotionCommandButtonTemplate" TargetType="Button">
@@ -125,16 +123,6 @@
         </Style.Triggers>
     </Style>
     <!-- No effects on the cinema frame: its child is the native HWND video surface. -->
-    <Style x:Key="CinemaFrameBorder" TargetType="Border" BasedOn="{StaticResource CardBorder}">
-        <Setter Property="Background" Value="{DynamicResource WindowBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource RimBrush}" />
-        <Setter Property="CornerRadius" Value="{StaticResource StudioRadiusPanel}" />
-        <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style x:Key="TransportBorder" TargetType="Border" BasedOn="{StaticResource PanelBorder}">
-        <Setter Property="CornerRadius" Value="{StaticResource StudioRadiusPanel}" />
-        <Setter Property="Padding" Value="{DynamicResource StudioTransportPadding}" />
-    </Style>
     <Style x:Key="BadgeBorder" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource InsetGradientBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
@@ -254,10 +242,11 @@
     </Style>
     <!-- Primary stays a dark, theme-aware surface; it reads as the primary action
          through the accent-tinted border and slightly raised fill, never a bright slab. -->
+    <!-- The one filled button of a view: the action most people came for. -->
     <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
-        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentSecondaryBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
         <!-- Own template strengthens border/wash on hover instead of the shared
              CommandButton surface swap, which would be a no-op on this resting fill. -->
         <Setter Property="Template">
@@ -301,9 +290,8 @@
         </Setter>
     </Style>
 
-    <!-- Play/Pause shares the exact transport surface in every state; the Play/Pause
-         glyph swap alone communicates playback state. Wider than the square icon buttons. -->
-    <Style x:Key="PlayTransportButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
+    <!-- Play and pause look the same apart from the symbol, which alone tells the state. -->
+    <Style x:Key="PlayTransportButton" TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
         <Setter Property="Width" Value="{DynamicResource StudioPlayButtonWidth}" />
         <Setter Property="Height" Value="{DynamicResource StudioPlayButtonHeight}" />
         <Setter Property="MinHeight" Value="0" />
@@ -363,6 +351,77 @@
     </Style>
     <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
         <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource DangerBrush}" /><Setter Property="Foreground" Value="{DynamicResource WindowBrush}" /></Trigger></Style.Triggers>
+    </Style>
+
+    <Style x:Key="OverlaySurface" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource OverlaySurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OverlayBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioRadiusCard}" />
+        <Setter Property="Padding" Value="14" />
+    </Style>
+
+    <!-- Quiet buttons for bars: no outline until they are used. -->
+    <Style x:Key="BarButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="{DynamicResource StudioFontBody}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="11,0" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="BarChrome" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="2" CornerRadius="{StaticResource StudioRadiusControl}">
+                        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="BarChrome" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="BarChrome" Property="Opacity" Value="0.75" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="BarChrome" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="BarIconButton" TargetType="Button" BasedOn="{StaticResource BarButton}">
+        <Setter Property="FontFamily" Value="{DynamicResource StudioIconFontFamily}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Width" Value="40" />
+    </Style>
+    <Style x:Key="PinButton" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontFamily" Value="{DynamicResource StudioIconFontFamily}" /><Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="Width" Value="40" /><Setter Property="Height" Value="36" />
+        <Setter Property="Content" Value="&#xE718;" />
+        <Setter Property="ToolTip" Value="Keep open" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="PinChrome" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" CornerRadius="{StaticResource StudioRadiusControl}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PinChrome" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True"><Setter Property="Content" Value="&#xE842;" /><Setter Property="ToolTip" Value="Let it hide again" /><Setter TargetName="PinChrome" Property="Background" Value="{DynamicResource AccentBrush}" /><Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="PinChrome" Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="MenuSurface" TargetType="Border" BasedOn="{StaticResource CardBorder}">
+        <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ControlBorderBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource StudioRadiusCard}" />
+        <Setter Property="Padding" Value="16" />
     </Style>
 
     <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource CommandButton}">
@@ -593,8 +652,8 @@
         </Setter>
     </Style>
     <Style x:Key="MediaListBox" TargetType="ListBox">
-        <Setter Property="Background" Value="{DynamicResource InsetGradientBrush}" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" /><Setter Property="Padding" Value="6" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0,2,4,2" />
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
@@ -621,10 +680,10 @@
                 <ControlTemplate TargetType="TabControl">
                     <Grid KeyboardNavigation.TabNavigation="Local">
                         <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                        <Border Background="{DynamicResource InsetGradientBrush}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{StaticResource StudioRadiusCard}" Padding="5">
+                        <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,4">
                             <TabPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
                         </Border>
-                        <Border Grid.Row="1" Background="{TemplateBinding Background}" CornerRadius="{StaticResource StudioRadiusCard}" Padding="0,12,0,0">
+                        <Border Grid.Row="1" Padding="0,14,0,0">
                             <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" />
                         </Border>
                     </Grid>
@@ -634,7 +693,7 @@
     </Style>
     <Style TargetType="TabItem">
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" /><Setter Property="Background" Value="Transparent" />
-        <Setter Property="Padding" Value="16,10" /><Setter Property="FontSize" Value="{DynamicResource StudioFontBody}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Padding" Value="9,9" /><Setter Property="FontSize" Value="{DynamicResource StudioFontBody}" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>

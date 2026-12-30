@@ -6,6 +6,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using ParallaxStudio.App;
 using ParallaxStudio.App.Common;
+using ParallaxStudio.App.Presentation;
+using ParallaxStudio.App.Views;
 using ParallaxStudio.App.ViewModels;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
@@ -23,7 +25,10 @@ internal static partial class ViewModelChecks
         }
 
         var (vm, backend, _, _, _) = await NewStreamViewModelAsync();
-        Window window = floating ? new FullscreenControlsWindow(vm) : new MainWindow(vm);
+        vm.PresentationLayout = PresentationLayout.Basic; // docked controls
+        var main = floating ? null : new MainWindow(vm);
+        var transport = main?.DockedTransport ?? new TransportBar();
+        Window window = main ?? (Window)new OverlayWindow("Playback controls", transport, default) { DataContext = vm };
         try
         {
             backend.Publish(Stream(PlaybackState.Playing, position: 100, length: 600));
@@ -33,7 +38,7 @@ internal static partial class ViewModelChecks
             content.Measure(new Size(1380, 860));
             content.Arrange(new Rect(0, 0, 1380, 860));
             content.UpdateLayout();
-            var slider = (Slider)((FrameworkElement)window.FindName("Transport")).FindName("TimelineSlider");
+            var slider = (Slider)transport.FindName("TimelineSlider");
             var thumb = Descendants(slider).OfType<Thumb>().Single();
             Check(slider.Value == 100 && slider.Maximum == 600 && slider.ActualWidth > 100, "Precondition: the timeline shows the stream");
             await checks(Check, vm, backend, slider, thumb);

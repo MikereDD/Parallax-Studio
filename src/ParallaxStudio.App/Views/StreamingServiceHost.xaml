@@ -49,7 +49,7 @@
                     <Button x:Name="FullscreenButton" Content="&#xE740;" Style="{StaticResource IconButton}" Width="32" Height="32"
                             Click="Fullscreen_Click" ToolTip="Fullscreen" AutomationProperties.Name="Toggle service fullscreen" Margin="0,0,6,0" />
                     <Button x:Name="CloseButton" Content="Close" Style="{StaticResource CommandButton}" Padding="12,6" MinHeight="32"
-                            Click="Close_Click" ToolTip="Close streaming service and return to Cinema" AutomationProperties.Name="Close streaming service" />
+                            Click="Close_Click" ToolTip="Close this service and return to Parallax" AutomationProperties.Name="Close streaming service" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -71,7 +71,7 @@
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Get WebView2 Runtime" Style="{StaticResource PrimaryButton}" Click="OpenRuntimeDownload_Click" Margin="0,0,10,0" />
                             <Button Content="Retry" Style="{StaticResource CommandButton}" Click="Retry_Click" Margin="0,0,10,0" />
-                            <Button Content="Return to Cinema" Style="{StaticResource CommandButton}" Click="Close_Click" />
+                            <Button Content="Close service" Style="{StaticResource CommandButton}" Click="Close_Click" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -86,11 +86,11 @@
                         <TextBlock Text="STREAMING SERVICES" Style="{StaticResource EyebrowText}" />
                         <TextBlock x:Name="FailureTitleText" Text="The embedded browser stopped" Style="{StaticResource HeadlineText}" FontSize="{DynamicResource StudioFontHeading}" TextWrapping="Wrap" Margin="0,8,0,12" />
                         <TextBlock x:Name="FailureDetailText"
-                                   Text="Reload the service to reconnect with its existing profile, or return to Cinema. Local playback remains unaffected."
+                                   Text="Reload the service to reconnect with its existing profile, or close it. Local playback remains unaffected."
                                    Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,0,0,20" />
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Reload service" Style="{StaticResource PrimaryButton}" Click="Retry_Click" Margin="0,0,10,0" />
-                            <Button Content="Return to Cinema" Style="{StaticResource CommandButton}" Click="Close_Click" />
+                            <Button Content="Close service" Style="{StaticResource CommandButton}" Click="Close_Click" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

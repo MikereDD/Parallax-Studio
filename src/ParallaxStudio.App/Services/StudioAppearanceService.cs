@@ -38,28 +38,34 @@ public static class StudioAppearanceService
         ("StudioLineBody", 19), ("StudioLineHeadline", 32), ("StudioPlotMaxHeight", 76), ("StudioTitleMaxHeight", 81)
     ];
 
+    /// <summary>Raised after a theme, typeface, text size or density change has been applied.</summary>
+    public static event Action? Changed;
+
     private static bool _compact;
     private static double _textScale = 1;
 
     public static string NormalizeTextSize(string? value) => value is not null && TextSizes.Contains(value) ? value : "Standard";
 
     // The sidebar follows both density and text size, so that larger labels still fit beside each other.
-    private static void ApplySidebarWidth() =>
-        Application.Current.Resources["StudioSidebarWidth"] = Math.Round((_compact ? 304 : 330) * (1 + (_textScale - 1) * 0.6));
+    private static void ApplySidebarWidth()
+    {
+        var resources = Application.Current.Resources;
+        resources["StudioTextScale"] = _textScale;
+        resources["StudioSidebarWidth"] = Math.Round((_compact ? 372 : 392) * (1 + (_textScale - 1) * 0.8));
+        resources["StudioSettingsWidth"] = Math.Round((_compact ? 460 : 480) * (1 + (_textScale - 1) * 0.6));
+        Changed?.Invoke();
+    }
 
     public static void ApplyDensity(string? density)
     {
         var compact = _compact = density == "Compact";
         var resources = Application.Current.Resources;
         ApplySidebarWidth();
-        resources["StudioSidebarCardPadding"] = new Thickness(compact ? 16 : 20);
         resources["StudioSidebarItemPadding"] = compact ? new Thickness(12, 9, 12, 9) : new Thickness(14, 12, 14, 12);
-        resources["StudioTransportPadding"] = compact ? new Thickness(16, 10, 16, 10) : new Thickness(20, 16, 20, 16);
+        resources["StudioTransportPadding"] = compact ? new Thickness(10, 6, 10, 6) : new Thickness(14, 12, 14, 12);
         resources["StudioIconButtonSize"] = compact ? 36d : 42d;
         resources["StudioPlayButtonWidth"] = compact ? 54d : 62d;
         resources["StudioPlayButtonHeight"] = compact ? 42d : 48d;
-        resources["StudioTransportStatusMargin"] = new Thickness(0, compact ? 10 : 14, 0, 0);
-        resources["StudioFloatingTransportPadding"] = compact ? new Thickness(12, 9, 12, 9) : new Thickness(16, 12, 16, 12);
     }
     public static void ApplyTheme(string? name)
     {
@@ -86,6 +92,7 @@ public static class StudioAppearanceService
         var replacement = new ResourceDictionary { Source = new Uri($"pack://application:,,,/ParallaxStudio.App;component/Themes/{file}", UriKind.Absolute) };
         if (current is null) dictionaries.Insert(0, replacement);
         else dictionaries[dictionaries.IndexOf(current)] = replacement;
+        Changed?.Invoke();
     }
 
     public static void ApplyTypography(string? profile, string? textSize)

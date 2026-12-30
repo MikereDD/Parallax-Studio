@@ -35,6 +35,7 @@ public sealed partial class MainViewModel
             if (!SetProperty(ref _activeStreamingService, value)) return;
             OnPropertyChanged(nameof(IsStreamingServiceActive));
             OnPropertyChanged(nameof(EmptyStateVisibility));
+            NotifyArrangement();
             MediaPresentationChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -84,7 +85,7 @@ public sealed partial class MainViewModel
         catch (Exception ex)
         {
             _servicesLoadFailed = true;
-            StatusText = "Could not load My Services (services.json unreadable). Existing file was left untouched.";
+            ReportProblem("Could not load My Services (services.json unreadable). Existing file was left untouched.");
             await _logger.WarningAsync($"Could not load My Services: {ex.Message}");
         }
     }
@@ -256,13 +257,13 @@ public sealed partial class MainViewModel
 
         if (_streamingServiceStore is null)
         {
-            StatusText = "Streaming service storage is unavailable.";
+            ReportProblem("Streaming service storage is unavailable.");
             return;
         }
 
         if (!StreamingServiceUrl.TryCreate(entry.Url, entry.AllowHttpForLocal, out _, out var problem))
         {
-            StatusText = problem;
+            ReportProblem(problem);
             return;
         }
 
@@ -289,7 +290,7 @@ public sealed partial class MainViewModel
             catch (Exception ex)
             {
                 if (intent.IsCancellationRequested) return;
-                StatusText = $"Could not stop active playback before opening {entry.Name}: {ex.Message}";
+                ReportProblem($"Could not stop active playback before opening {entry.Name}: {ex.Message}");
                 await _logger.WarningAsync($"Aborted opening streaming service '{entry.Name}' because native playback failed to stop: {ex.Message}");
                 return;
             }
@@ -298,9 +299,8 @@ public sealed partial class MainViewModel
             if (intent.IsCancellationRequested) return;
         }
 
-        IsTracksPanelOpen = false;
-        IsBluRayPanelOpen = false;
-        IsSettingsPanelOpen = false;
+        ClearProblem();
+        CloseSideRegions();
 
         var profileDir = _streamingServiceStore.GetProfileDirectory(entry.Id);
         ActiveStreamingService = entry;
@@ -384,7 +384,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -399,7 +399,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -415,7 +415,7 @@ public sealed partial class MainViewModel
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 

@@ -236,6 +236,10 @@ internal static class Program
         tests.Run("Window placement across real monitors", ViewModelChecks.WindowPlacementChecks);
         await tests.RunGroupAsync("Settings from the previous version", ViewModelChecks.RunSettingsMigrationChecksAsync);
         await tests.RunGroupAsync("Presentation changes in the real window", ViewModelChecks.RunPresentationWindowChecksAsync);
+        tests.Run("When controls over video show and hide", ViewModelChecks.OverlayRuleChecks);
+        await tests.RunGroupAsync("Layouts, pages, Escape and problems", ViewModelChecks.RunPresentationStateFlowChecksAsync);
+        await tests.RunGroupAsync("Overlay windows over the video", ViewModelChecks.RunOverlayWindowChecksAsync);
+        await tests.RunGroupAsync("Keyboard across overlay windows", ViewModelChecks.RunOverlayKeyboardChecksAsync);
         tests.Run("Theme meanings and contrast", ViewModelChecks.ThemeMeaningChecks);
         await tests.RunGroupAsync("Text sizes in every window", ViewModelChecks.RunTypographyChecksAsync);
         tests.Run("Themed message dialog", ViewModelChecks.MessageDialogChecks);

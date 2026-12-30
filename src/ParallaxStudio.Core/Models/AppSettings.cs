@@ -24,7 +24,7 @@ public sealed class AppSettings
     public bool CacheOnlineArtwork { get; set; } = true;
 
     // Cinema behavior
-    public bool CinemaAutoExpand { get; set; } = true;
+    public bool CinemaAutoExpand { get; set; }
     public bool RestoreSidebarWhenPlaybackStops { get; set; } = true;
     public bool ShowSidebarWhenPaused { get; set; }
 

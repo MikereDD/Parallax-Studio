@@ -25,6 +25,17 @@ public sealed class PresentationController
     /// <summary>The normal window, also while another shape is shown. This is what gets saved.</summary>
     public WindowPlacement NormalPlacement => _state.Shape == WindowShape.Normal ? Current() : _normal;
 
+    /// <summary>Basic needs room for its panel and transport; Immersive only for the video and its bars.</summary>
+    public void SetMinimum(PresentationLayout layout)
+    {
+        var (width, height) = layout == PresentationLayout.Basic ? (1020, 680) : (820, 520);
+        if (_window.MinWidth == width && _window.MinHeight == height) return;
+        _window.MinWidth = width;
+        _window.MinHeight = height;
+        // While another shape is shown, the window it returns to must still fit the layout.
+        _normal = _normal with { Bounds = new Rect(_normal.Bounds.Location, new Size(Math.Max(width, _normal.Bounds.Width), Math.Max(height, _normal.Bounds.Height))) };
+    }
+
     public void Restore(WindowPlacement? saved, Size size)
     {
         _window.Width = Math.Max(_window.MinWidth, size.Width);

@@ -14,12 +14,6 @@ public partial class TransportBar : UserControl
 
     public TransportBar() => InitializeComponent();
 
-    /// <summary>Set when the bar floats over video: no status line, and a way out of fullscreen.</summary>
-    public bool IsFloating { get; set; }
-
-    public Visibility DockedVisibility => IsFloating ? Visibility.Collapsed : Visibility.Visible;
-    public Visibility FloatingVisibility => IsFloating ? Visibility.Visible : Visibility.Collapsed;
-
     private MainViewModel ViewModel => (MainViewModel)DataContext;
 
     private async void TimelineSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
