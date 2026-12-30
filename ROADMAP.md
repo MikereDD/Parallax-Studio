@@ -4,16 +4,17 @@ Parallax Studio uses its own version line. Development builds remain under the `
 
 ## Current milestone — v1.0-dev.5.11 WebView2 Streaming Services
 
-Status: implementation and owner demonstration complete (`PX-511`); independent review pending.
+Status: targeted review corrections (`PX-511-R1`: `R1`–`R4` and Low findings `R5`–`R11`) implemented following `PX-511-REVIEW` (**ACCEPT WITH LIMITS**); independent review of the corrected candidate is pending.
 
 - [x] Reusable, lazily initialized embedded WebView2 host (`StreamingServiceHost`) with missing-runtime and browser-crash fallback panels
-- [x] User-configurable **My Services** library (`services.json`) supporting add, edit, open, and remove by name and URL
-- [x] Isolated persistent per-service browser profiles under `%LOCALAPPDATA%\ParallaxStudio\services\<id>\`, preserved by default on removal with explicit delete-browser-data controls
+- [x] User-configurable **My Services** library (`services.json`, fail-closed on read failure) supporting add, edit (live-reloading active service), open, and remove by name and URL
+- [x] Isolated persistent per-service browser profiles under `%LOCALAPPDATA%\ParallaxStudio\services\<id>\`, preserved by default on removal with explicit **Saved profiles** restore / permanent-delete management and delete-before-remove retry safety (`R2`)
 - [x] HTTPS-by-default policy with explicit local/self-hosted HTTP opt-in; TLS certificate validation never bypassed; origin-only logging/redaction
-- [x] Managed in-app authentication popup window (`StreamingAuthPopupWindow`) sharing the service's isolated profile; unmanaged popups, downloads, external schemes, and host bridges blocked
-- [x] Surface switching between native libmpv `VideoHost` and `StreamingServiceHost`, HTML5 fullscreen bridge, and preserved themes/keyboard bindings
+- [x] Unsolicited popups blocked (`IsUserInitiated`), user-initiated HTTP(S) popups bounded (`MaxOpenPopups = 2`) in neutrally titled `StreamingAuthPopupWindow` sharing the isolated profile; downloads, external schemes, and host bridges blocked (`R1`)
+- [x] Surface switching cancels pending native playback intents (including async optical-disc opens) and aborts on failed stop (`R3`); HTML5 fullscreen bridge, `F11`/`Esc` exit, and preserved themes/keyboard bindings
+- [x] Real WebView2 security and lifecycle regression checks in `Presentation.Tests` (`R4`)
 - [x] Owner demonstration confirmed **PASS** for authentication, DRM video, audio, playback controls, and session persistence across restart on **Prime Video**, **Netflix**, and **Hulu**
-- [ ] Independent review of `PX-511`
+- [ ] Independent verification of `PX-511-R1` corrections
 
 Remaining limitations:
 

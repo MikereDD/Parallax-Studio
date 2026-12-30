@@ -33,6 +33,10 @@ The application, DVD host and DVD probe are self-contained. Each includes the Mi
 | .NET runtime (MIT) | `licenses/dotnet-runtime/LICENSE.TXT`, `licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT`, copied from the runtime pack used for the build |
 | WPF (MIT) | `licenses/dotnet-wpf/LICENSE.TXT`, `licenses/dotnet-wpf/THIRD-PARTY-NOTICES.TXT`, from dotnet/wpf `v10.0.11` |
 
+### Microsoft Edge WebView2 SDK
+
+Parallax Studio references the `Microsoft.Web.WebView2` NuGet package (`1.0.4370.26`, `WebView2Loader.dll` and managed `Microsoft.Web.WebView2.*` assemblies) to host user-configured streaming websites. The Microsoft Edge WebView2 Runtime itself is an external Windows component and is not bundled. Public packaging must include the WebView2 SDK license notice before any public release (public release remains blocked by `PX-A02`).
+
 ## Not included in public builds
 
 The public installer and portable ZIP do **not** include, download or install any of the following. The packaging gate rejects them by name, by known hash and by content marker (see `docs/PACKAGING.md`).

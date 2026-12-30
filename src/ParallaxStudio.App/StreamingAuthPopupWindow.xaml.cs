@@ -22,8 +22,8 @@ public partial class StreamingAuthPopupWindow : Window
     {
         InitializeComponent();
         _allowHttpForLocal = allowHttpForLocal;
-        Title = $"{serviceName} — Sign in";
-        TitleText.Text = $"{serviceName} — Sign in";
+        Title = $"{serviceName} — Popup";
+        TitleText.Text = $"{serviceName} — Popup";
         OriginText.Text = initialOrigin;
     }
 

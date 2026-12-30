@@ -508,6 +508,16 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                            <Button Content="{Binding PreservedProfilesLabel}"
+                                    Style="{StaticResource CommandButton}"
+                                    Command="{Binding ManagePreservedProfilesCommand}"
+                                    Visibility="{Binding PreservedProfilesVisibility}"
+                                    Margin="0,4,0,0"
+                                    Padding="10,7"
+                                    MinHeight="30"
+                                    FontSize="11"
+                                    ToolTip="Restore or permanently delete preserved streaming browser profiles"
+                                    AutomationProperties.Name="Manage preserved browser profiles" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource CardBorder}" Padding="{DynamicResource StudioSidebarCardPadding}">

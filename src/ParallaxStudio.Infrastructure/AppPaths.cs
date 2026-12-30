@@ -19,6 +19,7 @@ public sealed class AppPaths
         SettingsFile = Path.Combine(Root, "settings.json");
         ResumeFile = Path.Combine(Root, "resume.json");
         ServicesFile = Path.Combine(Root, "services.json");
+        PreservedServicesFile = Path.Combine(Root, "preserved-services.json");
         ServiceProfiles = Path.Combine(Root, "services");
         LogFile = Path.Combine(Logs, "parallax-studio.log");
     }
@@ -29,6 +30,7 @@ public sealed class AppPaths
     public string SettingsFile { get; }
     public string ResumeFile { get; }
     public string ServicesFile { get; }
+    public string PreservedServicesFile { get; }
     public string ServiceProfiles { get; }
     public string LogFile { get; }
 

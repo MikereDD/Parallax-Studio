@@ -60,7 +60,7 @@ Windows builds are distributed in two forms, both self-contained (no separate .N
 - **Installer** — `ParallaxStudio-<version>-win-x64-Setup.exe` installs per-user to `%LOCALAPPDATA%\Programs\Parallax Studio` without administrator rights. It adds Start Menu shortcuts and an Apps & features entry, and upgrades in place.
 - **Portable** — extract `ParallaxStudio-<version>-win-x64-self-contained-portable.zip` and run `ParallaxStudio.App.exe`; keep the `dvd-host` and `dvd-probe` folders beside it.
 
-Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
+Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, configured streaming services (`services.json` and isolated browser profiles including saved sign-ins under `services\`), cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
 
 Public builds bundle **libmpv only**. They do **not** include, download or install MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Local files and unencrypted discs need none of them. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
 
@@ -187,6 +187,9 @@ Parallax Studio keeps its state separate from classic Parallax:
 %LOCALAPPDATA%\ParallaxStudio\
 ├── settings.json
 ├── resume.json
+├── services.json
+├── preserved-services.json
+├── services\<profile-id>\
 ├── cache\
 └── logs\parallax-studio.log
 ```

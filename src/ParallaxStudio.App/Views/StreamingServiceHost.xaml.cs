@@ -17,6 +17,7 @@ namespace ParallaxStudio.App.Views;
 public partial class StreamingServiceHost : UserControl
 {
     private const string RuntimeDownloadUrl = "https://developer.microsoft.com/en-us/microsoft-edge/webview2/";
+    internal const int MaxOpenPopups = 2;
 
     private StreamingServiceEntry? _activeService;
     private string? _activeProfileDirectory;
@@ -24,6 +25,8 @@ public partial class StreamingServiceHost : UserControl
     private CoreWebView2Environment? _environment;
     private readonly List<StreamingAuthPopupWindow> _popups = [];
     private int _sessionGeneration;
+    private bool _lastNavigationBlocked;
+    private bool _popupBlockedOnCurrentPage;
     private bool _disposed;
 
     public StreamingServiceHost()
@@ -161,10 +164,13 @@ public partial class StreamingServiceHost : UserControl
         if (_disposed || !StreamingServiceUrl.IsAllowedBrowserUri(args.Uri, allowHttp))
         {
             args.Cancel = true;
+            _lastNavigationBlocked = true;
             StatusDetailText.Text = "Blocked an unsupported navigation address.";
             return;
         }
 
+        _lastNavigationBlocked = false;
+        _popupBlockedOnCurrentPage = false;
         OriginText.Text = StreamingServiceUrl.DescribeOrigin(args.Uri);
         StatusDetailText.Text = "Loading...";
     }
@@ -173,6 +179,19 @@ public partial class StreamingServiceHost : UserControl
     {
         if (_disposed) return;
         RefreshNavigationButtons();
+        if (!args.IsSuccess && _lastNavigationBlocked)
+        {
+            StatusDetailText.Text = "Blocked an unsupported navigation address.";
+            return;
+        }
+
+        _lastNavigationBlocked = false;
+        if (args.IsSuccess && _popupBlockedOnCurrentPage)
+        {
+            StatusDetailText.Text = "Blocked an unsolicited popup.";
+            return;
+        }
+
         StatusDetailText.Text = args.IsSuccess
             ? "Ready."
             : "Page did not finish loading. Use Reload to try again.";
@@ -197,7 +216,22 @@ public partial class StreamingServiceHost : UserControl
             return;
         }
 
-        // Accommodate legitimate authentication popups inside the same isolated service profile.
+        if (!args.IsUserInitiated)
+        {
+            args.Handled = true;
+            _popupBlockedOnCurrentPage = true;
+            StatusDetailText.Text = "Blocked an unsolicited popup.";
+            return;
+        }
+
+        if (_popups.Count >= MaxOpenPopups)
+        {
+            args.Handled = true;
+            StatusDetailText.Text = "Blocked additional popup (limit reached).";
+            return;
+        }
+
+        // Accommodate user-initiated authentication popups inside the same isolated service profile.
         var deferral = args.GetDeferral();
         var origin = StreamingServiceUrl.DescribeOrigin(args.Uri);
         var popup = new StreamingAuthPopupWindow(_activeService.Name, origin, allowHttp);

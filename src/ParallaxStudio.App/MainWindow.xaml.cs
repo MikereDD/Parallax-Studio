@@ -455,7 +455,7 @@ public partial class MainWindow : Window
     {
         if (_viewModel.IsStreamingServiceActive)
         {
-            if (e.Key == Key.Escape && _viewModel.IsFullscreen && _viewModel.EscapeExitsFullscreen)
+            if (_viewModel.IsFullscreen && (e.Key == Key.F11 || (e.Key == Key.Escape && _viewModel.EscapeExitsFullscreen)))
             {
                 _viewModel.ToggleFullscreenCommand.Execute(null);
                 e.Handled = true;

@@ -232,6 +232,7 @@ internal static class Program
         await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
         tests.Run("Streaming service URL, local-HTTP, and profile ID policy", ViewModelChecks.StreamingServiceUrlChecks);
         await tests.RunGroupAsync("Streaming services library, profiles, and surface switching", ViewModelChecks.RunStreamingServiceChecksAsync);
+        await tests.RunGroupAsync("WebView2 live security and lifecycle checks", ViewModelChecks.RunWebView2SecurityChecksAsync);
         return tests.Finish();
     }
 

@@ -2177,8 +2177,11 @@ public sealed partial class MainViewModel : ObservableObject
                 ResetMediaPresentation(snapshot.Source);
             _presentedNetworkEntry = networkEntry;
             HasActiveMedia = snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused;
-            NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
-            SourceText = HasActiveMedia ? MediaPresentation.SourceSummary(snapshot.Source) : "Open a video to begin";
+            if (!IsStreamingServiceActive || HasActiveMedia)
+            {
+                NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
+                SourceText = HasActiveMedia ? MediaPresentation.SourceSummary(snapshot.Source) : "Open a video to begin";
+            }
             var artworkSourceIsOptical = MediaPresentation.SourceKind(snapshot.Source) is "Blu-ray" or "DVD";
             var artworkIdentityChanged =
                 _artworkLookupGeneration != _mediaGeneration ||
