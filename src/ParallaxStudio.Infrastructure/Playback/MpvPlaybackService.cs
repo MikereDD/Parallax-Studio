@@ -776,6 +776,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         catch (Exception ex)
         {
             await AbandonDvdHostGenerationAsync(generation, ex).ConfigureAwait(false);
+            await ThrowIfEngineChangedAsync(ex).ConfigureAwait(false);
             throw;
         }
         finally
@@ -858,6 +859,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         catch (Exception ex)
         {
             await AbandonDvdHostGenerationAsync(generation, ex).ConfigureAwait(false);
+            await ThrowIfEngineChangedAsync(ex).ConfigureAwait(false);
             throw;
         }
         finally
@@ -2556,7 +2558,16 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     // DVDs play in their own process. Without an engine it could only fail with a less useful message.
     private void RequireEngineForDvd()
     {
-        if (_videoWindowHandle == nint.Zero && _engineError is { } reason) throw new InvalidOperationException(reason);
+        if (_videoWindowHandle == nint.Zero && _engineError is { } reason) throw new PlaybackEngineUnavailableException(reason);
+    }
+
+    // The DVD host checks the engine file again and reports a refusal only in its own words. If the file
+    // changed since it was loaded here, that is the reason to show.
+    private async Task ThrowIfEngineChangedAsync(Exception failure)
+    {
+        if (failure is OperationCanceledException or OpticalTitleUnavailableException || _library.LoadedPath is not { } path) return;
+        if (await CheckEngineAsync(path, CancellationToken.None).ConfigureAwait(false) is { } reason)
+            throw new PlaybackEngineUnavailableException(reason, failure);
     }
 
     private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken, bool playerCommand = false)
@@ -2565,7 +2576,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!IsInitialized) throw new InvalidOperationException(_engineError ?? "libmpv is not initialized yet.");
+            if (!IsInitialized) throw _engineError is { } reason ? new PlaybackEngineUnavailableException(reason) : new InvalidOperationException("libmpv is not initialized yet.");
             action(_context);
         }
         catch (Exception ex)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Models;
+using ParallaxStudio.Core.Services;
 using ParallaxStudio.Infrastructure.Discs;
 using ParallaxStudio.Infrastructure.Playback;
 
@@ -27,6 +28,7 @@ internal static partial class Program
         ("engine real: libraries beside the engine are not loaded", RealEngine(PlantedDependencyAsync)),
         ("engine real: an engine chosen later works without a restart", RealEngine(LateSelectionAsync)),
         ("engine real: DVD host and probe use and check the same file", RealEngine(SharedByDvdProcessesAsync)),
+        ("engine real: a file changed after loading is the reason when a DVD fails", RealEngine(ChangedAfterLoadingAsync)),
         ("engine real: automatic decoding uses the hardware and can be switched while playing", RealEngine(HardwareDecodingAsync)),
         ("engine real: automatic decoding falls back to software", RealEngine(SoftwareFallbackAsync))
     ];
@@ -144,14 +146,15 @@ internal static partial class Program
         async Task SaysWhyAsync(Func<Task> request, string text)
         {
             try { await request(); }
-            catch (InvalidOperationException ex) when (ex.Message.Contains(text, StringComparison.Ordinal)) { return; }
+            catch (PlaybackEngineUnavailableException ex) when (ex.Message.Contains(text, StringComparison.Ordinal)) { return; }
             throw new InvalidOperationException($"The request must fail with: {text}");
         }
 
         foreach (var request in new Func<Task>[]
                  {
                      () => service.OpenFileAsync(media), () => service.OpenNetworkAsync(new Uri("http://127.0.0.1:9/a.mp4")),
-                     () => service.OpenDvdAsync(Disc), () => service.OpenDvdTitleAsync(Disc, 0)
+                     () => service.OpenDvdAsync(Disc), () => service.OpenDvdTitleAsync(Disc, 0),
+                     () => service.OpenBluRayAsync(new DiscSource(folder, "Disc", DiscKind.BluRay, true))
                  })
             await SaysWhyAsync(request, "Choose libmpv-2.dll in Settings");
         Check(log.StubPids().Count == 0, "No DVD process may start without an engine");
@@ -162,6 +165,9 @@ internal static partial class Program
         status = await service.ProbeAsync();
         Check(status is { IsAvailable: false, IsEngineSelected: true } && status.Error!.Contains("was not found", StringComparison.Ordinal), $"{status}");
         await SaysWhyAsync(() => service.OpenFileAsync(media), "was not found");
+        // A failure with another reason must not be taken for a missing engine.
+        try { await service.OpenFileAsync(Path.Combine(folder, "no such film.mkv")); }
+        catch (FileNotFoundException) { }
         Check(await service.CheckEngineAsync(media) is { } refusal && refusal.Contains("not a Windows library", StringComparison.Ordinal), "A file is checked before it is selected");
     }));
 
@@ -266,6 +272,34 @@ internal static partial class Program
         File.WriteAllBytes(clip, LoopbackMediaServer.Clip);
         await service.OpenFileAsync(clip);
         await PlayingPastAsync(service, 0.3);
+    }
+
+    // The application has the engine loaded and keeps working. The DVD process reads the file again.
+    private static async Task ChangedAfterLoadingAsync(string engine, string folder)
+    {
+        var copy = Path.Combine(folder, "libmpv-2.dll");
+        File.Copy(engine, copy);
+        // Not really loaded, because Windows would keep the file until the tests end.
+        using var mpv = new FakeMpv();
+        typeof(LibMpvLibrary).GetProperty(nameof(LibMpvLibrary.LoadedPath))!.SetValue(mpv.Library, copy);
+        await using var service = new MpvPlaybackService(new TestLogger(), mpv.Library, () => new LoadedProviderModule(false, "none"));
+        typeof(MpvPlaybackService).GetField("_dvdHostFactory", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(service, (Func<IAppLogger, DvdPlaybackHostClient>)(logger => new DvdPlaybackHostClient(logger, Path.Combine(folder, "no-host.exe"), TestTimeouts)));
+        await service.InitializeAsync(1);
+        async Task<Exception> FailureAsync(Func<Task> open)
+        {
+            try { await open(); }
+            catch (Exception ex) { return ex; }
+            throw new InvalidOperationException("The DVD must fail");
+        }
+
+        foreach (var open in new Func<Task>[] { () => service.OpenDvdAsync(Disc), () => service.OpenDvdTitleAsync(Disc, 0) })
+            Check(await FailureAsync(open) is not PlaybackEngineUnavailableException, "With an intact engine the DVD's own failure is reported");
+        File.Move(copy, copy + ".moved"); // Windows allows this even for a loaded library.
+        foreach (var open in new Func<Task>[] { () => service.OpenDvdAsync(Disc), () => service.OpenDvdTitleAsync(Disc, 0) })
+            Check(await FailureAsync(open) is PlaybackEngineUnavailableException { InnerException: not null } missing && missing.Message.Contains("was not found", StringComparison.Ordinal), "A missing engine is the reason to show");
+        File.WriteAllText(copy, "replaced");
+        Check(await FailureAsync(() => service.OpenDvdAsync(Disc)) is PlaybackEngineUnavailableException { Message: var text } && text.Contains("not a Windows library", StringComparison.Ordinal), "So is a replaced one");
     }
 
     private static async Task SharedByDvdProcessesAsync(string engine, string folder)
