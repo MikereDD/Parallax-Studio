@@ -161,11 +161,51 @@ var
   { Files under the destination that the previous Setup recorded, as '|name|name|'. }
   PxRecordedLegacyFiles: String;
 
-{ The uninstall log of the Parallax Studio installed in the destination, or '' when Windows has
-  no registration of this application for exactly that folder. }
-function PxPreviousUninstallLog(): AnsiString;
+{ The undo data of an uninstall log, or '' when anything differs from the known format. After a
+  448-byte file header, Setup writes the data in blocks of at most 4096 bytes. Each block follows
+  12 bytes: size, inverted size and checksum. Blocks end anywhere, also within a recorded path,
+  so a path can only be found after the blocks are joined (PX-515 F-515-01). }
+function PxUndoData(const Raw: AnsiString): AnsiString;
+var
+  P, Size, Count, I: Integer;
+  Valid: Boolean;
+begin
+  Result := '';
+  if Length(Raw) <= 448 then Exit;
+  if Copy(Raw, 1, 28) <> 'Inno Setup Uninstall Log (b)' then Exit;
+  SetLength(Result, Length(Raw) - 448);
+  Count := 0;
+  P := 449;
+  while P <= Length(Raw) do
+  begin
+    Valid := P + 12 <= Length(Raw);
+    if Valid then
+    begin
+      for I := 0 to 3 do
+        if Ord(Raw[P + I]) + Ord(Raw[P + 4 + I]) <> 255 then Valid := False;
+      if Ord(Raw[P + 2]) + Ord(Raw[P + 3]) <> 0 then Valid := False;
+      Size := Ord(Raw[P]) + Ord(Raw[P + 1]) * 256;
+      if (Size = 0) or (Size > 4096) or (P + 11 + Size > Length(Raw)) then Valid := False;
+    end;
+    if not Valid then
+    begin
+      Result := '';
+      Exit;
+    end;
+    for I := 0 to Size - 1 do
+      Result[Count + 1 + I] := Raw[P + 12 + I];
+    Count := Count + Size;
+    P := P + 12 + Size;
+  end;
+  SetLength(Result, Count);
+end;
+
+{ The undo data of the Parallax Studio installed in the destination, or '' when Windows has no
+  registration of this application for exactly that folder or its log cannot be read. }
+function PxPreviousUndoData(): AnsiString;
 var
   Key, AppPath, Uninstaller: String;
+  Raw: AnsiString;
 begin
   Result := '';
   Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + ExpandConstant('{#SetupSetting("AppId")}') + '_is1';
@@ -174,26 +214,27 @@ begin
   Uninstaller := RemoveQuotes(Uninstaller);
   if PxNormalizedDir(AppPath) <> PxNormalizedDir(ExpandConstant('{app}')) then Exit;
   if PxNormalizedDir(ExtractFileDir(Uninstaller)) <> PxNormalizedDir(AppPath) then Exit;
-  if not LoadStringFromFile(ChangeFileExt(Uninstaller, '.dat'), Result) then Result := '';
+  if LoadStringFromFile(ChangeFileExt(Uninstaller, '.dat'), Raw) then Result := PxUndoData(Raw);
+  if Length(Result) = 0 then Log('Previous uninstall log not recognized; files of earlier versions are kept.');
 end;
 
-{ True when the log holds exactly this path. Setup stores it as $FE, the negative byte count as a
-  32-bit number, then UTF-16. An unknown format matches nothing, so the file is kept. }
-function PxIsRecorded(const Log: AnsiString; const FileName: String): Boolean;
+{ True when the undo data holds exactly this path. Setup stores it as $FE, the negative byte count
+  as a 32-bit number, then UTF-16. An unknown format matches nothing, so the file is kept. }
+function PxIsRecorded(const Data: AnsiString; const FileName: String): Boolean;
 var
   I, J, Size: Integer;
   Recorded: String;
 begin
   Result := False;
   Size := Length(FileName) * 2;
-  for I := 1 to Length(Log) - Size - 4 do
-    if Ord(Log[I]) = $FE then
-      if Ord(Log[I + 1]) + Ord(Log[I + 2]) * 256 = 65536 - Size then
-        if (Ord(Log[I + 3]) = $FF) and (Ord(Log[I + 4]) = $FF) then
+  for I := 1 to Length(Data) - Size - 4 do
+    if Ord(Data[I]) = $FE then
+      if Ord(Data[I + 1]) + Ord(Data[I + 2]) * 256 = 65536 - Size then
+        if (Ord(Data[I + 3]) = $FF) and (Ord(Data[I + 4]) = $FF) then
         begin
           Recorded := '';
           for J := 0 to Length(FileName) - 1 do
-            Recorded := Recorded + Chr(Ord(Log[I + 5 + J * 2]) + Ord(Log[I + 6 + J * 2]) * 256);
+            Recorded := Recorded + Chr(Ord(Data[I + 5 + J * 2]) + Ord(Data[I + 6 + J * 2]) * 256);
           if CompareText(Recorded, FileName) = 0 then
           begin
             Result := True;
@@ -205,18 +246,18 @@ end;
 { Reads the previous log now: this installation replaces it. }
 procedure PxFindRecordedLegacyFiles();
 var
-  Log: AnsiString;
+  Data: AnsiString;
   Names: TStringList;
   I: Integer;
 begin
   PxRecordedLegacyFiles := '|';
-  Log := PxPreviousUninstallLog();
-  if Length(Log) = 0 then Exit;
+  Data := PxPreviousUndoData();
+  if Length(Data) = 0 then Exit;
   Names := TStringList.Create;
   try
     Names.CommaText := 'libmpv-2.dll,dvd-host\libmpv-2.dll,dvd-probe\libmpv-2.dll,licenses\mpv\Copyright.txt,licenses\mpv\LICENSE.GPL.txt,licenses\mpv\LICENSE.LGPL.txt';
     for I := 0 to Names.Count - 1 do
-      if FileExists(ExpandConstant('{app}\') + Names[I]) and PxIsRecorded(Log, ExpandConstant('{app}\') + Names[I]) then
+      if FileExists(ExpandConstant('{app}\') + Names[I]) and PxIsRecorded(Data, ExpandConstant('{app}\') + Names[I]) then
         PxRecordedLegacyFiles := PxRecordedLegacyFiles + Names[I] + '|';
   finally
     Names.Free;
