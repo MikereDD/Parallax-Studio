@@ -81,7 +81,11 @@
     "keydb.cfg"
   ],
   "prohibitedNamePatterns": [ "*libmpv*", "*mmbd*", "*makemkv*", "*dvdcss*", "*aacs*", "*bdplus*", "*.staged", "*.pdb" ],
-  "nativeContentMarkers": [ "libmmbd", "MakeMKV", "makemkv", "GuinpinSoft", "dvdcss_open", "aacs_open", "bdplus_init" ],
+  "nativeContentMarkers": [ "libmmbd", "MakeMKV", "makemkv", "GuinpinSoft", "dvdcss_open", "aacs_open", "bdplus_init", "mpv_create", "mpv_initialize", "mpv_client_api_version" ],
+  "prohibitedContentHashes": [
+    { "sha256": "59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10", "source": "libmpv accepted since 1.0-dev.5.13 (mpv 0.42.0 GPL x64)" },
+    { "sha256": "9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4", "source": "libmpv in packages up to 1.0-dev.5.12" }
+  ],
   "makeMkvInstallFolders": [ "%ProgramFiles(x86)%\\MakeMKV", "%ProgramFiles%\\MakeMKV" ],
   "userDataFolder": "%LOCALAPPDATA%\\ParallaxStudio"
 }

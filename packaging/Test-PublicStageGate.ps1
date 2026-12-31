@@ -66,8 +66,14 @@ $providerSource = if ($libMmbd) { "local MakeMKV ($libMmbd)" } else { 'synthetic
 $readmeWithProvider = Join-Path $FixtureRoot 'readme-with-provider.bin'
 [IO.File]::WriteAllBytes($readmeWithProvider, [byte[]]([IO.File]::ReadAllBytes((Join-Path $StageDir 'README.md')) + [IO.File]::ReadAllBytes($providerBytes)))
 
-# The real engine when PARALLAX_STUDIO_LIBMPV names one, otherwise the synthetic marker binary.
-$engine = if ($env:PARALLAX_STUDIO_LIBMPV -and (Test-Path -LiteralPath $env:PARALLAX_STUDIO_LIBMPV -PathType Leaf)) { $env:PARALLAX_STUDIO_LIBMPV } else { $synthetic }
+# A libmpv without any optical-disc code: it has none of the provider markers above.
+$engineOnly = Join-Path $FixtureRoot 'synthetic-engine.bin'
+[Array]::Clear($bytes, 1024, 64)
+[Text.Encoding]::ASCII.GetBytes('mpv_create mpv_initialize mpv_client_api_version').CopyTo($bytes, 1024)
+[IO.File]::WriteAllBytes($engineOnly, $bytes)
+# The real engine when PARALLAX_STUDIO_LIBMPV names one, otherwise the synthetic one.
+$realEngine = $env:PARALLAX_STUDIO_LIBMPV -and (Test-Path -LiteralPath $env:PARALLAX_STUDIO_LIBMPV -PathType Leaf)
+$engine = if ($realEngine) { $env:PARALLAX_STUDIO_LIBMPV } else { $engineOnly }
 
 # Each case: Name, Action (scriptblock receiving fixture path), ExpectRules (any of).
 $replaceTarget = 'dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'
@@ -84,7 +90,8 @@ $cases = @(
     @{ Name = 'LibMMBD bytes substituted for an allowlisted runtime file'; Replace = $replaceTarget; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'RuntimePackHashMismatch' }) },
     @{ Name = 'libmpv-2.dll beside the app'; Add = 'libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
     @{ Name = 'libmpv-2.dll in dvd-probe'; Add = 'dvd-probe/libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
-    @{ Name = 'libmpv renamed to an innocuous file name'; Add = 'ParallaxStudio.Engine.dll'; From = $engine; Expect = 'ProviderContentMarker' },
+    @{ Name = 'libmpv renamed to an innocuous file name'; Add = 'ParallaxStudio.Engine.dll'; From = $engine; Expect = $(if ($realEngine) { 'KnownProviderContent' } else { 'ProviderContentMarker' }) },
+    @{ Name = 'libmpv without disc code, renamed'; Add = 'ParallaxStudio.Engine.dll'; From = $engineOnly; Expect = 'ProviderContentMarker' },
     @{ Name = 'mpv license texts of earlier packages'; Add = 'licenses/mpv/Copyright.txt'; From = $null; Text = 'mpv'; Expect = 'Unexplained' },
     @{ Name = 'Unknown native binary of uncertain identity'; Add = 'helper-native.dll'; From = $synthetic; Expect = 'Unexplained' },
     @{ Name = 'Unexplained non-binary file'; Add = 'licenses/notes.txt'; From = $null; Text = 'extra'; Expect = 'Unexplained' },

@@ -138,8 +138,9 @@ function Find-PxContentMarkers {
     return @($found)
 }
 
-# Hashes of known optical-provider material available on this machine. Any stage file with one
-# of these hashes is rejected regardless of its name.
+# Hashes of known playback-engine and optical-provider material: the libmpv builds named in the
+# policy, and what is available on this machine. Any stage file with one of these hashes is
+# rejected regardless of its name.
 function Get-PxKnownProviderHashes {
     param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)]$Policy)
 
@@ -150,7 +151,12 @@ function Get-PxKnownProviderHashes {
         if (-not $known.ContainsKey($key)) { $known[$key] = $Source }
     }
 
-    foreach ($name in 'libaacs.dll', 'libbdplus.dll', 'libdvdcss-2.dll') {
+    foreach ($entry in $Policy.prohibitedContentHashes) {
+        if ($entry.sha256 -notmatch '^[0-9a-f]{64}$') { throw "Packaging policy has an invalid prohibited hash: $($entry.sha256)" }
+        Add-Known $entry.sha256 $entry.source
+    }
+
+    foreach ($name in 'libmpv-2.dll', 'libaacs.dll', 'libbdplus.dll', 'libdvdcss-2.dll') {
         $file = Join-Path $RepoRoot "native\$name"
         if (Test-Path -LiteralPath $file -PathType Leaf) { Add-Known (Get-PxSha256 $file) "bootstrapped native\$name" }
     }
@@ -164,9 +170,11 @@ function Get-PxKnownProviderHashes {
         }
     }
 
-    $configured = $env:PARALLAX_STUDIO_LIBMMBD
-    if (-not [string]::IsNullOrWhiteSpace($configured) -and (Test-Path -LiteralPath $configured -PathType Leaf)) {
-        Add-Known (Get-PxSha256 $configured) "PARALLAX_STUDIO_LIBMMBD ($configured)"
+    foreach ($variable in 'PARALLAX_STUDIO_LIBMMBD', 'PARALLAX_STUDIO_LIBMPV') {
+        $configured = [Environment]::GetEnvironmentVariable($variable)
+        if (-not [string]::IsNullOrWhiteSpace($configured) -and (Test-Path -LiteralPath $configured -PathType Leaf)) {
+            Add-Known (Get-PxSha256 $configured) "$variable ($configured)"
+        }
     }
 
     foreach ($folder in $Policy.makeMkvInstallFolders) {
@@ -461,7 +469,7 @@ function Test-PxPublicStage {
         }
         if ($kind -eq 'Native') {
             $hits = @(Find-PxContentMarkers -Path $item.FullName -Markers $markers)
-            if ($hits.Count -gt 0) { Add-Violation 'ProviderContentMarker' $rel "Native binary contains provider marker(s): $($hits -join ', ')." }
+            if ($hits.Count -gt 0) { Add-Violation 'ProviderContentMarker' $rel "Native binary contains playback-engine or provider marker(s): $($hits -join ', ')." }
         }
         else {
             if ($kind -eq 'NotPE' -and (Test-PxEmbeddedExecutable -Path $item.FullName)) {
