@@ -1,4 +1,24 @@
-# Parallax Studio v1.0-dev.5.12 Test Guide
+# Parallax Studio v1.0-dev.5.13 Test Guide
+
+## External playback engine (`PX-513`)
+
+```powershell
+$env:PARALLAX_STUDIO_LIBMPV = '<folder>\libmpv-2.dll'   # the accepted file, see README.md
+$env:PARALLAX_TEST_MEDIA    = '<folder>'                # h264_ac3_aac_subs.mkv and mpeg2_mp2.ts
+dotnet build ParallaxStudio.sln -c Release
+dotnet run --project tests/ParallaxStudio.Infrastructure.Tests -c Release -- engine
+```
+
+`EngineChecks.cs` covers refused files (missing, damaged, other architecture, other library, one changed bit), the override, no discovery beside the program, in the working directory or in `PATH`, a planted dependency, choosing an engine without a restart, the real DVD host and probe, and decoding. The decoding checks play into a hidden window and read the decoder mpv reports, so GPU rendering alone does not pass; they need a graphics card that decodes H.264. Without the engine or the films these checks print `SKIP`, which is not a pass. `EngineViewModelChecks.cs` in the Presentation suite covers the setting, its persistence and the messages.
+
+Manual check:
+
+1. Start with a new profile. The start screen must offer to choose the engine, and streaming services must open.
+2. Choose another DLL. The message must say why it is refused.
+3. Choose the accepted file. A film must play without a restart, and the choice must survive one.
+4. Switch **Video decoding** while a film plays. Picture, sound and position must continue. The log names the decoder.
+
+Upgrades: run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. Cases 5 and 6 cover legacy libmpv files.
 
 ## `1.0-dev.5.12` acceptance record (`PX-512`)
 
@@ -72,7 +92,7 @@ dotnet run --project tests/ParallaxStudio.Infrastructure.Tests -c Release -- net
 dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release
 ```
 
-The first command takes about four minutes. The `network engine:` checks run the production service with `native\libmpv-2.dll` against a scripted server on the loopback interface; without that file they print `SKIP`, which is not a pass. They need no internet access, use no certificate store and write only to a temporary folder. Optional environment variables:
+The first command takes about four minutes. The `network engine:` checks run the production service with the accepted libmpv (`PARALLAX_STUDIO_LIBMPV` or `native\libmpv-2.dll`) against a scripted server on the loopback interface; without that file they print `SKIP`, which is not a pass. They need no internet access, use no certificate store and write only to a temporary folder. Optional environment variables:
 
 - `PARALLAX_TEST_REAL_VIDEO=1` renders into a hidden window. Some pause and end behavior depends on a real video output.
 - `PARALLAX_TEST_FULL_DEADLINE=1` adds one check that waits for the full 45 seconds.
@@ -193,13 +213,13 @@ Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed
 .\packaging\Test-InstallerUninstallSafety.ps1
 ```
 
-It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in `artifacts\uninstall-safety`. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
+It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in `artifacts\uninstall-safety`. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The current version must remove unchanged libmpv copies recorded by the legacy installer, and keep a replaced copy and one that no installer recorded. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
 
 Manual installer checks (per-user install, no UAC):
 
 1. Run the installer with defaults. Confirm no UAC prompt appears and the installation folder is `%LOCALAPPDATA%\Programs\Parallax Studio`. Confirm the publisher `Typezer∅`, the version and the icon in Apps & features.
 2. Launch Parallax Studio from the Start Menu shortcut. Confirm the window title shows the version, then open and play a local video file.
-3. Confirm `dvd-host\` and `dvd-probe\` exist in the installation folder. Confirm no `libmmbd*`, `libaacs*`, `libbdplus*` or `libdvdcss*` files are present.
+3. Confirm `dvd-host\` and `dvd-probe\` exist in the installation folder. Confirm no `libmpv*`, `libmmbd*`, `libaacs*`, `libbdplus*` or `libdvdcss*` files are present.
 4. Uninstall from Apps & features. Confirm the installation folder and shortcuts are gone, and that `%LOCALAPPDATA%\ParallaxStudio` is unchanged.
 5. Reinstall. Confirm the previous settings and resume data are picked up.
 6. Extract the portable ZIP to a new folder and confirm it launches and plays a local file.
@@ -291,10 +311,7 @@ dotnet build .\ParallaxStudio.sln -c Debug
 dotnet build .\ParallaxStudio.sln -c Release
 ```
 
-Stage native playback dependencies before testing actual playback. The current
-manifest pins libmpv `20261021-git-e471496c56` and its archive SHA-256. Use the
-normal bootstrap and `scripts/Verify-NativeDependencies.ps1` to validate the
-staged files; no alternate package or manual manifest override is needed. Run
+Choose the accepted libmpv in Settings before testing actual playback. Run
 `scripts/Test-ProviderStaging.ps1 -Configuration <Debug|Release>` to confirm the
 build output carries the intended disc-decryption provider (MakeMKV LibMMBD when
 `libmmbd.staged` is present, otherwise the standard libaacs/libbdplus).

@@ -2,6 +2,25 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## v1.0-dev.5.13 External playback engine (`PX-513`)
+
+Status: candidate awaiting independent review. Integration, packaging, synchronization and publication each need separate authorization. Public release remains **BLOCKED by PX-A02** until its open questions are settled.
+
+- [x] User-supplied libmpv, chosen in Settings and shared by the application, DVD host and DVD probe
+- [x] Architecture, function and SHA-256 checks before loading; no search for libraries
+- [x] Hardware decoding with software fallback and an Automatic/Software choice
+- [x] libmpv removed from the packaging configuration, installer and bootstrap; documents corrected
+- [ ] Run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. It installs and upgrades test copies and covers the removal of legacy libmpv files, which `PX-513` was not authorized to run
+- [ ] One check with a real optical drive
+- [ ] Qualify each later libmpv version before accepting its SHA-256
+
+Open licensing questions from `PX-A02`:
+
+- [ ] **L01:** whether an Apache-2.0 application written to load a GPL libmpv has GPL obligations when it ships without it.
+- [ ] **L02:** whether, and where, Parallax Studio may link to or give instructions for a build that contains libdvdcss.
+- [ ] **L03:** codec patents. Reduced, because no codecs are shipped, but not eliminated.
+- [ ] **L04:** TMDB terms if the project ever earns money.
+
 ## v1.0-dev.5.12 Presentation (`PX-512`)
 
 Status: closed as **ACCEPT WITH LIMITS** on 2026-12-30. Gates 1 (`eb13b83`), 2 (`4c216c8`) and 3 (`2fcbdc6`) were each accepted with limits, and the owner accepted `2fcbdc6` (`PX-512-OA-2fcbdc6`). The design is recorded in `PX-512-DESIGN-c2b376c`. Integration into `main`, synchronization and publication each need separate authorization. Public release remains **BLOCKED by PX-A02**.
@@ -101,10 +120,10 @@ See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SU
 - [x] SHA-256 sidecars and `SHA256SUMS.txt`
 - [x] Release artifact verification (12 checks, optional installer round trip)
 - [x] Single `VERSION` source with consistency checks across `AppIdentity`, project files and installer metadata
-- [ ] Complete license inventory for the statically linked libraries in the bundled libmpv build and settle source-availability obligations (**required before publishing artifacts**)
+- [x] License inventory and source-availability obligations of the bundled libmpv: superseded for new packages, which do not contain it since `PX-513`. It stays open for packages up to `1.0-dev.5.12`, which contain it
 - [ ] Code signing for the installer and executables
 - [ ] Signed update manifest and in-app updater (Typezer∅ Windows release standard, as in Cadence Studio)
-- [ ] Share one runtime/libmpv between the app, DVD host and DVD probe to reduce package size
+- [ ] Share one .NET runtime between the app, DVD host and DVD probe to reduce package size
 - [ ] Reliable protected Blu-ray playback in public builds. Installer validation found that a user-installed LibMMBD was not used; on 2026-12-27 a public build did use one that was present in System32. The outcome depends on the machine, and the lookup path is not established
 
 ## Optical-media milestone — v1.0-dev.5.5.x
@@ -209,7 +228,7 @@ See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SU
 - [ ] Automated Core and Infrastructure tests
 - [ ] Long-playback, repeated-open, disc, resume, and fullscreen soak tests
 - [ ] Upgrade-safe settings schema and reproducible version stamping
-- [ ] Third-party redistribution/license review for packaged native components (exclusions enforced in v1.0-dev.5.6; libmpv static-library inventory still open)
+- [ ] Third-party redistribution/license review for packaged native components (exclusions enforced in v1.0-dev.5.6; libmpv no longer packaged since v1.0-dev.5.13)
 - [ ] Final README screenshots and user guide
 - [ ] Application updater using the Typezer∅ Windows release standard
 
@@ -333,7 +352,7 @@ This sequence does not expand existing milestones. SUP-4, UI redesign, fullscree
 - **A5 / R3-D6:** Deferred to `SUP-4`.
 - **SUP-3 F4 — provider-absent protected-playback qualification:** Deferred and unverified. This older qualification gap is distinct from the completed saved-position retention F4 shutdown-persistence coverage.
 - **P1.5:** Untested.
-- **PX-A02:** Remains a public-release blocker (bundled libmpv static-library license inventory).
+- **PX-A02:** Remains a public-release blocker. New packages no longer contain libmpv (`PX-513`); the licensing questions `L01` to `L04` are open.
 - **SUP-3 R5 owner physical-disc acceptance:** Closed with limits on 2026-12-28. R5R-D2 does not reopen it.
 - **Stable-release numeric version (release-policy decision):** `1.0.0.0` would sort below every development build, so the numeric file version of stable `1.0` must be decided before that release. No stable mapping is implemented. See `docs/PACKAGING.md`, "Version numbers".
 - **Owner-profile TMDB cache cleanup (24 files from R4 review):** Separate authorization required.

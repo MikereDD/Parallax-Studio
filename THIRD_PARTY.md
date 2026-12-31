@@ -8,22 +8,6 @@ In public builds this file is shipped as `THIRD-PARTY-NOTICES.md`, next to the `
 
 The Windows installer and portable ZIP contain the following third-party components and nothing else.
 
-### libmpv
-
-| | |
-| --- | --- |
-| File | `libmpv-2.dll`, present in the application, `dvd-host` and `dvd-probe` folders (identical copies) |
-| Version | mpv `v0.41.0-1227-ge471496c5` (mpv-player/mpv commit `e471496c56f0f49c133bd88b50aed62b845f1909`) |
-| Build | shinchiro/mpv-winbuild-cmake release `20261021`, archive `mpv-dev-x86_64-v3-20261021-git-e471496c56.7z` |
-| SHA-256 | `9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4` (pinned in `packaging/public-release-policy.json`) |
-| License texts | `licenses/mpv/Copyright.txt`, `licenses/mpv/LICENSE.GPL.txt`, `licenses/mpv/LICENSE.LGPL.txt`, taken from that mpv commit |
-| Upstream source | https://github.com/mpv-player/mpv/tree/e471496c56f0f49c133bd88b50aed62b845f1909 |
-| Build recipe | https://github.com/shinchiro/mpv-winbuild-cmake/releases/tag/20261021 |
-
-According to upstream mpv's `Copyright` file, mpv as a whole is licensed under GPLv2 or later by default, and under LGPLv2.1 or later only when built without GPL-only files. This binary is a third-party build that also statically links further libraries (for example FFmpeg, libbluray, libdvdnav, libjpeg-turbo and libssh), each under its own license.
-
-A complete per-library license inventory for this build, and how the related source-availability obligations will be met, is an **open item that must be resolved before public distribution**. It is tracked in `ROADMAP.md`.
-
 ### .NET runtime and WPF
 
 The application, DVD host and DVD probe are self-contained. Each includes the Microsoft .NET 10 runtime, and the application also includes WPF. Every runtime file is verified byte-for-byte against the Microsoft runtime pack during packaging.
@@ -45,6 +29,26 @@ The application folder contains the SDK files that host user-configured streamin
 
 The Microsoft Edge WebView2 Runtime itself is a Windows component. It is not bundled, downloaded or installed.
 
+## Supplied by the user: libmpv
+
+Parallax Studio plays media with libmpv but does not include, download or install it. The user chooses the file in Settings.
+
+| | |
+| --- | --- |
+| Accepted file | `libmpv-2.dll` from the official mpv 0.42.0 GPL build for Windows x64 |
+| SHA-256 | `59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10` |
+| License of that build | GPL version 3 or later, as reported by the build itself |
+| Contains | FFmpeg, libbluray, libdvdnav, libdvdcss and other libraries, each under its own license |
+
+Parallax Studio packages up to `1.0-dev.5.12` contained another build of libmpv, which also contained libdvdcss code; earlier versions of this file did not say so.
+
+Open questions, which this file does not answer:
+
+- **L01:** whether an Apache-2.0 application written to load a GPL libmpv has GPL obligations when it ships without it.
+- **L02:** whether, and where, Parallax Studio may link to or give instructions for a build that contains libdvdcss.
+- **L03:** codec patents. Reduced, because no codecs are shipped, but not eliminated.
+- **L04:** TMDB terms if the project ever earns money.
+
 ## Not included in public builds
 
 The public installer and portable ZIP do **not** include, download or install any of the following. The packaging gate rejects them by name, by known hash and by content marker (see `docs/PACKAGING.md`).
@@ -53,11 +57,11 @@ The public installer and portable ZIP do **not** include, download or install an
 | --- | --- |
 | MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | External application installed by the user; detected at runtime |
 | libaacs, libbdplus | Development bootstrap only |
-| libdvdcss | Development bootstrap only; users who need CSS-protected DVD playback supply `libdvdcss-2.dll` themselves |
+| libdvdcss | Not included. The optional development bootstrap can stage `libdvdcss-2.dll`, but the accepted libmpv contains its own copy and does not use it |
 
 ## Development bootstrap
 
-The pinned dependency manifest is `native-dependencies.json`. It describes libmpv, libaacs, libbdplus and libdvdcss. Bootstrap downloads are verified and staged for local development use only.
+The pinned dependency manifest is `native-dependencies.json`. It describes libaacs, libbdplus and libdvdcss. Bootstrap downloads are verified and staged for local development use only.
 
 ## MakeMKV / LibMMBD
 

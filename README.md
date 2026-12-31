@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.12-2d2d2d" alt="version 1.0-dev.5.12">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.13-2d2d2d" alt="version 1.0-dev.5.13">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -66,16 +66,29 @@ Windows builds are distributed in two forms, both self-contained (no separate .N
 
 Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, configured streaming services (`services.json` and isolated browser profiles including saved sign-ins under `services\`), cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
 
-Public builds bundle **libmpv** and the Microsoft Edge WebView2 SDK files. Streaming services also need the Microsoft Edge WebView2 Runtime, which Windows 11 includes. The packages do **not** include, download or install MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Local files and unencrypted discs need none of them. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
+### Playback engine
+
+Since `1.0-dev.5.13`, Parallax Studio does **not** include libmpv, which plays local files, discs and network streams. You supply it once:
+
+1. Obtain `libmpv-2.dll` from the official **mpv 0.42.0 GPL** build for **Windows x64**. Its SHA-256 is `59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10`.
+2. Keep it in a folder of your choice.
+3. In Parallax Studio, open **Settings**, **Playback engine**, and choose the file.
+
+Only this exact file is accepted. The application, the DVD host and the DVD probe check it before every use and never search for another one. Parallax Studio does not download it. `PARALLAX_STUDIO_LIBMPV` can name the file instead of the setting; it goes through the same checks. Streaming services, settings and disc information work without an engine.
+
+**Video decoding** in Settings is **Automatic** (graphics hardware when possible, otherwise software) or **Software**. DVD video is decoded in software in both cases.
+
+Public builds contain the Microsoft Edge WebView2 SDK files. Streaming services also need the Microsoft Edge WebView2 Runtime, which Windows 11 includes. The packages do **not** include, download or install libmpv, MakeMKV/LibMMBD, libaacs, libbdplus or libdvdcss. Protected discs may need components you supply yourself; see [RELEASE-NOTES.md](RELEASE-NOTES.md). The packaging process and its contamination checks are documented in [docs/PACKAGING.md](docs/PACKAGING.md).
 
 ## Requirements
 
 To build from source:
 
 
-- Windows 10 or Windows 11, x64; the pinned libmpv package targets **x86-64-v3** CPUs
+- Windows 10 or Windows 11, x64
+- the playback engine described above, for playback and for the engine tests
 - .NET 10 SDK
-- 7-Zip for native dependency bootstrap
+- 7-Zip for the optional native dependency bootstrap
 - a DVD/Blu-ray optical drive for disc playback
 - optional: **MakeMKV installed locally** for the development-build protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery (never bundled)
 
@@ -89,7 +102,7 @@ The normal development command is:
 .\build.ps1 -Bootstrap -InstallBootstrapTools -Run
 ```
 
-The bootstrap reads `native-dependencies.json` and stages the native runtime files. The pinned libmpv archive and libdvdcss package are checked against manifest SHA-256 values before extraction. Installed output hashes are recorded in `native-dependencies.lock.json` and verified by `scripts/Verify-NativeDependencies.ps1`. Optional dependency failures are reported separately from the required libmpv runtime. Normal builds can reuse the staged files without downloading them again.
+The bootstrap reads `native-dependencies.json` and stages optional disc libraries. It does not download libmpv. The libdvdcss package is checked against its manifest SHA-256 before extraction. Installed output hashes are recorded in `native-dependencies.lock.json` and verified by `scripts/Verify-NativeDependencies.ps1`. A missing optional library is reported and does not stop the build. Normal builds can reuse the staged files without downloading them again.
 
 To build without bootstrapping:
 
@@ -105,7 +118,7 @@ dotnet build .\ParallaxStudio.sln -c Debug
 dotnet run --project .\src\ParallaxStudio.App\ParallaxStudio.App.csproj
 ```
 
-Stage native dependencies before using the direct CLI path; compilation alone does not download the playback engine. The direct CLI path also does not stage the isolated DVD playback host or the DvdProbe utility beside the app output — `build.ps1` copies them into `dvd-host\` and `dvd-probe\` under the app output, so DVD title mapping and isolated DVD playback require the `build.ps1` path (or an equivalent manual copy). When those components are missing, DVD features fail with an explicit missing-component error rather than silently misbehaving. To check the staged native files explicitly:
+The direct CLI path does not stage the isolated DVD playback host or the DvdProbe utility beside the app output — `build.ps1` copies them into `dvd-host\` and `dvd-probe\` under the app output, so DVD title mapping and isolated DVD playback require the `build.ps1` path (or an equivalent manual copy). When those components are missing, DVD features fail with an explicit missing-component error rather than silently misbehaving. To check the staged native files explicitly:
 
 ```powershell
 .\scripts\Verify-NativeDependencies.ps1
@@ -119,10 +132,10 @@ Parallax Studio deliberately keeps third-party native runtime handling explicit.
 
 | Component | Role | Source/handling |
 |---|---|---|
-| `libmpv-2.dll` | Core playback engine | Pinned bootstrap dependency |
+| `libmpv-2.dll` | Core playback engine | Supplied by the user, see [Playback engine](#playback-engine) |
 | `libaacs.dll` | Standard AACS fallback | Optional pinned bootstrap dependency |
 | `libbdplus.dll` | Standard BD+ fallback | Optional pinned bootstrap dependency |
-| `libdvdcss-2.dll` | CSS-protected DVD support | Pinned libdvdcss 1.5.0 package |
+| `libdvdcss-2.dll` | CSS DVD library | Optional pinned libdvdcss 1.5.0 package. The accepted libmpv contains its own copy of libdvdcss and does not use this file |
 | MakeMKV `libmmbd64.dll` | Protected Blu-ray compatibility provider (staged in **development builds only**) | `build.ps1` stages it from the user's local MakeMKV installation; never bundled or staged by the public installer/portable package. Whether a public build can use an installed copy depends on the machine |
 | MakeMKV CLI (`makemkvcon64.exe` / `makemkvcon.exe`) | Blu-ray/DVD title discovery metadata | Detected from the user's local MakeMKV installation |
 
@@ -155,7 +168,7 @@ Unprotected Blu-rays play in every build and never require MakeMKV or `KEYDB.cfg
 
 ### DVD
 
-DVD playback uses libmpv/libdvdnav with pinned `libdvdcss-2.dll` support for CSS-protected media. DVD playback is intentionally isolated in `ParallaxStudio.DvdPlaybackHost.exe` and controlled from the main application through a private named pipe. This process boundary prevents a native DVD backend failure from taking down the Parallax Studio UI.
+DVD playback uses libmpv/libdvdnav. Protected DVDs are not qualified and not promised. DVD playback is intentionally isolated in `ParallaxStudio.DvdPlaybackHost.exe` and controlled from the main application through a private named pipe. This process boundary prevents a native DVD backend failure from taking down the Parallax Studio UI.
 
 MakeMKV and libdvdnav do not always number DVD titles the same way. Parallax probes the full libdvdnav edition table and maps discovered MakeMKV entries by runtime. Uncertain entries are rejected instead of silently playing the wrong program. Title discovery and reconciliation may take several seconds; the shell keeps source/title context visible while navigation and stream metadata become available.
 

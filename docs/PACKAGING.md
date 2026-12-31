@@ -61,7 +61,7 @@ The installer does not compare version numbers: an upgrade replaces the installe
 
 ## Building the release
 
-Requirements: .NET 10 SDK, Inno Setup 6.4 or newer, PowerShell 7.2 or newer, and the bootstrapped pinned `native\libmpv-2.dll` (`.\build.ps1 -Bootstrap`).
+Requirements: .NET 10 SDK, Inno Setup 6.4 or newer and PowerShell 7.2 or newer. libmpv is not needed.
 
 ```powershell
 # From a clean, committed working tree:
@@ -89,7 +89,7 @@ Nothing in this flow tags, uploads or publishes a release.
 ## Flow
 
 ```text
-committed source ──snapshot──▶ artifacts\package\<v>\source   (native\ holds only pinned libmpv)
+committed source ──snapshot──▶ artifacts\package\<v>\source   (no native\ folder)
                  ──publish───▶ artifacts\package\<v>\publish   (self-contained, win-x64, per component)
                  ──allowlist─▶ artifacts\package\<v>\stage     (verified public stage)
                  ──gate──────▶ approved / REFUSED
@@ -100,9 +100,7 @@ stage ──▶ installer      (gate re-run, stage digest recorded in installer-
 
 ### 1. Source snapshot
 
-The tracked files at `HEAD` are copied into `artifacts\package\<version>\source`. Nothing under `native\` is copied from the working tree. Only `libmpv-2.dll` is placed there, and only after its SHA-256 matches the value pinned in `packaging\public-release-policy.json`.
-
-Because the snapshot's `native\` folder contains no other files, the project `Content` globs that pick up optional providers during development builds have nothing to copy.
+The tracked files at `HEAD` are copied into `artifacts\package\<version>\source`. Nothing under `native\` is copied, so the project `Content` globs that pick up optional libraries during development builds have nothing to copy.
 
 ### 2. Isolated publish
 
@@ -115,17 +113,16 @@ Each component's files are copied into the stage only if they are explained by o
 - **Its published `deps.json`.** Runtime-pack assets are additionally matched byte-for-byte (SHA-256) against the restored Microsoft runtime pack.
 - **Runtime-pack satellite resources.** A `<culture>\X.resources.dll` file is allowed only for runtime-pack assemblies the component ships, and only with bytes identical to the pack.
 - **The component's own apphost, `deps.json` and `runtimeconfig.json`.**
-- **Pinned bundled native libraries.** Today this is `libmpv-2.dll` only.
 
 Root documents and license files come from the policy. `release-manifest.json` is generated without timestamps.
 
 Stage layout:
 
 ```text
-ParallaxStudio.App.exe, .NET runtime, WPF, WebView2 SDK files, libmpv-2.dll
-dvd-host\   ParallaxStudio.DvdPlaybackHost.exe, .NET runtime, libmpv-2.dll
-dvd-probe\  ParallaxStudio.DvdProbe.exe, .NET runtime, libmpv-2.dll
-licenses\   mpv, dotnet-runtime, dotnet-wpf, webview2
+ParallaxStudio.App.exe, .NET runtime, WPF, WebView2 SDK files
+dvd-host\   ParallaxStudio.DvdPlaybackHost.exe, .NET runtime
+dvd-probe\  ParallaxStudio.DvdProbe.exe, .NET runtime
+licenses\   dotnet-runtime, dotnet-wpf, webview2
 LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, release-manifest.json
 ```
 
@@ -135,11 +132,10 @@ LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, relea
 
 | Rule | Meaning |
 | --- | --- |
-| `ProhibitedFileName` | `libmmbd.staged`, `libmmbd64.dll`, `libmmbd.dll`, `libaacs.dll`, `libaacs.standard.dll`, `libbdplus.dll`, `libbdplus.standard.dll`, `libdvdcss-2.dll`, `libdvdcss.dll`, MakeMKV executables, `KEYDB.cfg` (case-insensitive, any folder) |
-| `ProhibitedNamePattern` | `*mmbd*`, `*makemkv*`, `*dvdcss*`, `*aacs*`, `*bdplus*`, `*.staged`, `*.pdb` |
+| `ProhibitedFileName` | `libmpv-2.dll`, `mpv-2.dll`, `libmmbd.staged`, `libmmbd64.dll`, `libmmbd.dll`, `libaacs.dll`, `libaacs.standard.dll`, `libbdplus.dll`, `libbdplus.standard.dll`, `libdvdcss-2.dll`, `libdvdcss.dll`, MakeMKV executables, `KEYDB.cfg` (case-insensitive, any folder) |
+| `ProhibitedNamePattern` | `*libmpv*`, `*mmbd*`, `*makemkv*`, `*dvdcss*`, `*aacs*`, `*bdplus*`, `*.staged`, `*.pdb` |
 | `KnownProviderContent` | The file's SHA-256 matches known provider material on the build machine, whatever its name |
-| `ProviderContentMarker` | A native binary (other than the pinned libmpv) contains `libmmbd`, `MakeMKV`, `makemkv`, `GuinpinSoft`, `dvdcss_open`, `aacs_open` or `bdplus_init` (ASCII or UTF-16) |
-| `PinnedHashMismatch` | A bundled native library does not match its pinned SHA-256 |
+| `ProviderContentMarker` | A native binary contains `libmmbd`, `MakeMKV`, `makemkv`, `GuinpinSoft`, `dvdcss_open`, `aacs_open` or `bdplus_init` (ASCII or UTF-16) |
 | `RuntimePackHashMismatch` | A runtime file differs from the Microsoft runtime pack |
 | `IdentityMismatch` | A Parallax-built file (assembly, launcher, `deps.json`, `runtimeconfig.json`), document, license/notice or the release manifest differs from the identity recorded in `build-identity.json` |
 | `UnpinnedFile` | A declared file has no recorded identity, so it cannot be proven to be the expected file |
@@ -158,11 +154,11 @@ The **known provider content** reference set is rebuilt on every gate run from:
 - the bootstrapped `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll`;
 - `native-dependencies.lock.json`.
 
-**Build identity.** When the stage is composed, `Publish-ParallaxStudio.ps1` writes `artifacts\package\<version>\build-identity.json`. It records the SHA-256 of every Parallax-built file, taken from the controlled publish output, and of every document, license and notice, taken from its approved source, plus the generated release manifest. Each staged copy is checked to be byte-identical to its source when the record is written. The gate then requires every non-runtime-pack, non-libmpv file to match this record. Together with the runtime-pack and pinned-libmpv checks, every staged file is proven to be the expected file, not just the right kind of file. This detects changes made to the stage after publishing; it does not defend against tampering with the build record itself.
+**Build identity.** When the stage is composed, `Publish-ParallaxStudio.ps1` writes `artifacts\package\<version>\build-identity.json`. It records the SHA-256 of every Parallax-built file, taken from the controlled publish output, and of every document, license and notice, taken from its approved source, plus the generated release manifest. Each staged copy is checked to be byte-identical to its source when the record is written. The gate then requires every non-runtime-pack file to match this record. Together with the runtime-pack check, every staged file is proven to be the expected file, not just the right kind of file. This detects changes made to the stage after publishing; it does not defend against tampering with the build record itself.
 
 The gate runs when the stage is created and again inside the ZIP and installer builders. A stage altered after publishing is therefore refused at packaging time. If a file's identity cannot be established, the package build fails rather than including it.
 
-`libmpv-2.dll` contains libbluray's dynamic-load references (`aacs_open`, `bdplus_init`, `libmmbd`), so it is exempt from the content-marker scan. That exemption applies only while its bytes match the pinned SHA-256.
+libmpv contains libbluray's dynamic-load references (`aacs_open`, `bdplus_init`, `libmmbd`), so the content markers also find a renamed copy of it.
 
 ### 5. Portable ZIP
 
@@ -172,7 +168,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 
 ### 6. Installer
 
-`installer\ParallaxStudio.iss` installs the verified stage. The stage contains three byte-identical copies of the pinned libmpv, so Setup stores one copy and installs it into the application, `dvd-host` and `dvd-probe` folders.
+`installer\ParallaxStudio.iss` installs the verified stage.
 
 `installer-build.json` records the installer hash and a digest of the stage manifest it was compiled from.
 
@@ -183,6 +179,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 | Shortcuts | Start Menu **Parallax Studio** and **Release Notes**; optional desktop shortcut (unchecked by default) |
 | Apps & features | Name, version, publisher and icon, with a working uninstaller |
 | Upgrade | A stable `AppId` makes newer installers upgrade in place |
+| Legacy libmpv | Versions up to `1.0-dev.5.12` installed `libmpv-2.dll` in three folders and mpv license texts. An upgrade deletes such a file only if both hold: the uninstall log of the previous Setup, registered under this `AppId` for exactly this folder, records its path, and its SHA-256 is one that was shipped. The log is read before it is replaced. In every other case, including an unreadable or unknown log format, the file stays. A file that stays is not loaded by Parallax Studio unless the user chooses it and it passes the engine checks |
 | Uninstall | Removes only what Setup installed and recorded in its uninstall log, then each installer-owned folder (generated from the stage into a `[Dirs]` section) once it is empty. Upgrades replace the previous uninstall log (`UninstallLogMode=overwrite`), so the recursive folder deletion recorded by installers before `5f74133` does not survive an upgrade (PX-A01-U1). Files that Setup did not install survive, including files in a custom or shared destination. **Keeps `%LOCALAPPDATA%\ParallaxStudio`** |
 | Destination guard | A destination equal to, inside, or a parent of `%LOCALAPPDATA%\ParallaxStudio` is refused before anything is installed or registered, both in the wizard and for silent `/DIR=` installs |
 | Wizard | Inno Setup `modern dark` style, consistent with the suite's Dark Monochrome theme |
@@ -192,7 +189,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 `Test-ReleaseArtifacts.ps1` records a PASS/FAIL ledger in `artifacts\package\<version>\release-verification.json`:
 
 1. the public stage contains only approved files;
-2. `libmpv-2.dll` is present with the pinned SHA-256 in all three component folders;
+2. no libmpv and no mpv license texts are in the package;
 3. the DVD playback host is present;
 4. the DVD safety probe is present;
 5. prohibited provider libraries are absent from the stage and the ZIP;
@@ -214,19 +211,19 @@ It then runs `New-PortableRelease.ps1` and `New-Installer.ps1` against a contami
 
 - Parallax Studio, `ParallaxStudio.DvdPlaybackHost` and `ParallaxStudio.DvdProbe`
 - the .NET 10 runtime and WPF (self-contained)
-- `libmpv-2.dll` (mpv `v0.41.0-1227-ge471496c5`, shinchiro/mpv-winbuild-cmake `20261021`)
 - the Microsoft Edge WebView2 SDK files (`Microsoft.Web.WebView2` `1.0.4370.26`): `WebView2Loader.dll` and the managed `Microsoft.Web.WebView2.*` assemblies, beside the application only. The gate requires them and their license
 
 **Not bundled, downloaded or installed:**
 
 | Component | Notes |
 | --- | --- |
+| libmpv | The playback engine, supplied by the user and chosen in Settings (see `README.md`). Only the qualified file is accepted |
 | MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD`. Title discovery works; protected Blu-ray playback does **not** currently work in public builds, because libbluray does not load LibMMBD without the development-only staged aliases (see `OPTICAL_MEDIA.md`). |
 | Microsoft Edge WebView2 Runtime | A Windows component. Without it, streaming services show an explanation with a download link, and everything else works |
 | libaacs, libbdplus | Not used by the public build |
-| libdvdcss | CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe` |
+| libdvdcss | Not used as a separate file: the accepted libmpv contains it. The libmpv in packages up to `1.0-dev.5.12` contained it too, which this document did not say |
 
-Local files and unencrypted discs need none of these. The optical playback architecture itself is unchanged.
+Local files and unencrypted discs need only libmpv. The optical playback architecture itself is unchanged.
 
 ## User data
 
@@ -237,14 +234,14 @@ The portable build uses the same folder. Delete it manually for a completely cle
 ## Licensing notes
 
 - Parallax Studio is licensed under Apache-2.0 (`LICENSE.txt`).
-- The bundled libmpv is a third-party build. Upstream mpv's `Copyright`, `LICENSE.GPL` and `LICENSE.LGPL`, taken from the exact mpv commit, are shipped in `licenses\mpv`.
+- libmpv is not part of the packages, so they carry no mpv license texts. `THIRD-PARTY-NOTICES.md` describes the file the user supplies.
 - .NET runtime notices are copied from the runtime pack used by the publish. WPF notices are in `licenses\dotnet-wpf`.
 - The WebView2 SDK license and its third-party notice are in `licenses\webview2`, copied from the NuGet package used by the build.
 
-The license review of the libmpv build's statically linked libraries, and the matching source-availability obligations, are an **open release prerequisite** (see `ROADMAP.md`). This document does not claim that review is complete.
+The licensing questions `L01` to `L04` from `PX-A02` are an **open release prerequisite** (see `ROADMAP.md`). This document does not answer them. Parallax Studio must not bundle, mirror or download the engine, or the basis of this approach changes.
 
 ## Not yet implemented
 
 - A signed update manifest and in-app updater (Cadence Studio's model) is a future milestone.
 - Code signing of the installer and executables.
-- Each of the three components carries its own self-contained runtime and libmpv copy. The installer stores libmpv once; the ZIP contains all three copies.
+- Each of the three components carries its own self-contained runtime.

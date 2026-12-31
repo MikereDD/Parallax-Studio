@@ -1,3 +1,17 @@
+## 1.0-dev.5.13 — External playback engine
+
+`PX-513`, development candidate awaiting independent review. Not packaged or released.
+
+- **libmpv is supplied by the user.** Settings has a **Playback engine** section to choose the file. The start screen offers the same when none is chosen. The location is saved, and a refused file never replaces a working one
+- only `libmpv-2.dll` from the official mpv 0.42.0 GPL build for Windows x64 is accepted (qualified in `PX-A02`). Architecture, the 18 functions Parallax uses and the SHA-256 are checked before loading, and the file cannot be changed between the check and loading
+- the application, the DVD host and the DVD probe use the same file and the same checks. Nothing is searched for any more: not beside the program, in the working directory or in `PATH`. Libraries that libmpv needs are taken only from the Windows folder. `PARALLAX_STUDIO_LIBMPV` still overrides the setting, with the same checks
+- clear messages when the engine is not chosen, missing, damaged, for another architecture, incompatible, changed or another version. Streaming services, settings and disc information work without it. Choosing an engine takes effect without a restart
+- **hardware video decoding.** Up to now mpv decoded in software only. **Automatic**, the default, uses `hwdec=auto-safe` and falls back to software; **Software** turns it off. A change applies during playback. The log names the decoder in use. DVD video stays in software, because mpv does not decode MPEG-2 in hardware by default
+- packages no longer contain libmpv or its license texts, and the gate refuses them. The development bootstrap no longer downloads libmpv
+- an upgrade removes the libmpv copies and mpv license texts of earlier versions only if the previous Setup recorded them as its own and they are unchanged. This part of Setup was compiled but has not been run
+- corrected documents: the libmpv in earlier packages contained libdvdcss, although the documents said it did not
+- settings move to version 8. All choices are kept, and the previous file is kept once
+
 ## 1.0-dev.5.12 — Presentation
 
 `PX-512`, closed as **ACCEPT WITH LIMITS**. All three gates were reviewed independently, and the owner accepted Blu-ray, DVD, local films, the introduction card, the Mini Player and three streaming services on a development build. This is the first packaged version since `1.0-dev.5.10`, so its packages also bring the streaming services of `1.0-dev.5.11`. Public release remains **BLOCKED by PX-A02**. Known limitations are listed in `RELEASE-NOTES.md` and `ROADMAP.md`.

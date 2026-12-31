@@ -97,7 +97,7 @@ A successful file load is not proof of clean playback either. Earlier sessions l
 
 ## DVD path
 
-DVD playback uses libmpv/libdvdnav and the pinned x64 `libdvdcss-2.dll` package for CSS-protected discs.
+DVD playback uses libmpv/libdvdnav. The user-supplied libmpv contains libdvdcss; a separate `libdvdcss-2.dll` is not used. Protected discs are not qualified and not promised. The application passes the chosen libmpv to the DVD host and the DVD probe, and both check it again before loading.
 
 Earlier in-process DVD tests exposed native failures capable of terminating the WPF application. The production direction therefore isolates DVD playback in a dedicated child process:
 
@@ -161,7 +161,7 @@ Useful messages include the detected disc-decryption provider, native library pa
 
 The Parallax Studio source repository does not fetch MakeMKV. MakeMKV is an external application that the user installs. Local development builds may copy files from that installation into their local build output.
 
-Public packaging never uses that output. The public installer and portable ZIP bundle libmpv only. They exclude MakeMKV, LibMMBD, libaacs, libbdplus and libdvdcss, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)).
+Public packaging never uses that output. The public installer and portable ZIP exclude libmpv, which the user supplies, as well as MakeMKV, LibMMBD, libaacs, libbdplus and libdvdcss, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)).
 
 Public builds run the same provider inspection. `MpvPlaybackService` detects a user-installed MakeMKV `libmmbd64.dll`, or `PARALLAX_STUDIO_LIBMMBD`, and sets `LIBAACS_PATH`/`LIBBDPLUS_PATH` to it when it is statically compatible. Parallax does not load a provider itself and does not change the DLL search path.
 
@@ -172,4 +172,4 @@ Public builds run the same provider inspection. `MpvPlaybackService` detects a u
 
 This shows that libbluray can use a provider it finds outside the application folder. How the file was found, and what installed it, has not been established, and it should not be expected on other machines. The runtime observation reports what was actually loaded. A public build that supports protected discs reliably still requires a provider-loading change that does not redistribute LibMMBD; this is tracked in `ROADMAP.md`.
 
-CSS-protected DVDs need a user-supplied `libdvdcss-2.dll` beside `dvd-host\ParallaxStudio.DvdPlaybackHost.exe`. Protected-disc playback was not re-validated as part of the packaging milestone.
+Protected DVD playback was not validated for the packages.

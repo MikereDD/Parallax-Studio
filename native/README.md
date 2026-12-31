@@ -8,12 +8,13 @@ Run:
 .\build.ps1 -Bootstrap -InstallBootstrapTools -Run
 ```
 
-The bootstrap reads `native-dependencies.json`, verifies downloaded artifacts, and stages the pinned x64 runtime set used by the build:
+The bootstrap reads `native-dependencies.json`, verifies downloaded artifacts, and stages optional disc libraries for development builds:
 
-- `libmpv-2.dll` — required playback backend
 - `libaacs.dll` — optional standard AACS provider
 - `libbdplus.dll` — optional standard BD+ provider
 - `libdvdcss-2.dll` — optional CSS DVD provider; currently pinned to libdvdcss 1.5.0
+
+libmpv is not among them. It is supplied by the user and chosen in Settings (see `../README.md`). Builds do not copy a `libmpv-2.dll` from this folder; the engine tests use it if it is the accepted file.
 
 No AACS keys are included or downloaded by Parallax Studio.
 
@@ -25,6 +26,6 @@ For the local protected Blu-ray path the build keeps standard providers as `liba
 
 The source tree therefore remains free of MakeMKV binaries.
 
-Public packaging (`packaging/New-Release.ps1`) copies only the pinned `libmpv-2.dll` from this folder into an isolated source snapshot, after verifying its SHA-256. `libaacs.dll`, `libbdplus.dll` and `libdvdcss-2.dll` stay development-only and are rejected by the public-stage gate. See `../docs/PACKAGING.md`.
+Public packaging (`packaging/New-Release.ps1`) copies nothing from this folder. libmpv, `libaacs.dll`, `libbdplus.dll` and `libdvdcss-2.dll` are rejected by the public-stage gate. See `../docs/PACKAGING.md`.
 
 See `../docs/OPTICAL_MEDIA.md` and `../THIRD_PARTY.md` for the full boundary.

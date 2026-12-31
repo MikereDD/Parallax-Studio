@@ -32,12 +32,14 @@ Infrastructure owns machine-facing implementations:
 - atomic JSON settings and resume storage;
 - application logging;
 - optical-drive discovery and disc classification;
-- dynamic loading and control of `libmpv-2.dll`;
+- checking, loading and control of the user-supplied `libmpv-2.dll`;
 - MakeMKV-assisted title discovery;
 - Blu-ray/DVD mapping, native-library diagnostics, and disc-provider selection;
 - the client side of the isolated DVD playback host.
 
 The libmpv adapter accepts a native child-window handle through the Core interface. It does not know about WPF or `HwndHost`.
+
+`MpvEngineFile` is the only place that decides which libmpv is used. It takes the location from `PARALLAX_STUDIO_LIBMPV` or, without it, from the settings, and never searches. It checks the architecture, the functions `LibMpvLibrary` binds and the SHA-256, and keeps the file locked until it is loaded. `LibMpvLibrary` loads it with its dependencies restricted to the Windows system folder. The application hands the path of its loaded engine to the DVD host and the DVD probe as an argument, and each of them repeats the check.
 
 ### ParallaxStudio.App
 
