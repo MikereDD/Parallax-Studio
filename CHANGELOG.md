@@ -1,6 +1,28 @@
-## Unreleased — Dependency boundary and compliance corrections
+## 1.0-dev.5.16 — Framework-dependent packages
 
-`PX-516`, candidate for independent review. The version is still `1.0-dev.5.15`, and nothing was packaged. Public release remains **BLOCKED**; see `docs/COMPLIANCE.md`.
+`PX-517`, candidate for independent review. Also the first package with the corrections of `PX-516` below. Not signed. Public release remains **BLOCKED**; `L02` and `L05` are open. See `docs/COMPLIANCE.md`.
+
+Packages:
+
+- **the .NET runtime is no longer included.** The installer and the portable ZIP need the Microsoft .NET 10 Desktop Runtime (x64), which the user installs. None of the six Microsoft files of `L06` is distributed any more
+- the portable ZIP is now named `...-framework-dependent-portable.zip`
+- the gate refuses every .NET runtime file by name, checksum and version information, and every self-contained component
+
+Installer:
+
+- checks for a usable runtime with its real files, not only registry entries. Without it, Setup explains what to install and changes nothing. `/ALLOWMISSINGRUNTIME` permits a first installation only
+- upgrading removes the runtime files that an earlier Setup recorded and that are unchanged. Changed and added files stay. The complete plan is checked first, and Setup refuses without any change when a native runtime file would have to stay or a file is in use
+- an interrupted upgrade is finished by running Setup again. Cancelling during the installation is disabled
+
+Tests:
+
+- the scripts no longer use the system's temporary folder, and a work folder that cannot be removed no longer hides the result (`F-REV-516-04`)
+
+Under `src`, only version numbers changed.
+
+## Dependency boundary and compliance corrections (`PX-516`)
+
+Integrated at `e2582c8` without a version change, and first packaged with `1.0-dev.5.16`. Public release remains **BLOCKED**; see `docs/COMPLIANCE.md`.
 
 Build:
 

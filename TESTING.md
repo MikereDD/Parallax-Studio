@@ -1,4 +1,19 @@
-# Parallax Studio v1.0-dev.5.15 Test Guide
+# Parallax Studio v1.0-dev.5.16 Test Guide
+
+## Framework-dependent packages (`PX-517`)
+
+```powershell
+.\packaging\Test-VersionMapping.ps1
+.\packaging\Test-GateDetection.ps1
+.\packaging\Test-InstallerUninstallSafety.ps1
+.\scripts\Test-UserManagedLibraries.ps1
+$env:PARALLAX_STUDIO_LIBMPV = '<folder>\libmpv-2.dll'   # optional: the accepted file, used as a contamination sample
+.\packaging\New-Release.ps1
+```
+
+Under `src`, only version numbers changed. The real packages are checked in an offline Windows Sandbox, which has no .NET at first: refusal without the runtime, fresh installation, upgrades from the real `1.0-dev.5.12` and `1.0-dev.5.15`, the return to `1.0-dev.5.15`, and the portable package. Microsoft's runtime installer is used in the Sandbox only. Results are recorded in `PX-517-IMPLEMENTATION-e2582c8`.
+
+The three test scripts use work folders under `artifacts`, no longer the system's temporary folder, which can forbid deletion (`F-REV-516-04`).
 
 ## Private development package (`PX-515`)
 
@@ -10,7 +25,7 @@ $env:PARALLAX_STUDIO_LIBMPV = '<folder>\libmpv-2.dll'   # optional: the accepted
 .\packaging\New-Release.ps1
 ```
 
-`src` differs from `1.0-dev.5.14` only in version numbers, so its test results stay valid. Fresh installation, the upgrade from the real `1.0-dev.5.12` package, the return to it, and the portable package are checked in an offline Windows Sandbox. Results are recorded in `PX-515-IMPLEMENTATION-016c3f9`.
+`src` of `1.0-dev.5.15` differs from `1.0-dev.5.14` only in version numbers, so its test results stay valid. Fresh installation, the upgrade from the real `1.0-dev.5.12` package, the return to it, and the portable package are checked in an offline Windows Sandbox. Results are recorded in `PX-515-IMPLEMENTATION-016c3f9`.
 
 ## `1.0-dev.5.14` acceptance record (`PX-514`)
 
@@ -263,16 +278,16 @@ Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed
 .\packaging\Test-InstallerUninstallSafety.ps1
 ```
 
-It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in a new folder `artifacts\uninstall-safety-<time>-<process>`, or the one given with `-WorkDir`. An existing folder is refused. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The current version must remove unchanged libmpv copies recorded by the legacy installer, and keep a replaced copy and one that no installer recorded. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. Two cases upgrade from the `1.0-dev.5.12` script with prepared uninstall logs (`F-515-01`): recorded files must go when every path is split between two blocks, and files must stay when the log names another path, is damaged or is cut short. Added files, including a `libdvdcss-2.dll`, must stay in all of them. During the test a Start Menu group named `Parallax Studio Uninstall Safety Test` appears briefly. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
+It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in a new folder `artifacts\uninstall-safety-<time>-<process>`, or the one given with `-WorkDir`. An existing folder is refused. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The current version must remove unchanged libmpv copies recorded by the legacy installer, and keep a replaced copy and one that no installer recorded. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. Two cases upgrade from the `1.0-dev.5.12` script with prepared uninstall logs (`F-515-01`): recorded files must go when every path is split between two blocks, and files must stay when the log names another path, is damaged or is cut short. Added files, including a `libdvdcss-2.dll`, must stay in all of them. Further cases upgrade from the `1.0-dev.5.15` script with synthetic runtime files (`PX-517`): migration, refusals without any change, missing and incomplete runtimes, Setup stopped by force during removal and during copying, and the return to the self-contained version. During the test a Start Menu group named `Parallax Studio Uninstall Safety Test` appears briefly. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
 
-Manual installer checks (per-user install, no UAC):
+Manual installer checks (per-user install, no UAC; the .NET 10 Desktop Runtime x64 is installed):
 
 1. Run the installer with defaults. Confirm no UAC prompt appears and the installation folder is `%LOCALAPPDATA%\Programs\Parallax Studio`. Confirm the publisher `Typezer∅`, the version and the icon in Apps & features.
 2. Launch Parallax Studio from the Start Menu shortcut. Confirm the window title shows the version, then open and play a local video file.
 3. Confirm `dvd-host\` and `dvd-probe\` exist in the installation folder. Confirm no `libmpv*`, `libmmbd*`, `libaacs*`, `libbdplus*` or `libdvdcss*` files are present.
 4. Uninstall from Apps & features. Confirm the installation folder and shortcuts are gone, and that `%LOCALAPPDATA%\ParallaxStudio` is unchanged.
 5. Reinstall. Confirm the previous settings and resume data are picked up.
-6. Extract the portable ZIP to a new folder and confirm it launches and plays a local file.
+6. Extract the portable ZIP to a new, empty folder and confirm it launches and plays a local file.
 
 
 ## Build/runtime sanity

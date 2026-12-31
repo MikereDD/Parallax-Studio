@@ -2,16 +2,34 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## v1.0-dev.5.16 Framework-dependent packages (`PX-517`)
+
+Status: candidate for independent review. Review, acceptance and release status are recorded in the `PX-517` evidence. Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md); `L02` and `L05` are open.
+
+- [x] Installer and portable package without the .NET runtime; the user installs the .NET 10 Desktop Runtime (x64)
+- [x] Gate, tests and verification refuse every runtime file, among them the six under Microsoft's own terms (`L06`)
+- [x] Setup checks for a usable runtime and explains what is missing. No download, no installation
+- [x] Upgrade from self-contained versions: a checked plan, then removal of recorded and unchanged files only
+- [x] Test scripts work when the system's temporary folder forbids deletion (`F-REV-516-04`)
+
+Limits:
+
+- Installing the runtime needs administrator rights, Parallax Studio does not
+- An upgrade is refused when native runtime files were changed or the earlier uninstall log cannot be read. The message names the way out
+- A Setup stopped by force can leave one unused temporary file `is-*.tmp`
+- A portable version must not be extracted over an older one
+- Windows 10 and Windows on Arm were not tested
+
 ## Public release readiness (`PX-516`)
 
-Status: candidate for independent review. No version change and no package. Public release remains **BLOCKED**; [docs/COMPLIANCE.md](docs/COMPLIANCE.md) holds the current state of every item and what is still required.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-516-CLOSURE-e2582c8`). Reviewed independently and integrated on private `main` at `e2582c8`. No version change and no package. Public release remains **BLOCKED**; [docs/COMPLIANCE.md](docs/COMPLIANCE.md) holds the current state of every item and what is still required.
 
 - [x] Reassess `L01` to `L05` for source, portable and installer distribution
 - [x] Remove the download of libaacs, libbdplus and libdvdcss, and the copying of LibMMBD and other libraries during builds
 - [x] Keep user-managed libraries through every build and clean command, with `scripts\Test-UserManagedLibraries.ps1`
 - [x] Correct messages that asked for a separate `libdvdcss-2.dll` or spoke of staging
 - [x] Name the Microsoft files that are not under the MIT license (`L06`)
-- [ ] Framework-dependent installer and portable package. Approved as the direction; needs its own authorization
+- [ ] Framework-dependent installer and portable package: continued as `PX-517`
 - [ ] Update the public GitHub repository, which still shows `1.0-dev.5.5.6` with the old bootstrap
 - [ ] Legal advice on `L02` before binaries are published; an answer from TMDB or an owner decision on `L05`
 
@@ -22,7 +40,7 @@ Limits:
 
 ## v1.0-dev.5.15 Private development package (`PX-515`)
 
-Status: private development version for one computer. Review, acceptance and release status are recorded in the `PX-515` evidence, so this file does not repeat them. Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-515-CLOSURE-fe3946e`). Integrated on private `main` at `fe3946e` and installed for private use on one computer. Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
 - [x] Correct the recognition of files from earlier versions in Setup (`F-515-01`), with tests for split, altered, damaged and incomplete uninstall logs
 - [x] Test the upgrade from `1.0-dev.5.12`, the last packaged version

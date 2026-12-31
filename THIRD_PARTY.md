@@ -8,25 +8,11 @@ In public builds this file is shipped as `THIRD-PARTY-NOTICES.md`, next to the `
 
 The Windows installer and portable ZIP contain the following third-party components and marks and nothing else.
 
-### .NET runtime and WPF
+### .NET launcher
 
-The application, DVD host and DVD probe are self-contained. Each includes the Microsoft .NET 10 runtime, and the application also includes WPF. Every runtime file is verified byte-for-byte against the Microsoft runtime pack during packaging.
+`ParallaxStudio.App.exe`, `ParallaxStudio.DvdPlaybackHost.exe` and `ParallaxStudio.DvdProbe.exe` are made from the launcher template of the .NET SDK. It is under the MIT license. The notices are in `licenses/dotnet-runtime/LICENSE.TXT` and `licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT`, unchanged from Microsoft's .NET 10 package.
 
-These files are **not all under the MIT license**. Microsoft lists the exceptions for Windows in [License information for .NET on Windows](https://github.com/dotnet/core/blob/main/license-information-windows.md) (read on 2026-12-31):
-
-| Files | License | Where |
-| --- | --- | --- |
-| `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll` | [Microsoft .NET Library License](https://dotnet.microsoft.com/en-us/dotnet_library_license.htm) | application, `dvd-host`, `dvd-probe` |
-| `PresentationNative_cor3.dll`, `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll` | Microsoft .NET Library License | application |
-| `D3DCompiler_47_cor3.dll` | [Microsoft Windows SDK License](https://learn.microsoft.com/en-us/legal/windows-sdk/license) (`EULAID:WIN10SDK.RTM.AUG_2018_en-US`); listed as `d3dcompiler_47.dll` in its [redistribution list](https://learn.microsoft.com/en-us/legal/windows-sdk/redist) | application |
-| All other .NET and WPF files | MIT | everywhere |
-
-| Included notices | Location |
-| --- | --- |
-| .NET runtime (MIT) | `licenses/dotnet-runtime/LICENSE.TXT`, `licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT`, copied from the runtime pack used for the build |
-| WPF (MIT) | `licenses/dotnet-wpf/LICENSE.TXT`, `licenses/dotnet-wpf/THIRD-PARTY-NOTICES.TXT`, from dotnet/wpf `v10.0.11` |
-
-The two Microsoft licenses are not included in the packages, and their conditions for redistribution are not met by including them alone. Packages with these files must not be published as they are (`L06`). The proposed packages do not contain them; see `docs/COMPLIANCE.md` in the source repository.
+The packages contain **no .NET runtime and no WPF**. Microsoft lists files of .NET on Windows that are not under the MIT license in [License information for .NET on Windows](https://github.com/dotnet/core/blob/main/license-information-windows.md) (read on 2026-12-31). The launcher is not among them. The packaging gate refuses every runtime file, including the six on that list that packages from `1.0-dev.5.6` to `1.0-dev.5.15` contained: `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll`, `PresentationNative_cor3.dll`, `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll` and `D3DCompiler_47_cor3.dll`. Those packages are private and must stay so (`L06` in `docs/COMPLIANCE.md` in the source repository).
 
 The Apache License of Parallax Studio does not apply to any Microsoft file.
 
@@ -47,6 +33,10 @@ The Microsoft Edge WebView2 Runtime itself is a Windows component. It is not bun
 Settings shows the logo of The Movie Database (TMDB), because TMDB's API terms require it. `Assets/tmdb-logo.svg` is the unchanged file "Alt short (blue)" from <https://www.themoviedb.org/about/logos-attribution>, SHA-256 `8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c`; `Assets/TmdbLogo.xaml` draws the same path and colors. The logo is a trademark of TMDB and is not covered by the license of this project. Do not change its colors or proportions.
 
 This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. No TMDB data and no token are included.
+
+## Supplied by the user: .NET 10 Desktop Runtime
+
+The user installs the Microsoft .NET 10 Desktop Runtime (x64), under Microsoft's terms. Parallax Studio does not include, download or install it. Setup only checks whether it is there and names Microsoft's page.
 
 ## Supplied by the user: libmpv
 

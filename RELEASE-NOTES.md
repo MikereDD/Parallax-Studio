@@ -1,13 +1,40 @@
-# Parallax Studio 1.0-dev.5.15 — Release Notes
+# Parallax Studio 1.0-dev.5.16 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **private development build**. It is not digitally signed and not meant for distribution.
 
+## First: the .NET 10 Desktop Runtime
+
+Parallax Studio needs the **Microsoft .NET 10 Desktop Runtime for x64**. Up to 1.0-dev.5.15 it was included; now you install it yourself:
+
+1. Open <https://dotnet.microsoft.com/download/dotnet/10.0>.
+2. Under **.NET Desktop Runtime**, choose **x64** and install it. This needs administrator rights.
+
+The ".NET Runtime" and the "ASP.NET Core Runtime" are not enough, and .NET 11 does not replace .NET 10. Updates for the runtime come from Microsoft. Parallax Studio never downloads or installs it, and once it is present, everything here works offline.
+
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.15-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.15-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.16-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights. Without the runtime it explains what is missing and changes nothing.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.16-win-x64-framework-dependent-portable.zip` **into a new, empty folder** and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
-Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation. This version was tested on Windows 11 only.
+> **Never extract the portable version over an older one.** Runtime files of a version up to 1.0-dev.5.15 would stay in the folder and prevent the start, also when the right runtime is installed. Your settings are not in that folder, so nothing is lost with a new one.
+
+Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation. This version was tested on Windows 11 x64 only.
+
+## Upgrade from 1.0-dev.5.15 or earlier
+
+Install the runtime, close Parallax Studio, then run Setup. It removes the old runtime files that the earlier Setup installed, if they are unchanged. Files you added or changed stay, and so do settings, sign-ins and playback positions.
+
+Setup checks everything first. It stops **without changing anything** when:
+
+- the runtime is missing;
+- Parallax Studio is running, or another program uses its files;
+- a native runtime file in the folder was changed or was not recorded by the earlier Setup, because Parallax Studio would not start reliably beside it. Uninstall the earlier version first, or choose another folder.
+
+If Setup is interrupted by a crash or a power failure, run it again. It finishes the upgrade. One unused file named like `is-XXXXXXXXXX.tmp` can stay in the folder; you can delete it.
+
+**Going back to 1.0-dev.5.15:** run its installer. It brings its own runtime again and keeps your settings.
+
+For administrators: `/ALLOWMISSINGRUNTIME` permits a first installation before the runtime is there. It has no effect when Parallax Studio is already installed.
 
 Streaming services need the Microsoft Edge WebView2 Runtime, which Windows 11 includes. Without it, Parallax Studio explains what is missing, and everything else works.
 
@@ -37,8 +64,9 @@ Settings, resume positions, artwork cache, logs, your list of streaming services
 ## Included components
 
 - Parallax Studio application, isolated DVD playback host (`dvd-host`) and DVD safety probe (`dvd-probe`)
-- .NET 10 runtime (self-contained)
 - Microsoft Edge WebView2 SDK files, which connect to the WebView2 Runtime of Windows
+
+The .NET 10 Desktop Runtime is not included.
 
 License and notice files are in `LICENSE.txt`, `THIRD-PARTY-NOTICES.md` and the `licenses` folder.
 
@@ -55,7 +83,7 @@ Parallax Studio does **not** include, download or install any of the following:
 Protected discs may require components that you obtain and install yourself:
 
 - **Protected Blu-ray: not included and not guaranteed.** Parallax Studio detects an installed MakeMKV (`C:\Program Files (x86)\MakeMKV` or `C:\Program Files\MakeMKV`, or `PARALLAX_STUDIO_LIBMMBD`) and uses it for disc title discovery. This package contains no AACS provider. Whether a protected disc plays depends on whether the Blu-ray decoder in libmpv finds a compatible provider on your machine. If it does not, the disc fails to open ("AACS encryption detected but cannot find libaacs").
-  When you open a Blu-ray that looks protected, or whose protection cannot be determined, Parallax Studio still tries to play it and shows a dismissible notice, **Blu-ray playback may be limited**, once per disc. The notice says whether a LibMMBD provider was not detected, cannot be used, or is installed but not staged with this build, and offers a link to the official MakeMKV website. It closes by itself once playback of the disc is confirmed. Nothing is opened, downloaded or installed unless you click the link.
+  When you open a Blu-ray that looks protected, or whose protection cannot be determined, Parallax Studio still tries to play it and shows a dismissible notice, **Blu-ray playback may be limited**, once per disc. The notice says whether a LibMMBD provider was not detected, cannot be used, or is installed, and offers a link to the official MakeMKV website. It closes by itself once playback of the disc is confirmed. Nothing is opened, downloaded or installed unless you click the link.
 - **Unprotected Blu-ray:** plays without MakeMKV and without an AACS `KEYDB.cfg`. No notice is shown.
 - **CSS-protected DVD: not qualified and not promised.** The accepted libmpv file contains libdvdcss, so a separate `libdvdcss-2.dll` has no effect.
 
@@ -63,7 +91,14 @@ The suitability of these components and the right to use them are your responsib
 
 **Correction:** the release notes of versions up to 1.0-dev.5.12 said that libdvdcss was not included. No separate file was, but the libmpv in those packages contained libdvdcss code.
 
-## What is new since 1.0-dev.5.12
+## What is new in 1.0-dev.5.16
+
+- **The .NET runtime is no longer included** (see above). The packages are much smaller, and the runtime gets its security updates from Microsoft.
+- **Protected DVDs.** The message no longer asks for a separate `libdvdcss-2.dll`, which has no effect.
+
+Playback itself is unchanged.
+
+## What was new in 1.0-dev.5.13 to 1.0-dev.5.15
 
 - **You supply the playback engine**, and Parallax Studio checks it before every use (see above).
 - **Hardware video decoding.** Until now, video was always decoded in software. **Automatic** uses the graphics hardware when possible and software otherwise. Settings also offers **Software**.

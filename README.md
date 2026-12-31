@@ -67,10 +67,12 @@ Embedded cover extraction from media containers is still outside this pass. Disc
 
 ## Install
 
-Windows builds are distributed in two forms, both self-contained (no separate .NET installation required):
+Parallax Studio needs the **Microsoft .NET 10 Desktop Runtime (x64)**. Install it once from <https://dotnet.microsoft.com/download/dotnet/10.0>. Parallax Studio does not include, download or install it.
 
-- **Installer** — `ParallaxStudio-<version>-win-x64-Setup.exe` installs per-user to `%LOCALAPPDATA%\Programs\Parallax Studio` without administrator rights. It adds Start Menu shortcuts and an Apps & features entry, and upgrades in place.
-- **Portable** — extract `ParallaxStudio-<version>-win-x64-self-contained-portable.zip` and run `ParallaxStudio.App.exe`; keep the `dvd-host` and `dvd-probe` folders beside it.
+Windows builds are distributed in two forms:
+
+- **Installer** — `ParallaxStudio-<version>-win-x64-Setup.exe` installs per-user to `%LOCALAPPDATA%\Programs\Parallax Studio` without administrator rights. It adds Start Menu shortcuts and an Apps & features entry, and upgrades in place. Without the runtime it explains what is missing and changes nothing.
+- **Portable** — extract `ParallaxStudio-<version>-win-x64-framework-dependent-portable.zip` **into a new, empty folder**, never over an older version, and run `ParallaxStudio.App.exe`; keep the `dvd-host` and `dvd-probe` folders beside it.
 
 Every artifact has a SHA-256 file, and `SHA256SUMS.txt` lists all of them. Uninstalling keeps your settings, resume data, configured streaming services (`services.json` and isolated browser profiles including saved sign-ins under `services\`), cache and logs in `%LOCALAPPDATA%\ParallaxStudio`.
 
