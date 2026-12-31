@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.13-2d2d2d" alt="version 1.0-dev.5.13">
+  <img src="https://img.shields.io/badge/version-1.0--dev.5.14-2d2d2d" alt="version 1.0-dev.5.14">
   <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
   <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
   <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
@@ -49,11 +49,19 @@ Now Playing looks for images beside a local media file, including a same-basenam
 
 If no local artwork is available, Parallax can optionally use a cached or exact-match TMDB poster without blocking playback. The resolver order is local artwork → Parallax TMDB cache → TMDB lookup → built-in fallback. Optical media is never crawled for artwork, so disc playback does not compete with the poster resolver.
 
-TMDB application authentication uses the API Read Access Token from the `PARALLAX_TMDB_TOKEN` environment variable. The token is not stored in `settings.json` or source control. Downloaded posters are cached under `%LOCALAPPDATA%\ParallaxStudio\cache\artwork\tmdb\` when caching is enabled.
+TMDB application authentication uses the API Read Access Token from the `PARALLAX_TMDB_TOKEN` environment variable. The token is not stored in `settings.json` or source control. Posters, plots and titles are cached under `%LOCALAPPDATA%\ParallaxStudio\cache\artwork\tmdb\` when caching is enabled.
+
+TMDB allows its data to be kept for at most six months. Parallax deletes each entry 180 days after TMDB supplied it, counted from the original date even when the entry was copied or extended later. It checks at every start, and before anything from the cache is shown. While Parallax is not running it cannot delete anything; entries that are due go at the next start.
+
+**Settings**, **Credits / TMDB**, **Delete TMDB data** removes everything obtained from TMDB and turns online posters off. Your own artwork, settings, saved positions and streaming services stay. Use it when you stop using TMDB or lose access to it: TMDB then requires the deletion. If TMDB reports that the account behind the token is suspended or disabled, Parallax does the same by itself. When TMDB only rejects the token, nothing is deleted and lookups pause, because a typing error looks the same.
 
 Parallax deliberately refuses ambiguous title-only TMDB results instead of guessing between remakes or movie/TV collisions. A bracketed year such as `Blade Runner 2049 [2017]` is used to disambiguate exact matches.
 
-TMDB requires attribution. Parallax displays the notice `This product uses the TMDB API but is not endorsed or certified by TMDB.` in Settings/Credits. Before a public build enables this integration, add one of TMDB's approved logo assets unchanged to that Credits presentation.
+TMDB requires attribution. **Settings**, **Credits / TMDB** shows an approved TMDB logo and the notice that TMDB's API terms prescribe:
+
+> This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
+
+TMDB's terms allow non-commercial use only, and each token is issued to the person who requested it.
 
 Embedded cover extraction from media containers is still outside this pass. Disc labels, title names, runtime, and stream details continue to depend on what the disc and playback backend expose; structural disc labels cannot supply authoritative episode names.
 
@@ -72,7 +80,7 @@ Since `1.0-dev.5.13`, Parallax Studio does **not** include libmpv, which plays l
 
 1. Obtain `libmpv-2.dll` from the official **mpv 0.42.0 GPL** build for **Windows x64**. Its SHA-256 is `59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10`.
 2. Keep it in a folder of your choice.
-3. In Parallax Studio, open **Settings**, **Playback engine**, and choose the file.
+3. In Parallax Studio, open **Settings**, **Playback engine**, and choose the file. The start screen, and the message that appears when playback is refused without an engine, offer the same.
 
 Only this exact file is accepted. The application, the DVD host and the DVD probe check it before every use and never search for another one. Parallax Studio does not download it. `PARALLAX_STUDIO_LIBMPV` can name the file instead of the setting; it goes through the same checks. Streaming services, settings and disc information work without an engine.
 

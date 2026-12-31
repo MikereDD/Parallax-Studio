@@ -2,24 +2,53 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## v1.0-dev.5.14 Engine message, TMDB terms and packaging checks (`PX-514`)
+
+Status: candidate awaiting independent review. Integration, packaging, synchronization and publication each need separate authorization. Public release remains **BLOCKED** by the open questions `L01` to `L05` below.
+
+- [x] **Choose file** in the message about a missing engine, also for DVD and Blu-ray
+- [x] TMDB logo, notice, 180-day limit and **Delete TMDB data**, after a review of TMDB's API terms on 2026-12-31
+- [x] `F1`: the packaging gate recognizes libmpv by its own markers and known checksums
+- [ ] Run the changed `packaging\Test-PublicStageGate.ps1` with the next package. It needs a complete stage, which `PX-514` was not authorized to build
+- [ ] Add an upgrade from `1.0-dev.5.12` to `packaging\Test-InstallerUninstallSafety.ps1`. Case 5 upgrades from the `1.0-dev.5.6` script only, but 5.12 is the last version that was packaged
+
+Limits of the TMDB data handling:
+
+- Nothing is deleted while the application is closed. Entries that are due go at the next start, before anything is shown
+- For entries written up to `1.0-dev.5.13` the file date is the only date. A copy made by a tool that sets a new file date looks younger than it is
+- Versions up to `1.0-dev.5.13` use the same folder and know no limit. Old logs can contain titles and years from TMDB
+- Two copies of the application that run at the same time do not know about each other. A lookup in one can store data after a deletion in the other
+- Whether a suspended account answers with code 10 or 31 follows TMDB's documentation. It was tested with simulated answers only
+- **Retained copies of profiles outside the application** (test copies and backups on the build machine) also contain TMDB data. The oldest known entries date from 2026-11-10, so six months end on **2027-05-10**. Their disposition needs a separate owner decision before that date
+
 ## v1.0-dev.5.13 External playback engine (`PX-513`)
 
-Status: candidate awaiting independent review. Integration, packaging, synchronization and publication each need separate authorization. Public release remains **BLOCKED by PX-A02** until its open questions are settled.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-513-CLOSURE-26895a4`). Reviewed independently, accepted by the owner, and integrated on private `main` at `26895a4`. Not packaged. Packaging and publication each need separate authorization.
 
 - [x] User-supplied libmpv, chosen in Settings and shared by the application, DVD host and DVD probe
 - [x] Architecture, function and SHA-256 checks before loading; no search for libraries
 - [x] Hardware decoding with software fallback and an Automatic/Software choice
 - [x] libmpv removed from the packaging configuration, installer and bootstrap; documents corrected
 - [ ] Run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. It installs and upgrades test copies and covers the removal of legacy libmpv files, which `PX-513` was not authorized to run
-- [ ] One check with a real optical drive
+- [x] One check with a real optical drive: in the owner acceptance (`PX-513-OA-26895a4`) a physical DVD and a physical protected Blu-ray played, on a development build with locally supplied disc components. This shows playback on that computer. Decryption of protected discs was not verified independently
+- [x] `F1` (Low): the packaging gate found a renamed libmpv only through the disc components inside it. Corrected in `PX-514`
+- [ ] `F2` (informational): Setup compares engine and license checksums in one combined list. Safe as it is
 - [ ] Qualify each later libmpv version before accepting its SHA-256
 
-Open licensing questions from `PX-A02`:
+Retained limitations:
+
+- An upgraded installation has no engine until the user chooses one. Returning to 5.12 and then to 5.13 loses the engine choice and the decoding preference
+- DVD video decodes in software, and DVDs start slowly (37 seconds in the owner acceptance)
+- Hardware decoding was observed on one computer only. A failing graphics driver was not simulated
+- Not covered: Hulu with this version, HDR, Windows 10, other graphics cards
+
+Open licensing questions, `L01` to `L04` from `PX-A02` and `L05` from `PX-514`:
 
 - [ ] **L01:** whether an Apache-2.0 application written to load a GPL libmpv has GPL obligations when it ships without it.
 - [ ] **L02:** whether, and where, Parallax Studio may link to or give instructions for a build that contains libdvdcss.
 - [ ] **L03:** codec patents. Reduced, because no codecs are shipped, but not eliminated.
-- [ ] **L04:** TMDB terms if the project ever earns money.
+- [ ] **L04:** TMDB terms if the project ever earns money. TMDB allows non-commercial use only and decides itself what is commercial, so ask before charging, advertising or accepting donations. The terms that apply already now are handled in `PX-514`.
+- [ ] **L05:** TMDB's API terms exclude applications that, "in TMDB's sole discretion", are used in connection with "descrambling equipment". Whether TMDB would apply this to a player that can use a separately installed component for protected discs is an unresolved contractual question. It is not an established violation.
 
 ## v1.0-dev.5.12 Presentation (`PX-512`)
 
@@ -352,7 +381,7 @@ This sequence does not expand existing milestones. SUP-4, UI redesign, fullscree
 - **A5 / R3-D6:** Deferred to `SUP-4`.
 - **SUP-3 F4 — provider-absent protected-playback qualification:** Deferred and unverified. This older qualification gap is distinct from the completed saved-position retention F4 shutdown-persistence coverage.
 - **P1.5:** Untested.
-- **PX-A02:** Remains a public-release blocker. New packages no longer contain libmpv (`PX-513`); the licensing questions `L01` to `L04` are open.
+- **PX-A02:** Remains a public-release blocker. New packages no longer contain libmpv (`PX-513`); the licensing questions `L01` to `L05` are open.
 - **SUP-3 R5 owner physical-disc acceptance:** Closed with limits on 2026-12-28. R5R-D2 does not reopen it.
 - **Stable-release numeric version (release-policy decision):** `1.0.0.0` would sort below every development build, so the numeric file version of stable `1.0` must be decided before that release. No stable mapping is implemented. See `docs/PACKAGING.md`, "Version numbers".
 - **Owner-profile TMDB cache cleanup (24 files from R4 review):** Separate authorization required.

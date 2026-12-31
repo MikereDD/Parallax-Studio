@@ -81,6 +81,7 @@ The individual steps can also be run on their own:
 | `packaging\New-PortableRelease.ps1` | Verified stage → deterministic portable ZIP |
 | `packaging\New-Installer.ps1` | Verified stage → installer |
 | `packaging\Test-VersionMapping.ps1` | Version syntax and numeric file-version regression (builds nothing) |
+| `packaging\Test-GateDetection.ps1` | Known checksums and content markers of the gate, including that no Microsoft file matches (builds nothing) |
 | `packaging\Test-PublicStageGate.ps1` | Contamination fixture suite |
 | `packaging\Test-ReleaseArtifacts.ps1` | Final artifact verification (12 checks) |
 
@@ -134,8 +135,8 @@ LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, relea
 | --- | --- |
 | `ProhibitedFileName` | `libmpv-2.dll`, `mpv-2.dll`, `libmmbd.staged`, `libmmbd64.dll`, `libmmbd.dll`, `libaacs.dll`, `libaacs.standard.dll`, `libbdplus.dll`, `libbdplus.standard.dll`, `libdvdcss-2.dll`, `libdvdcss.dll`, MakeMKV executables, `KEYDB.cfg` (case-insensitive, any folder) |
 | `ProhibitedNamePattern` | `*libmpv*`, `*mmbd*`, `*makemkv*`, `*dvdcss*`, `*aacs*`, `*bdplus*`, `*.staged`, `*.pdb` |
-| `KnownProviderContent` | The file's SHA-256 matches known provider material on the build machine, whatever its name |
-| `ProviderContentMarker` | A native binary contains `libmmbd`, `MakeMKV`, `makemkv`, `GuinpinSoft`, `dvdcss_open`, `aacs_open` or `bdplus_init` (ASCII or UTF-16) |
+| `KnownProviderContent` | The file's SHA-256 matches a known libmpv or known provider material on the build machine, whatever its name |
+| `ProviderContentMarker` | A native binary contains `libmmbd`, `MakeMKV`, `makemkv`, `GuinpinSoft`, `dvdcss_open`, `aacs_open`, `bdplus_init`, `mpv_create`, `mpv_initialize` or `mpv_client_api_version` (ASCII or UTF-16) |
 | `RuntimePackHashMismatch` | A runtime file differs from the Microsoft runtime pack |
 | `IdentityMismatch` | A Parallax-built file (assembly, launcher, `deps.json`, `runtimeconfig.json`), document, license/notice or the release manifest differs from the identity recorded in `build-identity.json` |
 | `UnpinnedFile` | A declared file has no recorded identity, so it cannot be proven to be the expected file |
@@ -148,17 +149,18 @@ LICENSE.txt, README.md, RELEASE-NOTES.md, THIRD-PARTY-NOTICES.md, VERSION, relea
 
 The **known provider content** reference set is rebuilt on every gate run from:
 
+- the libmpv builds listed in the policy (`prohibitedContentHashes`): the accepted one and the one in packages up to `1.0-dev.5.12`. When another libmpv is accepted, add its checksum there;
 - every `.dll` and `.exe` in a local MakeMKV installation;
-- `PARALLAX_STUDIO_LIBMMBD`;
+- `PARALLAX_STUDIO_LIBMMBD` and `PARALLAX_STUDIO_LIBMPV`;
 - every `libmmbd.staged` marker and prohibited file in the development `bin` outputs;
-- the bootstrapped `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll`;
+- `native\libmpv-2.dll` and the bootstrapped `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll`;
 - `native-dependencies.lock.json`.
 
 **Build identity.** When the stage is composed, `Publish-ParallaxStudio.ps1` writes `artifacts\package\<version>\build-identity.json`. It records the SHA-256 of every Parallax-built file, taken from the controlled publish output, and of every document, license and notice, taken from its approved source, plus the generated release manifest. Each staged copy is checked to be byte-identical to its source when the record is written. The gate then requires every non-runtime-pack file to match this record. Together with the runtime-pack check, every staged file is proven to be the expected file, not just the right kind of file. This detects changes made to the stage after publishing; it does not defend against tampering with the build record itself.
 
 The gate runs when the stage is created and again inside the ZIP and installer builders. A stage altered after publishing is therefore refused at packaging time. If a file's identity cannot be established, the package build fails rather than including it.
 
-libmpv contains libbluray's dynamic-load references (`aacs_open`, `bdplus_init`, `libmmbd`), so the content markers also find a renamed copy of it.
+A renamed libmpv is found by its checksum if it is a known build, and otherwise by the names of its own functions, also when it was built without disc components.
 
 ### 5. Portable ZIP
 
@@ -238,7 +240,7 @@ The portable build uses the same folder. Delete it manually for a completely cle
 - .NET runtime notices are copied from the runtime pack used by the publish. WPF notices are in `licenses\dotnet-wpf`.
 - The WebView2 SDK license and its third-party notice are in `licenses\webview2`, copied from the NuGet package used by the build.
 
-The licensing questions `L01` to `L04` from `PX-A02` are an **open release prerequisite** (see `ROADMAP.md`). This document does not answer them. Parallax Studio must not bundle, mirror or download the engine, or the basis of this approach changes.
+The licensing questions `L01` to `L05` are an **open release prerequisite** (see `ROADMAP.md`). This document does not answer them. Parallax Studio must not bundle, mirror or download the engine, or the basis of this approach changes.
 
 ## Not yet implemented
 

@@ -6,7 +6,7 @@ In public builds this file is shipped as `THIRD-PARTY-NOTICES.md`, next to the `
 
 ## Bundled in public builds
 
-The Windows installer and portable ZIP contain the following third-party components and nothing else.
+The Windows installer and portable ZIP contain the following third-party components and marks and nothing else.
 
 ### .NET runtime and WPF
 
@@ -29,6 +29,12 @@ The application folder contains the SDK files that host user-configured streamin
 
 The Microsoft Edge WebView2 Runtime itself is a Windows component. It is not bundled, downloaded or installed.
 
+### TMDB logo
+
+Settings shows the logo of The Movie Database (TMDB), because TMDB's API terms require it. `Assets/tmdb-logo.svg` is the unchanged file "Alt short (blue)" from <https://www.themoviedb.org/about/logos-attribution>, SHA-256 `8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c`; `Assets/TmdbLogo.xaml` draws the same path and colors. The logo is a trademark of TMDB and is not covered by the license of this project. Do not change its colors or proportions.
+
+This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB. No TMDB data and no token are included.
+
 ## Supplied by the user: libmpv
 
 Parallax Studio plays media with libmpv but does not include, download or install it. The user chooses the file in Settings.
@@ -48,6 +54,7 @@ Open questions, which this file does not answer:
 - **L02:** whether, and where, Parallax Studio may link to or give instructions for a build that contains libdvdcss.
 - **L03:** codec patents. Reduced, because no codecs are shipped, but not eliminated.
 - **L04:** TMDB terms if the project ever earns money.
+- **L05:** whether TMDB would apply the exclusion of "descrambling equipment" in its API terms to a player that can use a separately installed component for protected discs.
 
 ## Not included in public builds
 

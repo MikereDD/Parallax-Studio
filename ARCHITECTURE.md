@@ -61,6 +61,10 @@ Controls over video are separate owned windows (`OverlayWindow`), because WPF co
 - a region must hide before the rules run again when the user closes it, because the pointer is usually on it
 - the video and the overlays let the outer 7 pixels through (`WindowEdges`), so the window can be resized
 
+`TmdbArtworkService` owns the folder `cache\artwork\tmdb` and is the only code that writes or deletes there. Every write and every deletion passes one gate, and a deletion raises a generation number: work that began under an earlier number may neither write nor return anything. An entry's age is the earliest of its file dates and the date recorded in its metadata. A deletion that cannot be completed leaves the marker `delete.pending`, and the cache stays unused until a later sweep has finished. `MainViewModel.Tmdb.cs` connects this to Settings. Only `App` passes the real service; a view model created without one gets a service that knows no folder.
+
+A refused open carries `PlaybackEngineUnavailableException` when the engine is the reason. Only then does `NoticeView` offer **Choose file**.
+
 `MediaReveal` decides when the card that introduces a film appears, with the same separation: rules without timer or window. `MainViewModel.Media.cs` supplies the facts. Title, year and kind count as known only when the TMDB result carries an id. Whatever ends the card, one item gets one chance per session.
 
 The Mini Player is the main window in another shape, not a second window. `MiniPlayerGeometry` holds its size, place and aspect rules; `PresentationController` applies them. `PlaybackSnapshot.DisplayAspect` is the shape of the shown picture after pixel shape and rotation, and zero while unknown. For a service the WebView2 page stays where it is, below a small bar of its own; nothing is drawn over it, and its picture shape is not known.

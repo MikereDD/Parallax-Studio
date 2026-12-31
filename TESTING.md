@@ -1,4 +1,35 @@
-# Parallax Studio v1.0-dev.5.13 Test Guide
+# Parallax Studio v1.0-dev.5.14 Test Guide
+
+## Engine message, TMDB data and packaging checks (`PX-514`)
+
+```powershell
+dotnet run --project tests/ParallaxStudio.TmdbArtwork.Tests -c Release
+dotnet run --project tests/ParallaxStudio.Presentation.Tests -c Release
+dotnet run --project tests/ParallaxStudio.Infrastructure.Tests -c Release -- engine
+.\packaging\Test-GateDetection.ps1
+```
+
+The solution file does not contain the test projects; `dotnet run` builds them. After `dotnet build ParallaxStudio.sln` alone, an existing test program is out of date.
+
+- `RetentionChecks.cs`: the 180-day limit, original dates of copied and extended entries, the sweep, deletion during every stage of a request, files in use, interrupted deletion, and TMDB's refusals. TMDB is simulated.
+- `EngineNoticeAndTmdbChecks.cs`: the message and its button for every kind of open, that nothing is opened again by itself, deletion with a complete throwaway profile, and logo and notice in every theme and text size.
+- `EngineChecks.cs`: the reason reaches the caller for files, streams, DVD and Blu-ray, also when the engine file changed after loading.
+- `Test-GateDetection.ps1`: markers and checksums, without a stage. `Test-PublicStageGate.ps1` has a new case that has not been run, because it needs a stage.
+
+Manual check, with a new profile:
+
+1. Without an engine, open a film, a DVD and a Blu-ray. Each message must name the engine and offer **Choose file**. Cancel, then choose a wrong file, then the accepted one. The message must go, and nothing may start by itself.
+2. Play a film with a TMDB match. In Settings, press **Delete TMDB data** and cancel; nothing may change. Press it again and confirm. Poster, year and plot must go while the film keeps playing, and online posters must be off.
+3. Repeat with a `poster.jpg` beside the film. That picture must stay.
+
+## `1.0-dev.5.13` acceptance record (`PX-513`)
+
+These are retained results. Full evidence is recorded in `PX-513-EXTERNAL-ENGINE-7359188` (implementation), `PX-513-EXTERNAL-ENGINE-REVIEW-26895a4` (independent review) and `PX-513-OA-26895a4` (owner acceptance), all for `26895a4`.
+
+- Implementation: Infrastructure 256, Presentation 1,366 and TMDB 36 checks passed in Release and Debug, with the accepted engine.
+- Independent review: 38 of 38 engine checks passed. Findings `F1` and `F2`, see `ROADMAP.md`.
+- Owner acceptance on 2026-12-31: **PASS** for choosing the engine, both decoding settings, a physical DVD, a physical protected Blu-ray, layouts, Mini Player and streaming services. The build was a development build with locally supplied disc components, which packages do not contain. Playback of a protected disc is not an independent verification of its decryption.
+- Not run: `packaging\Test-InstallerUninstallSafety.ps1`. It must pass before the next package.
 
 ## External playback engine (`PX-513`)
 

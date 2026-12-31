@@ -1,11 +1,11 @@
-# Parallax Studio 1.0-dev.5.13 — Release Notes
+# Parallax Studio 1.0-dev.5.14 — Release Notes
 
 Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.13-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.13-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.14-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.14-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation. This version was tested on Windows 11 only.
 
@@ -17,7 +17,7 @@ Parallax Studio does not include libmpv, the engine that plays files, discs and 
 
 1. Obtain `libmpv-2.dll` from the official **mpv 0.42.0 GPL** build for **Windows x64**. Its SHA-256 is `59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10`.
 2. Keep it in a folder of your choice, outside the installation folder.
-3. Open **Settings**, **Playback engine**, and choose the file.
+3. Open **Settings**, **Playback engine**, and choose the file. You can also use **Choose file** in the message that appears when something cannot be played without an engine.
 
 Only this exact file is accepted, and nothing is searched for or downloaded. If the file is missing, changed or of another version, Parallax Studio says so. Streaming services, settings and disc information work without it.
 
@@ -65,6 +65,8 @@ The suitability of these components and the right to use them are your responsib
 
 - **You supply the playback engine**, and Parallax Studio checks it before every use (see above).
 - **Hardware video decoding.** Until now, video was always decoded in software. **Automatic** uses the graphics hardware when possible and software otherwise. Settings also offers **Software**.
+- **Discs name a missing engine.** Opening a DVD or Blu-ray without an engine now says so. Before, the message only pointed to the log.
+- **TMDB.** Settings shows the TMDB logo and notice. Posters and plots from TMDB are deleted after 180 days, and **Delete TMDB data** removes them at once.
 
 ## What was new in 1.0-dev.5.11 and 1.0-dev.5.12
 
@@ -88,6 +90,8 @@ See `CHANGELOG.md` in the source repository for the full history.
 - Closing the application can take long if an optical drive stops responding.
 - Streaming providers decide what works in an embedded browser, and may show another layout in a small window.
 - Online posters and plots need your own TMDB access token in the `PARALLAX_TMDB_TOKEN` environment variable. Local artwork works without it.
+- TMDB data that reaches its limit while Parallax Studio is closed is deleted at the next start. Versions before 1.0-dev.5.14 keep it without limit, also in the shared cache folder.
+- Log files of earlier versions can contain film titles and years from TMDB. Parallax Studio does not change old logs.
 - Network streams: redirected addresses, MPEG-DASH, remote playlists, HLS with WebVTT subtitles, addresses with a user name or password, and seeking in live streams are not supported.
 - Not tested: HDR, monitors with different display scaling, screen readers and Windows 10.
 - The installer and the application are not digitally signed, so Windows may show a warning.

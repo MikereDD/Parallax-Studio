@@ -1,6 +1,33 @@
+## 1.0-dev.5.14 — Engine message, TMDB terms and packaging checks
+
+`PX-514`, development candidate awaiting independent review. Not packaged or released.
+
+Playback engine:
+
+- a message about a missing or unusable engine has a **Choose file** button. It opens the same selection, with the same checks, as Settings. Nothing is opened again by itself afterwards
+- DVD and Blu-ray name a missing engine as well. Before, they said only that the disc could not be opened
+- when the engine file was moved or replaced after Parallax Studio loaded it, a DVD that fails for this reason says so
+- the start screen does not repeat the engine hint while such a message is shown
+
+TMDB, after a review of its API terms:
+
+- Settings shows an approved TMDB logo and the exact notice of the API terms. The previous wording came from TMDB's FAQ
+- posters, plots and titles from TMDB are deleted after 180 days. Until now they were kept without limit. The original date counts; copying a poster or adding a plot does not extend it. New entries record the date, and for older ones the file date counts
+- **Delete TMDB data** in Settings removes everything from TMDB and turns online posters off. Running requests are stopped and cannot bring data back. Files in use are no longer shown and are deleted at the next start
+- the same happens when TMDB reports that the account is suspended or disabled (codes 10 and 31). Any other refusal deletes nothing: lookups pause, and Settings says why. Before, a rejected token looked like a film without a match
+- the log no longer contains titles and years returned by TMDB
+
+Packaging:
+
+- the gate recognizes libmpv by its own function names and by the checksums of the known builds (`F1` of the `PX-513` review). Before, it found a renamed copy only because that build also contains disc components. Adds `packaging/Test-GateDetection.ps1`
+
+Development:
+
+- the automated checks no longer use the artwork cache of the user who runs them
+
 ## 1.0-dev.5.13 — External playback engine
 
-`PX-513`, development candidate awaiting independent review. Not packaged or released.
+`PX-513`, closed as **ACCEPT WITH LIMITS** on 2026-12-31 and integrated on `main` at `26895a4`. Not packaged or released. Known limitations are listed in `ROADMAP.md`.
 
 - **libmpv is supplied by the user.** Settings has a **Playback engine** section to choose the file. The start screen offers the same when none is chosen. The location is saved, and a refused file never replaces a working one
 - only `libmpv-2.dll` from the official mpv 0.42.0 GPL build for Windows x64 is accepted (qualified in `PX-A02`). Architecture, the 18 functions Parallax uses and the SHA-256 are checked before loading, and the file cannot be changed between the check and loading
