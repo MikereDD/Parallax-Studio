@@ -32,6 +32,10 @@
          recursive [UninstallDelete] of {app}), add unowned files, upgrade in place with the
          current script, then uninstall. Unowned files must survive both the upgrade and the
          uninstall; installer-owned files, folders and the registration must be removed.
+         The libmpv copies and license texts of the legacy payload must be gone after the
+         upgrade, except a libmpv-2.dll that was replaced after the legacy installation.
+      6. A libmpv-2.dll with the legacy bytes that no installer recorded survives installation
+         and uninstallation.
 
     -ExpectUnsafe runs case 1 against an older script (for example the a46004a revision) and
     passes only when the PX-A01 data loss is reproduced. Use it to evidence the defect.
@@ -122,22 +126,34 @@ $testScripts = [System.Collections.Generic.List[string]]::new()
 $stage = Join-Path $WorkDir 'stage'
 $payload = [ordered]@{
     'ParallaxStudio.App.exe'                           = 'synthetic app'
-    'libmpv-2.dll'                                     = 'synthetic libmpv'
     'RELEASE-NOTES.md'                                 = '# synthetic'
     'dvd-host\ParallaxStudio.DvdPlaybackHost.exe'      = 'synthetic host'
     'dvd-probe\ParallaxStudio.DvdProbe.exe'            = 'synthetic probe'
-    'licenses\mpv\Copyright'                           = 'synthetic license'
+    'licenses\webview2\LICENSE.txt'                    = 'synthetic license'
 }
-foreach ($rel in $payload.Keys) {
-    $file = Join-Path $stage $rel
-    $null = New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force
-    [IO.File]::WriteAllText($file, $payload[$rel])
+# Versions up to 1.0-dev.5.12 also installed these.
+$legacyOnly = [ordered]@{
+    'libmpv-2.dll'               = 'synthetic libmpv'
+    'dvd-host\libmpv-2.dll'      = 'synthetic libmpv'
+    'dvd-probe\libmpv-2.dll'     = 'synthetic libmpv'
+    'licenses\mpv\Copyright.txt' = 'synthetic mpv license'
 }
-$installedRel = @($payload.Keys | Where-Object { $_ -ne 'libmpv-2.dll' }) + 'libmpv-2.dll', 'dvd-host\libmpv-2.dll', 'dvd-probe\libmpv-2.dll', 'unins000.exe', 'unins000.dat'
-$installedDirs = @('dvd-host', 'dvd-probe', 'licenses\mpv', 'licenses')
+$legacyStage = Join-Path $WorkDir 'legacy-stage'
+function Write-Payload([string]$Base, [Collections.IDictionary]$Files) {
+    foreach ($rel in $Files.Keys) {
+        $file = Join-Path $Base $rel
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force
+        [IO.File]::WriteAllText($file, $Files[$rel])
+    }
+}
+Write-Payload $stage $payload
+Write-Payload $legacyStage $payload
+Write-Payload $legacyStage $legacyOnly
+$installedRel = @($payload.Keys) + 'unins000.exe', 'unins000.dat'
+$installedDirs = @('dvd-host', 'dvd-probe', 'licenses\webview2', 'licenses\mpv', 'licenses')
 
 # Compiles a test-only copy of $SourceIss. Historical scripts have no MyProfileDirName.
-function New-TestSetup([string]$SourceIss, [string]$Name, [string]$Version, [switch]$RequireProfileGuard) {
+function New-TestSetup([string]$SourceIss, [string]$Name, [string]$Version, [string]$StageDir, [switch]$RequireProfileGuard) {
     $text = [IO.File]::ReadAllText($SourceIss)
     $hasProfileGuard = $text -match '(?m)^#define MyProfileDirName "ParallaxStudio"\r?$'
     if ($RequireProfileGuard -and -not $hasProfileGuard) { throw "$SourceIss has no MyProfileDirName definition (profile-overlap guard missing)." }
@@ -148,6 +164,11 @@ function New-TestSetup([string]$SourceIss, [string]$Name, [string]$Version, [swi
         '(?m)^DefaultDirName=.*\r?$'                          = "DefaultDirName=$WorkDir\default-dir"
     }
     if ($hasProfileGuard) { $substitutions['(?m)^#define MyProfileDirName "ParallaxStudio"\r?$'] = "#define MyProfileDirName `"$testProfileRel`"" }
+    # The synthetic legacy files stand in for the released ones.
+    if ($text -match '(?m)^#define LegacyEngineSha256 ') {
+        $substitutions['(?m)^#define LegacyEngineSha256 "[0-9a-f]+"\r?$'] = "#define LegacyEngineSha256 `"$(Get-PxSha256 (Join-Path $legacyStage 'libmpv-2.dll'))`""
+        $substitutions['(?m)^#define LegacyLicenseSha256 "[0-9a-f|]+"\r?$'] = "#define LegacyLicenseSha256 `"$(Get-PxSha256 (Join-Path $legacyStage 'licenses\mpv\Copyright.txt'))`""
+    }
     foreach ($pattern in $substitutions.Keys) {
         $count = [regex]::Matches($text, $pattern).Count
         if ($count -ne 1) { throw "Test-script substitution matched $count times (expected 1) in ${Name}: $pattern" }
@@ -161,8 +182,8 @@ function New-TestSetup([string]$SourceIss, [string]$Name, [string]$Version, [swi
     $icon = Join-Path $root 'src\ParallaxStudio.App\Assets\parallax-studio.ico'
     $isccLog = Join-Path $WorkDir "iscc-$Name.log"
     $dirsInclude = Join-Path $WorkDir 'installer-dirs.iss'
-    $null = Write-PxInstallerDirsInclude -StageDir $stage -Path $dirsInclude
-    & $iscc '/Q' "/O$outDir" "/FUninstallSafety-$Name" "/DMyAppVersion=$Version" '/DMyFileVersion=0.0.0.0' "/DPublishDir=$stage" "/DIconFile=$icon" "/DOutputDir=$outDir" "/DStageDirsInclude=$dirsInclude" $testIss *> $isccLog
+    $null = Write-PxInstallerDirsInclude -StageDir $StageDir -Path $dirsInclude
+    & $iscc '/Q' "/O$outDir" "/FUninstallSafety-$Name" "/DMyAppVersion=$Version" '/DMyFileVersion=0.0.0.0' "/DPublishDir=$StageDir" "/DIconFile=$icon" "/DOutputDir=$outDir" "/DStageDirsInclude=$dirsInclude" $testIss *> $isccLog
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $Name ($LASTEXITCODE); see $isccLog" }
     Join-Path $outDir "UninstallSafety-$Name.exe"
 }
@@ -214,7 +235,7 @@ function Get-OwnedLeftovers([string]$Base, [string[]]$Sentinels) {
 }
 
 try {
-    $currentSetup = New-TestSetup $IssPath 'current' '0.2-current' -RequireProfileGuard:(-not $ExpectUnsafe)
+    $currentSetup = New-TestSetup $IssPath 'current' '0.2-current' $(if ($ExpectUnsafe) { $legacyStage } else { $stage }) -RequireProfileGuard:(-not $ExpectUnsafe)
 
     # Test user-data folder with typical content.
     New-Sentinels $testProfileDir @('settings.json', 'resume.json', 'cache\artwork\poster.jpg', 'logs\parallax.log')
@@ -280,14 +301,17 @@ try {
         }
         $legacyText = [IO.File]::ReadAllText($LegacyIssPath)
         if ($legacyText -notmatch '(?m)^Type: filesandordirs; Name: "\{app\}"') { throw "The legacy script $LegacyIssPath does not contain the unsafe recursive {app} deletion." }
-        $legacySetup = New-TestSetup $LegacyIssPath 'legacy' '0.1-legacy'
+        $legacySetup = New-TestSetup $LegacyIssPath 'legacy' '0.1-legacy' $legacyStage
 
         $dest5 = Join-Path $WorkDir 'legacy-upgrade-folder'
         $legacyPre = @('unowned-before-legacy-install.txt')
         New-Sentinels $dest5 $legacyPre
         $exit = Invoke-Setup $legacySetup $dest5 'case5-legacy'
         if ($exit -ne 0 -or -not (Test-Path -LiteralPath $uninstallKey)) { throw "Case 5 legacy install did not complete (exit $exit)." }
-        $legacyPost = @('user-added-after-legacy-install.txt', 'dvd-host\user-file-in-owned-folder.txt', 'user-folder\notes.txt')
+        $missingLegacy = @($legacyOnly.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dest5 $_)) })
+        if ($missingLegacy.Count) { throw "Case 5 legacy install did not install: $($missingLegacy -join ', ')" }
+        # dvd-host\libmpv-2.dll is overwritten: the user replaced the installed copy.
+        $legacyPost = @('user-added-after-legacy-install.txt', 'dvd-host\user-file-in-owned-folder.txt', 'user-folder\notes.txt', 'dvd-host\libmpv-2.dll')
         New-Sentinels $dest5 $legacyPost
         $sentinels5 = $legacyPre + $legacyPost
         $prints5 = @(Get-SentinelPrints $dest5 $sentinels5)
@@ -295,12 +319,29 @@ try {
         $afterUpgrade = @(Get-IntactSentinels $dest5 $sentinels5 $prints5)
         $upgraded = $exit -eq 0 -and (Test-Path -LiteralPath $uninstallKey) -and (Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -eq '0.2-current'
         Add-Result 'Case 5: legacy upgrade keeps unowned files' ($upgraded -and $afterUpgrade.Count -eq $sentinels5.Count) ("upgrade exit $exit; registered version current: $upgraded; {0} of {1} unowned files intact" -f $afterUpgrade.Count, $sentinels5.Count)
+        $legacyLeft = @($legacyOnly.Keys | Where-Object { $_ -ne 'dvd-host\libmpv-2.dll' -and (Test-Path -LiteralPath (Join-Path $dest5 $_)) })
+        Add-Result 'Case 5: upgrade removes unchanged libmpv files of the legacy version' ($legacyLeft.Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $dest5 'licenses\mpv'))) ("left: {0}" -f $(if ($legacyLeft.Count) { $legacyLeft -join ', ' } else { 0 }))
         $exit = Invoke-Uninstall $dest5 'case5'
         $afterUninstall = @(Get-IntactSentinels $dest5 $sentinels5 $prints5)
         Add-Result 'Case 5: uninstall after legacy upgrade keeps unowned files' ($exit -eq 0 -and $afterUninstall.Count -eq $sentinels5.Count) ("uninstall exit $exit; {0} of {1} unowned files intact; deleted: {2}" -f $afterUninstall.Count, $sentinels5.Count, (@($sentinels5 | Where-Object { $_ -notin $afterUninstall }) -join ', '))
         $leftovers5 = @(Get-OwnedLeftovers $dest5 $sentinels5)
         $registered5 = Test-Path -LiteralPath $uninstallKey
         Add-Result 'Case 5: installer-owned files and registration removed after legacy upgrade' ($leftovers5.Count -eq 0 -and -not $registered5) ("leftover owned files/folders: {0}; registration present: {1}" -f ($(if ($leftovers5.Count) { $leftovers5 -join ', ' } else { 0 })), $registered5)
+
+        # ---- Case 6: legacy bytes that no installer recorded belong to the user -------------------
+        $dest6 = Join-Path $WorkDir 'user-engine-folder'
+        Write-Payload $dest6 @{ 'libmpv-2.dll' = $legacyOnly['libmpv-2.dll'] }
+        $prints6 = @(Get-SentinelPrints $dest6 @('libmpv-2.dll'))
+        $exit = Invoke-Setup $currentSetup $dest6 'case6'
+        $kept = @(Get-IntactSentinels $dest6 @('libmpv-2.dll') $prints6)
+        Add-Result 'Case 6: installation keeps an unrecorded libmpv' ($exit -eq 0 -and $kept.Count -eq 1) "setup exit $exit; kept: $($kept.Count) of 1"
+        # Installing again over a registered installation: the log still does not name the file.
+        $exit = Invoke-Setup $currentSetup $dest6 'case6-again'
+        $kept = @(Get-IntactSentinels $dest6 @('libmpv-2.dll') $prints6)
+        Add-Result 'Case 6: reinstallation keeps an unrecorded libmpv' ($exit -eq 0 -and $kept.Count -eq 1) "setup exit $exit; kept: $($kept.Count) of 1"
+        $exit = Invoke-Uninstall $dest6 'case6'
+        $kept = @(Get-IntactSentinels $dest6 @('libmpv-2.dll') $prints6)
+        Add-Result 'Case 6: uninstallation keeps an unrecorded libmpv' ($exit -eq 0 -and $kept.Count -eq 1) "uninstall exit $exit; kept: $($kept.Count) of 1"
     }
 }
 finally {

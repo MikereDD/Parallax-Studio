@@ -158,7 +158,7 @@ function Get-PxKnownProviderHashes {
     $lock = Join-Path $RepoRoot 'native-dependencies.lock.json'
     if (Test-Path -LiteralPath $lock -PathType Leaf) {
         foreach ($dep in (Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json).dependencies) {
-            if ($dep.id -ne 'libmpv' -and $dep.PSObject.Properties['outputSha256']) {
+            if ($dep.PSObject.Properties['outputSha256']) {
                 Add-Known $dep.outputSha256 "native-dependencies.lock.json:$($dep.id)"
             }
         }
@@ -284,9 +284,6 @@ function Get-PxComponentAllowlist {
     Add-Allowed $Component.executable 'apphost' $null $false
     Add-Allowed "$($Component.assembly).deps.json" 'host-config' $null $false
     Add-Allowed "$($Component.assembly).runtimeconfig.json" 'host-config' $null $false
-    foreach ($native in $Policy.bundledNative) {
-        if (@($native.components) -contains $Component.id) { Add-Allowed $native.file "bundled-native:$($native.id)" $native.sha256 $false }
-    }
     return $allow
 }
 
@@ -412,8 +409,6 @@ function Test-PxPublicStage {
         }
     }
 
-    $pinned = @{}
-    foreach ($native in $Policy.bundledNative) { $pinned[$native.file.ToLowerInvariant()] = $native }
     $prohibitedNames = @($Policy.prohibitedFileNames | ForEach-Object { $_.ToLowerInvariant() })
     $markers = @($Policy.nativeContentMarkers)
 
@@ -431,7 +426,7 @@ function Test-PxPublicStage {
         $seen[$key] = $true
 
         if ($prohibitedNames -contains $name) {
-            Add-Violation 'ProhibitedFileName' $rel 'Excluded optical-provider/MakeMKV file name.'
+            Add-Violation 'ProhibitedFileName' $rel 'Excluded playback-engine/optical-provider/MakeMKV file name.'
         }
         foreach ($pattern in $Policy.prohibitedNamePatterns) {
             if ($name -like $pattern) { Add-Violation 'ProhibitedNamePattern' $rel "Matches prohibited pattern '$pattern'." }
@@ -448,12 +443,6 @@ function Test-PxPublicStage {
         }
 
         $kind = Get-PxPeKind -Path $item.FullName
-        if ($pinned.ContainsKey($name)) {
-            if ($hash -ne $pinned[$name].sha256) {
-                Add-Violation 'PinnedHashMismatch' $rel "Expected $($pinned[$name].id) SHA-256 $($pinned[$name].sha256), found $hash."
-            }
-            continue
-        }
         if ($null -ne $entry) {
             if (-not $entry.ExpectedSha256) {
                 Add-Violation 'UnpinnedFile' $rel "No recorded identity for this $($entry.Reason) file; it cannot be proven to be the expected file."

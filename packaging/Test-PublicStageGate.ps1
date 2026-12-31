@@ -66,6 +66,9 @@ $providerSource = if ($libMmbd) { "local MakeMKV ($libMmbd)" } else { 'synthetic
 $readmeWithProvider = Join-Path $FixtureRoot 'readme-with-provider.bin'
 [IO.File]::WriteAllBytes($readmeWithProvider, [byte[]]([IO.File]::ReadAllBytes((Join-Path $StageDir 'README.md')) + [IO.File]::ReadAllBytes($providerBytes)))
 
+# The real engine when PARALLAX_STUDIO_LIBMPV names one, otherwise the synthetic marker binary.
+$engine = if ($env:PARALLAX_STUDIO_LIBMPV -and (Test-Path -LiteralPath $env:PARALLAX_STUDIO_LIBMPV -PathType Leaf)) { $env:PARALLAX_STUDIO_LIBMPV } else { $synthetic }
+
 # Each case: Name, Action (scriptblock receiving fixture path), ExpectRules (any of).
 $replaceTarget = 'dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'
 if (-not (Test-Path -LiteralPath (Join-Path $fixture $replaceTarget))) { $replaceTarget = 'dvd-host/coreclr.dll' }
@@ -79,14 +82,17 @@ $cases = @(
     @{ Name = 'makemkvcon64.exe'; Add = 'makemkvcon64.exe'; From = $synthetic; Expect = 'ProhibitedFileName' },
     @{ Name = 'LibMMBD renamed to an innocuous file name'; Add = 'ParallaxStudio.Codec.dll'; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'ProviderContentMarker' }) },
     @{ Name = 'LibMMBD bytes substituted for an allowlisted runtime file'; Replace = $replaceTarget; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'RuntimePackHashMismatch' }) },
-    @{ Name = 'LibMMBD bytes substituted for pinned libmpv-2.dll'; Replace = 'dvd-probe/libmpv-2.dll'; From = $providerBytes; Expect = 'PinnedHashMismatch' },
+    @{ Name = 'libmpv-2.dll beside the app'; Add = 'libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
+    @{ Name = 'libmpv-2.dll in dvd-probe'; Add = 'dvd-probe/libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
+    @{ Name = 'libmpv renamed to an innocuous file name'; Add = 'ParallaxStudio.Engine.dll'; From = $engine; Expect = 'ProviderContentMarker' },
+    @{ Name = 'mpv license texts of earlier packages'; Add = 'licenses/mpv/Copyright.txt'; From = $null; Text = 'mpv'; Expect = 'Unexplained' },
     @{ Name = 'Unknown native binary of uncertain identity'; Add = 'helper-native.dll'; From = $synthetic; Expect = 'Unexplained' },
     @{ Name = 'Unexplained non-binary file'; Add = 'licenses/notes.txt'; From = $null; Text = 'extra'; Expect = 'Unexplained' },
     @{ Name = 'Debug symbols'; Add = 'ParallaxStudio.App.pdb'; From = $null; Text = 'pdb'; Expect = 'ProhibitedNamePattern' },
     @{ Name = 'Parallax-owned managed DLL replaced by another managed DLL'; Replace = 'ParallaxStudio.Core.dll'; From = (Join-Path $StageDir 'System.Xml.dll'); Expect = 'IdentityMismatch' },
     @{ Name = 'DVD host launcher replaced by the DVD probe launcher'; Replace = 'dvd-host/ParallaxStudio.DvdPlaybackHost.exe'; From = (Join-Path $StageDir 'dvd-probe/ParallaxStudio.DvdProbe.exe'); Expect = 'IdentityMismatch' },
     @{ Name = 'Provider bytes appended to a packaged document'; Replace = 'README.md'; From = $readmeWithProvider; Expect = 'EmbeddedExecutable' },
-    @{ Name = 'Packaged license text substituted'; Replace = 'licenses/mpv/LICENSE.GPL.txt'; From = (Join-Path $StageDir 'licenses/mpv/LICENSE.LGPL.txt'); Expect = 'IdentityMismatch' },
+    @{ Name = 'Packaged license text substituted'; Replace = 'licenses/webview2/LICENSE.txt'; From = (Join-Path $StageDir 'licenses/webview2/NOTICE.txt'); Expect = 'IdentityMismatch' },
     @{ Name = 'WebView2 SDK license removed'; Remove = 'licenses/webview2/LICENSE.txt'; From = $null; Expect = 'RequiredFileMissing' },
     @{ Name = 'Required DVD probe removed'; Remove = 'dvd-probe/ParallaxStudio.DvdProbe.exe'; From = $null; Expect = 'RequiredFileMissing' }
 )
@@ -105,6 +111,7 @@ foreach ($case in $cases) {
     $path = Join-Path $fixture $target
     try {
         if ($case.ContainsKey('Add')) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
             if ($case.From) { Copy-Item -LiteralPath $case.From -Destination $path } else { Set-Content -LiteralPath $path -Value $case.Text -NoNewline }
         }
         elseif ($case.ContainsKey('Replace')) {
@@ -145,7 +152,7 @@ $ledger.Add([pscustomobject]@{ case = 'clean fixture (control, after restore)'; 
 # no artifact behind.
 $e2eTarget = Join-Path $fixture 'libmmbd64.dll'
 Copy-Item -LiteralPath $providerBytes -Destination $e2eTarget
-Copy-Item -LiteralPath (Join-Path $fixture 'libmpv-2.dll') -Destination (Join-Path $fixture 'libaacs.dll')
+Copy-Item -LiteralPath $synthetic -Destination (Join-Path $fixture 'libaacs.dll')
 try {
     foreach ($builder in 'New-PortableRelease.ps1', 'New-Installer.ps1') {
         $out = Join-Path $scratch $builder.Replace('.ps1', '')

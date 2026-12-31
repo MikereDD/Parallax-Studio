@@ -60,14 +60,10 @@ Invoke-Check '1' 'Public stage contains only approved files' {
     "$($script:stageManifest.Count) files, 0 violations, $($known.Count) known provider hashes checked"
 }
 
-Invoke-Check '2' 'libmpv-2.dll present with pinned SHA-256 in app, dvd-host and dvd-probe' {
-    $pin = ($policy.bundledNative | Where-Object id -eq 'libmpv').sha256
-    foreach ($rel in 'libmpv-2.dll', 'dvd-host/libmpv-2.dll', 'dvd-probe/libmpv-2.dll') {
-        $path = Join-Path $StageDir $rel
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "missing $rel" }
-        if ((Get-PxSha256 $path) -ne $pin) { throw "$rel does not match pinned $pin" }
-    }
-    "sha256 $pin x3"
+Invoke-Check '2' 'No playback engine and no mpv license texts in the package' {
+    $hits = @($script:stageManifest | Where-Object { $_.path -like '*libmpv*' -or $_.path -like 'licenses/mpv/*' })
+    if ($hits.Count -gt 0) { throw "found: $(($hits.path) -join ', ')" }
+    'libmpv is supplied by the user'
 }
 
 Invoke-Check '3' 'DVD playback host present' {

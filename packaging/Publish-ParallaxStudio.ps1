@@ -10,9 +10,9 @@ param(
 
 # Builds the verified public stage for Parallax Studio:
 #   committed source snapshot -> isolated self-contained publish -> allowlisted stage -> gate.
-# Development bin\ output is never read. The snapshot's native\ folder receives only the
-# pinned libmpv-2.dll, so optional optical providers cannot enter through project Content
-# globs, and the gate re-verifies the composed stage before it is returned.
+# Development bin\ output is never read. The snapshot has no native\ folder, so neither a
+# playback engine nor optional optical providers can enter through project Content globs, and
+# the gate re-verifies the composed stage before it is returned.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -63,8 +63,8 @@ New-Item -ItemType Directory -Path $source, $publish, $stage, $logs -Force | Out
 Write-Host "Parallax Studio $($versionInfo.DisplayVersion) public stage" -ForegroundColor Cyan
 Write-Host "Source: $commit$(if ($dirty) { ' (dirty working tree)' })" -ForegroundColor DarkGray
 
-# 1. Source snapshot. Nothing under native\ is taken from the working tree except the pinned
-#    libmpv; build outputs are ignored by git and therefore never copied.
+# 1. Source snapshot. Nothing under native\ is taken from the working tree; build outputs are
+#    ignored by git and therefore never copied.
 foreach ($relative in $tracked) {
     if ($relative -like 'native/*' -or $relative -like 'artifacts/*') { continue }
     $from = Join-Path $root $relative
@@ -73,22 +73,6 @@ foreach ($relative in $tracked) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force | Out-Null
     Copy-Item -LiteralPath $from -Destination $to
 }
-$snapshotNative = Join-Path $source 'native'
-New-Item -ItemType Directory -Path $snapshotNative -Force | Out-Null
-foreach ($native in $policy.bundledNative) {
-    $from = Join-Path $root "native\$($native.file)"
-    if (-not (Test-Path -LiteralPath $from -PathType Leaf)) {
-        throw "$($native.file) is missing. Run '.\build.ps1 -Bootstrap' to download the pinned $($native.id) build."
-    }
-    $hash = Get-PxSha256 $from
-    if ($hash -ne $native.sha256) {
-        throw "$($native.file) identity mismatch: expected SHA-256 $($native.sha256), found $hash. Refusing to package an unverified $($native.id) build."
-    }
-    Copy-Item -LiteralPath $from -Destination (Join-Path $snapshotNative $native.file)
-}
-$foreignNative = @(Get-ChildItem -LiteralPath $snapshotNative -File | Where-Object { @($policy.bundledNative.file) -notcontains $_.Name })
-if ($foreignNative.Count -gt 0) { throw "Snapshot native folder contains unapproved files: $($foreignNative.Name -join ', ')" }
-
 # 2. Isolated self-contained publish for every component.
 foreach ($component in $policy.components) {
     $project = Join-Path $source $component.project
@@ -187,15 +171,14 @@ $manifest = [ordered]@{
     executable                  = ($policy.components | Where-Object id -eq 'app').executable
     userData                    = $policy.userDataFolder
     runtimePacks                = @($runtimePacks.Keys | Sort-Object)
-    bundledNative               = @($policy.bundledNative | ForEach-Object { [ordered]@{ file = $_.file; version = $_.version; sha256 = $_.sha256; upstream = $_.upstream } })
-    excludedOptionalComponents  = @('MakeMKV', 'LibMMBD (libmmbd64.dll)', 'libaacs', 'libbdplus', 'libdvdcss')
+    excludedOptionalComponents  = @('libmpv (supplied by the user)', 'MakeMKV', 'LibMMBD (libmmbd64.dll)', 'libaacs', 'libbdplus', 'libdvdcss')
 }
 [IO.File]::WriteAllText((Join-Path $stage 'release-manifest.json'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
 # 6. Build identity. Records the SHA-256 of every Parallax-built file (taken from the controlled
 #    publish output), every document/license/notice (taken from its approved source) and the
 #    generated release manifest. The gate requires the stage to match these identities exactly;
-#    runtime-pack files and the pinned libmpv keep their own identity checks.
+#    runtime-pack files keep their own identity check.
 $identityFiles = [Collections.Generic.List[object]]::new()
 function Add-Identity([string]$StageRelative, [string]$SourcePath, [string]$SourceLabel) {
     $sourceHash = Get-PxSha256 $SourcePath
@@ -207,7 +190,7 @@ foreach ($component in $policy.components) {
     $output = Join-Path $publish $component.id
     $allow = Get-PxComponentAllowlist -Component $component -Policy $policy -ComponentDir $output
     foreach ($relative in $allow.Keys) {
-        if ($allow[$relative].ExpectedSha256) { continue }   # runtime-pack or pinned native identity
+        if ($allow[$relative].ExpectedSha256) { continue }   # runtime-pack identity
         $from = Join-Path $output $relative
         if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { if ($allow[$relative].Optional) { continue }; throw "Missing publish output: $from" }
         $stageRelative = if ($component.stagePath) { "$($component.stagePath)/$relative" } else { $relative }

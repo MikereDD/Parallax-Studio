@@ -30,6 +30,10 @@
 #define MyAppURL "https://github.com/MikereDD/Parallax-Studio"
 ; User data folder under %LOCALAPPDATA%. Never installed into, never removed by uninstall.
 #define MyProfileDirName "ParallaxStudio"
+; Files that 1.0-dev.5.6 to 1.0-dev.5.12 installed and later versions do not: libmpv and its
+; license texts (Copyright, GPL and LGPL, each as packaged by 5.6 and by 5.12).
+#define LegacyEngineSha256 "9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4"
+#define LegacyLicenseSha256 "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23|a09691405e4c9c294f02122d28de355b8c360be4b84accefb8a443e99d1d648c|edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6|498d32907f132c2cd7d3ae269f304aed87156293f63e724b83d9f62ed787d55a|72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9|13f4287cd5be7913cf1d39434b6e9fe779be1e56744f6d8f9a5a0121d62f7f17"
 
 [Setup]
 AppId={{4236F3B4-7D6C-45E1-9192-B0176B4B8667}
@@ -79,14 +83,20 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
+; libmpv is supplied by the user since 1.0-dev.5.13. An upgrade removes the copies of earlier
+; versions, but only a file that the previous Setup recorded as its own AND that still has the
+; bytes it installed. A file the user added or replaced fails one of the two and stays.
+[InstallDelete]
+Type: files; Name: "{app}\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('libmpv-2.dll')
+Type: files; Name: "{app}\dvd-host\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('dvd-host\libmpv-2.dll')
+Type: files; Name: "{app}\dvd-probe\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('dvd-probe\libmpv-2.dll')
+Type: files; Name: "{app}\licenses\mpv\Copyright.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\Copyright.txt')
+Type: files; Name: "{app}\licenses\mpv\LICENSE.GPL.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\LICENSE.GPL.txt')
+Type: files; Name: "{app}\licenses\mpv\LICENSE.LGPL.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\LICENSE.LGPL.txt')
+Type: dirifempty; Name: "{app}\licenses\mpv"
+
 [Files]
-; The verified stage carries three byte-identical copies of the pinned libmpv (app, DVD host,
-; DVD probe). The gate proves they match the pinned SHA-256, so Setup stores one copy and
-; installs it to all three locations.
-Source: "{#PublishDir}\*"; Excludes: "libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}\dvd-host"; Flags: ignoreversion
-Source: "{#PublishDir}\libmpv-2.dll"; DestDir: "{app}\dvd-probe"; Flags: ignoreversion
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Installer-owned folders ("{app}" and every payload folder), generated from the verified stage.
 ; Each is removed at uninstall only when empty, even if an earlier version created it (PX-A01-U1).
@@ -147,11 +157,96 @@ begin
   end;
 end;
 
+var
+  { Files under the destination that the previous Setup recorded, as '|name|name|'. }
+  PxRecordedLegacyFiles: String;
+
+{ The uninstall log of the Parallax Studio installed in the destination, or '' when Windows has
+  no registration of this application for exactly that folder. }
+function PxPreviousUninstallLog(): AnsiString;
+var
+  Key, AppPath, Uninstaller: String;
+begin
+  Result := '';
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + ExpandConstant('{#SetupSetting("AppId")}') + '_is1';
+  if not RegQueryStringValue(HKA, Key, 'Inno Setup: App Path', AppPath) then Exit;
+  if not RegQueryStringValue(HKA, Key, 'UninstallString', Uninstaller) then Exit;
+  Uninstaller := RemoveQuotes(Uninstaller);
+  if PxNormalizedDir(AppPath) <> PxNormalizedDir(ExpandConstant('{app}')) then Exit;
+  if PxNormalizedDir(ExtractFileDir(Uninstaller)) <> PxNormalizedDir(AppPath) then Exit;
+  if not LoadStringFromFile(ChangeFileExt(Uninstaller, '.dat'), Result) then Result := '';
+end;
+
+{ True when the log holds exactly this path. Setup stores it as $FE, the negative byte count as a
+  32-bit number, then UTF-16. An unknown format matches nothing, so the file is kept. }
+function PxIsRecorded(const Log: AnsiString; const FileName: String): Boolean;
+var
+  I, J, Size: Integer;
+  Recorded: String;
+begin
+  Result := False;
+  Size := Length(FileName) * 2;
+  for I := 1 to Length(Log) - Size - 4 do
+    if Ord(Log[I]) = $FE then
+      if Ord(Log[I + 1]) + Ord(Log[I + 2]) * 256 = 65536 - Size then
+        if (Ord(Log[I + 3]) = $FF) and (Ord(Log[I + 4]) = $FF) then
+        begin
+          Recorded := '';
+          for J := 0 to Length(FileName) - 1 do
+            Recorded := Recorded + Chr(Ord(Log[I + 5 + J * 2]) + Ord(Log[I + 6 + J * 2]) * 256);
+          if CompareText(Recorded, FileName) = 0 then
+          begin
+            Result := True;
+            Exit;
+          end;
+        end;
+end;
+
+{ Reads the previous log now: this installation replaces it. }
+procedure PxFindRecordedLegacyFiles();
+var
+  Log: AnsiString;
+  Names: TStringList;
+  I: Integer;
+begin
+  PxRecordedLegacyFiles := '|';
+  Log := PxPreviousUninstallLog();
+  if Length(Log) = 0 then Exit;
+  Names := TStringList.Create;
+  try
+    Names.CommaText := 'libmpv-2.dll,dvd-host\libmpv-2.dll,dvd-probe\libmpv-2.dll,licenses\mpv\Copyright.txt,licenses\mpv\LICENSE.GPL.txt,licenses\mpv\LICENSE.LGPL.txt';
+    for I := 0 to Names.Count - 1 do
+      if FileExists(ExpandConstant('{app}\') + Names[I]) and PxIsRecorded(Log, ExpandConstant('{app}\') + Names[I]) then
+        PxRecordedLegacyFiles := PxRecordedLegacyFiles + Names[I] + '|';
+  finally
+    Names.Free;
+  end;
+end;
+
+{ Ownership and unchanged bytes. Any doubt, including an unreadable file, keeps the file. }
+function PxIsOwnedLegacyFile(Name: String): Boolean;
+var
+  Path: String;
+begin
+  Result := False;
+  Path := ExpandConstant('{app}\') + Name;
+  if (Pos('|' + Name + '|', PxRecordedLegacyFiles) = 0) or not FileExists(Path) then Exit;
+  try
+    Result := Pos(Lowercase(GetSHA256OfFile(Path)), '{#LegacyEngineSha256}|{#LegacyLicenseSha256}') > 0;
+  except
+    Log('Kept (could not be read): ' + Path);
+  end;
+  if Result then Log('Removing the unchanged copy installed by the previous version: ' + Path)
+  else Log('Kept (not the installed bytes): ' + Path);
+end;
+
 { Also covers silent installs and /DIR=, which skip the directory page. Nothing has been
   installed or registered yet when this runs. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if PxDestinationOverlapsProfile(ExpandConstant('{app}')) then
-    Result := PxOverlapMessage(ExpandConstant('{app}'));
+    Result := PxOverlapMessage(ExpandConstant('{app}'))
+  else
+    PxFindRecordedLegacyFiles();
 end;
