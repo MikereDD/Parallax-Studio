@@ -12,7 +12,7 @@
                             <Image Source="/ParallaxStudio.App;component/Assets/parallax-studio-icon-256.png" Width="34" Height="34" Opacity="0.55"/>
                             <TextBlock Text="PARALLAX" FontSize="{DynamicResource StudioFontCaption}" Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" HorizontalAlignment="Center"/>
                         </StackPanel>
-                        <Image Source="{Binding Artwork}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Local media artwork"/>
+                        <Image Source="{Binding Artwork}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="Media artwork"/>
                     </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" Margin="16,2,0,0">

@@ -42,7 +42,7 @@ public partial class App : Application
             IBluRayProtectionService bluRayProtection = new BluRayProtectionService();
             IStreamingServiceStore streamingServices = new JsonStreamingServiceStore(paths, _logger);
 
-            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection, streamingServices);
+            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection, streamingServices, new TmdbArtworkService());
             var window = new MainWindow(_mainViewModel);
             MainWindow = window;
 

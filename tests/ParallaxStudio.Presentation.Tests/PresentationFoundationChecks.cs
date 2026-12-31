@@ -334,6 +334,7 @@ internal static partial class ViewModelChecks
     {
         void Set(string property, object? value) => typeof(MainViewModel).GetProperty(property)!.SetValue(vm, value);
         Set("ProblemText", show ? "The file could not be opened. It may have been moved or it may be damaged." : null);
+        Set("IsEngineProblem", show); // The widest form of the notice: two buttons.
         Set("ProviderNoticeMessage", "Playing it needs a component that is not installed on this computer.");
         Set("ProviderNoticeDetail", "Unprotected discs and files are not affected.");
         Set("IsProviderNoticeVisible", show);

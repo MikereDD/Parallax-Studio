@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -182,6 +183,12 @@ public sealed record TmdbMediaResult(
     int? Year,
     string? Overview);
 
+/// <summary>What a deletion of the TMDB data did. Files that are left are deleted later and not used until then.</summary>
+public readonly record struct TmdbDeletion(int Deleted, int Failed)
+{
+    public bool IsComplete => Failed == 0;
+}
+
 /// <summary>
 /// Optional TMDB poster resolver. It never touches the playback backend or optical media.
 /// Local artwork remains the first resolver in MainViewModel; this service only handles
@@ -199,10 +206,40 @@ public sealed class TmdbArtworkService
 
     private static readonly HttpClient SharedHttpClient = CreateSharedClient();
 
+    /// <summary>
+    /// TMDB allows at most six months. 180 days is shorter than any six calendar months.
+    /// </summary>
+    public static readonly TimeSpan CacheLifetime = TimeSpan.FromDays(180);
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromDays(1);
+    private const string PendingDeletionName = "delete.pending";
+
+    // Only files this service writes. Anything else in the folder belongs to someone else.
+    private static readonly Regex OwnedFile = new(
+        @"^[0-9a-f]{64}\.(?:image|json)(?:\.[0-9a-f]{32}\.tmp)?$",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     private readonly HttpClient _http;
     private readonly string? _token;
-    private readonly string _cacheRoot;
+    private readonly string? _cacheRoot;
+    // Guards every change to the cache folder, so that a deletion and a write cannot overlap.
+    private readonly SemaphoreSlim _cacheGate = new(1, 1);
+    // Raised by a deletion. Work that began under an earlier value may not write or return anything.
+    private int _generation;
+    private CancellationTokenSource _requests = new();
+    private long _lastSweepTicks;
+    private volatile string? _refusal;
     private TmdbImageConfiguration? _imageConfiguration;
+
+    /// <summary>Knows no token and no folder: it neither looks anything up nor touches a cache. For
+    /// callers that do not supply a service, so that tests can never reach the user's own cache.</summary>
+    public static TmdbArtworkService CreateInert() => new(SharedHttpClient, null, null);
+
+    /// <summary>Raised once TMDB has said that the account behind the token is suspended or disabled.
+    /// The cached data is deleted by then, or marked for deletion.</summary>
+    public event Action<TmdbDeletion>? AccessEnded;
+
+    /// <summary>Test seam for the cache age.</summary>
+    internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 
     public TmdbArtworkService()
         : this(
@@ -214,23 +251,26 @@ public sealed class TmdbArtworkService
     {
     }
 
-    public TmdbArtworkService(HttpClient httpClient, string? token, string cacheRoot)
+    public TmdbArtworkService(HttpClient httpClient, string? token, string? cacheRoot)
     {
         _http = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _token = string.IsNullOrWhiteSpace(token) ? null : token.Trim();
-        _cacheRoot = string.IsNullOrWhiteSpace(cacheRoot)
-            ? throw new ArgumentException("A cache root is required.", nameof(cacheRoot))
+        _cacheRoot = cacheRoot is not null && string.IsNullOrWhiteSpace(cacheRoot)
+            ? throw new ArgumentException("The cache root must not be blank.", nameof(cacheRoot))
             : cacheRoot;
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(_token);
 
-    public string ConfigurationStatus => IsConfigured
+    public string ConfigurationStatus => _refusal ?? (IsConfigured
         ? $"TMDB ready via {TokenEnvironmentVariable}. Local artwork remains preferred."
-        : $"TMDB is not configured. Set {TokenEnvironmentVariable}; cached posters can still be used.";
+        : $"TMDB is not configured. Set {TokenEnvironmentVariable}; cached posters can still be used.");
+
+    /// <summary>Lets lookups run again after TMDB refused them, when the user turns them on again.</summary>
+    public void RetryAccess() => _refusal = null;
 
     public string GetCachePath(TmdbArtworkQuery query) =>
-        Path.Combine(_cacheRoot, $"{query.CacheKey}.image");
+        Path.Combine(_cacheRoot ?? string.Empty, $"{query.CacheKey}.image");
 
     private string? GetRuntimeCachePath(
         TmdbArtworkQuery query,
@@ -247,7 +287,7 @@ public sealed class TmdbArtworkService
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(identity));
 
         return Path.Combine(
-            _cacheRoot,
+            _cacheRoot ?? string.Empty,
             $"{Convert.ToHexString(hash).ToLowerInvariant()}.image");
     }
 
@@ -263,6 +303,48 @@ public sealed class TmdbArtworkService
         Func<string, Task>? log = null,
         Func<TmdbMediaResult, Task>? cachedPosterAvailable = null)
     {
+        // The generation is read first: a deletion between the two lines cancels nothing here,
+        // but the older generation still keeps this request from writing or returning anything.
+        var generation = Volatile.Read(ref _generation);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Volatile.Read(ref _requests).Token);
+        try
+        {
+            if (Volatile.Read(ref _lastSweepTicks) is var last && UtcNow().Ticks - last > SweepInterval.Ticks)
+                await SweepAsync(linked.Token).ConfigureAwait(false);
+            // Data that could not be deleted yet must neither be shown nor added to.
+            var useCache = cacheEnabled && _cacheRoot is not null && !File.Exists(PendingDeletionPath);
+            var result = await LoadCoreAsync(source, playbackTitle, onlineEnabled && _refusal is null, useCache, generation, linked.Token, playbackDuration, log,
+                cachedPosterAvailable is null ? null : cached => generation == Volatile.Read(ref _generation) ? cachedPosterAvailable(cached) : Task.CompletedTask).ConfigureAwait(false);
+            return generation == Volatile.Read(ref _generation) ? result : null;
+        }
+        catch (TmdbAccessException ex) when (ex.HasEnded)
+        {
+            if (generation != Volatile.Read(ref _generation)) return null;
+            _refusal = "TMDB ended access."; // No other request may start while the data is deleted.
+            var deletion = await DeleteDataAsync().ConfigureAwait(false);
+            _refusal = $"TMDB reported that the account of this token is no longer active (code {ex.Code}). " +
+                (deletion.IsComplete ? "The TMDB data on this computer was deleted." : "Some TMDB data could not be deleted yet; Parallax Studio tries again at the next start.");
+            await LogAsync(log, $"Artwork: TMDB ended access (HTTP {(int)ex.Status}, code {ex.Code}). Cached TMDB files deleted: {deletion.Deleted}, not deleted: {deletion.Failed}.").ConfigureAwait(false);
+            AccessEnded?.Invoke(deletion);
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && linked.IsCancellationRequested)
+        {
+            return null; // A deletion stopped this request; for the caller nothing was found.
+        }
+    }
+
+    private async Task<TmdbMediaResult?> LoadCoreAsync(
+        string? source,
+        string? playbackTitle,
+        bool onlineEnabled,
+        bool cacheEnabled,
+        int generation,
+        CancellationToken cancellationToken,
+        TimeSpan? playbackDuration,
+        Func<string, Task>? log,
+        Func<TmdbMediaResult, Task>? cachedPosterAvailable)
+    {
         var query = TmdbArtworkQuery.Create(source, playbackTitle);
         if (query is null) return null;
 
@@ -276,6 +358,12 @@ public sealed class TmdbArtworkService
         {
             foreach (var path in new[] { runtimeCachePath, genericCachePath }.OfType<string>())
             {
+                if (HasExpired(path))
+                {
+                    await SweepAsync(cancellationToken).ConfigureAwait(false);
+                    continue; // Not shown, even if it could not be deleted.
+                }
+
                 cachedPoster = await LoadCachedAsync(path, cancellationToken).ConfigureAwait(false);
                 if (cachedPoster is null) continue;
                 cachedPosterPath = path;
@@ -371,8 +459,10 @@ public sealed class TmdbArtworkService
 
                 // Preserve existing artwork. A generic legacy poster may be copied
                 // to a runtime-specific entry, but its generic sidecar stays absent.
+                // Copied or enriched artwork keeps the date on which TMDB supplied it.
+                var retrieved = cachedPosterPath is null ? UtcNow() : RetrievedUtc(cachedPosterPath);
                 if (selectedCachePath != cachedPosterPath)
-                    await SaveCacheAsync(selectedCachePath, bytes!, cancellationToken).ConfigureAwait(false);
+                    await SaveCacheAsync(selectedCachePath, bytes!, retrieved, generation, cancellationToken).ConfigureAwait(false);
 
                 await SaveMetadataCacheAsync(
                     GetMetadataPath(selectedCachePath),
@@ -382,7 +472,9 @@ public sealed class TmdbArtworkService
                         match.Title,
                         match.Year,
                         TruncateOverview(match.Overview),
-                        Convert.ToHexString(SHA256.HashData(bytes!))),
+                        Convert.ToHexString(SHA256.HashData(bytes!)),
+                        retrieved),
+                    generation,
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -391,9 +483,9 @@ public sealed class TmdbArtworkService
                 : resolvedByBoxSet
                     ? "TV box-set match"
                     : "direct match";
-            var year = match.Year?.ToString(CultureInfo.InvariantCulture) ?? "year unknown";
             var overviewNote = string.IsNullOrWhiteSpace(match.Overview) ? string.Empty : ", overview available";
-            await LogAsync(log, $"Artwork: TMDB selected '{match.Title}' ({year}, {resolution}{overviewNote}) for '{query.Title}'.").ConfigureAwait(false);
+            // The log is kept without limit, so it must not hold what TMDB returned.
+            await LogAsync(log, $"Artwork: TMDB match accepted ({resolution}{overviewNote}) for '{query.Title}'.").ConfigureAwait(false);
             return new TmdbMediaResult(
                 image,
                 match.Id,
@@ -405,6 +497,13 @@ public sealed class TmdbArtworkService
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (TmdbAccessException ex) when (!ex.HasEnded)
+        {
+            // Also the answer to a mistyped or replaced token, so nothing is deleted.
+            _refusal = $"TMDB did not accept the token in {TokenEnvironmentVariable}{(ex.Code is { } code ? $" (code {code})" : string.Empty)}. Online posters are paused. Turn them off and on to try again.";
+            await LogAsync(log, $"Artwork: TMDB refused access (HTTP {(int)ex.Status}, code {ex.Code?.ToString(CultureInfo.InvariantCulture) ?? "none"}); online artwork is paused. Cached data is kept.").ConfigureAwait(false);
+            return cachedResult;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or
                                    InvalidDataException or UnauthorizedAccessException or
@@ -765,8 +864,34 @@ public sealed class TmdbArtworkService
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
-        return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
+        if (response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)) return response;
+
+        using (response)
+        {
+            var fromTmdb = response.RequestMessage?.RequestUri is not { } answered ||
+                (answered.Scheme == Uri.UriSchemeHttps && answered.Host == "api.themoviedb.org");
+            var code = fromTmdb ? await ReadStatusCodeAsync(response, cancellationToken).ConfigureAwait(false) : null;
+            throw new TmdbAccessException(response.StatusCode, code);
+        }
+    }
+
+    // TMDB explains a refusal in a small JSON object. Anything else, such as a proxy's page, has no code.
+    private static async Task<int?> ReadStatusCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var buffer = new byte[4096];
+            var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, length));
+            return document.RootElement.ValueKind == JsonValueKind.Object ? TryGetInt(document.RootElement, "status_code") : null;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or HttpRequestException)
+        {
+            return null;
+        }
     }
 
     private async Task<byte[]?> DownloadPosterAsync(string url, CancellationToken cancellationToken)
@@ -861,10 +986,17 @@ public sealed class TmdbArtworkService
             }
         }, cancellationToken);
 
-    private static async Task SaveCacheAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    private Task SaveCacheAsync(string path, byte[] bytes, DateTime retrievedUtc, int generation, CancellationToken cancellationToken) =>
+        WriteCacheFileAsync(path, bytes, retrievedUtc, generation, cancellationToken);
+
+    // The generation is checked under the gate a deletion also takes: a write either finishes before
+    // the deletion lists the folder, or does not happen.
+    private async Task WriteCacheFileAsync(string path, byte[] bytes, DateTime retrievedUtc, int generation, CancellationToken cancellationToken)
     {
+        await _cacheGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (generation != Volatile.Read(ref _generation)) return;
             var directory = Path.GetDirectoryName(path);
             if (string.IsNullOrWhiteSpace(directory)) return;
             Directory.CreateDirectory(directory);
@@ -873,6 +1005,7 @@ public sealed class TmdbArtworkService
             try
             {
                 await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
+                File.SetLastWriteTimeUtc(temporary, retrievedUtc);
                 File.Move(temporary, path, overwrite: true);
             }
             finally
@@ -886,8 +1019,134 @@ public sealed class TmdbArtworkService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Cache failure is non-fatal; the already decoded poster can still be shown.
+            // Cache failure is non-fatal; the resolved poster and overview can still be shown.
         }
+        finally
+        {
+            _cacheGate.Release();
+        }
+    }
+
+    private string PendingDeletionPath => Path.Combine(_cacheRoot!, PendingDeletionName);
+
+    /// <summary>
+    /// Deletes cached data older than <see cref="CacheLifetime"/>, and finishes a deletion that was
+    /// interrupted. It runs whatever the settings say, because turning the cache off keeps its files.
+    /// </summary>
+    /// <returns>The number of files deleted.</returns>
+    public async Task<int> SweepAsync(CancellationToken cancellationToken = default)
+    {
+        if (_cacheRoot is null) return 0;
+        await _cacheGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Volatile.Write(ref _lastSweepTicks, UtcNow().Ticks);
+            if (File.Exists(PendingDeletionPath)) return DeleteOwnedFiles().Deleted;
+            var deleted = 0;
+            foreach (var path in (OwnedFiles() ?? []).Where(HasExpired).ToArray())
+                if (TryDelete(path)) deleted++;
+            return deleted;
+        }
+        finally
+        {
+            _cacheGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Deletes everything obtained from TMDB and stops requests that are still running. The files of
+    /// this cache are the only ones touched. If some cannot be deleted, a marker keeps the cache unused
+    /// until a later sweep has finished the job.
+    /// </summary>
+    public async Task<TmdbDeletion> DeleteDataAsync()
+    {
+        Interlocked.Increment(ref _generation);
+        var requests = Interlocked.Exchange(ref _requests, new CancellationTokenSource());
+        await requests.CancelAsync().ConfigureAwait(false);
+        _imageConfiguration = null;
+        if (_cacheRoot is null) return default;
+
+        await _cacheGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // Only here: a first write that is just creating the folder holds the gate.
+            return Directory.Exists(_cacheRoot) ? DeleteOwnedFiles() : default;
+        }
+        finally
+        {
+            _cacheGate.Release();
+        }
+    }
+
+    // Runs under _cacheGate. The marker is written first, so that an interruption is not forgotten.
+    private TmdbDeletion DeleteOwnedFiles()
+    {
+        try { File.WriteAllBytes(PendingDeletionPath, []); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+
+        // A folder that cannot be read is not an empty one.
+        if (OwnedFiles() is not { } files) return new TmdbDeletion(0, 1);
+        var (deleted, failed) = (0, 0);
+        foreach (var path in files)
+        {
+            if (TryDelete(path)) deleted++;
+            else failed++;
+        }
+
+        if (failed == 0) TryDelete(PendingDeletionPath);
+        return new TmdbDeletion(deleted, failed);
+    }
+
+    /// <returns>Null when the folder cannot be read.</returns>
+    private string[]? OwnedFiles()
+    {
+        try
+        {
+            return Directory.Exists(_cacheRoot)
+                ? [.. Directory.GetFiles(_cacheRoot).Where(path => OwnedFile.IsMatch(Path.GetFileName(path)))]
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // A date in the future says nothing about the age, so the file counts as expired.
+    private bool HasExpired(string path)
+    {
+        var retrieved = RetrievedUtc(path);
+        if (retrieved == DateTime.MaxValue) return false; // No such file.
+        var now = UtcNow();
+        return now - retrieved >= CacheLifetime || retrieved - now > SweepInterval;
+    }
+
+    /// <summary>
+    /// When TMDB supplied an entry: the earliest date known for the picture or its metadata. Reading a
+    /// file does not change it, and the date inside the metadata survives a copy of the profile.
+    /// </summary>
+    private static DateTime RetrievedUtc(string path)
+    {
+        var name = path.EndsWith(".tmp", StringComparison.Ordinal) ? path : Path.ChangeExtension(path, ".image");
+        var metadata = GetMetadataPath(name);
+        var earliest = DateTime.MaxValue;
+        foreach (var file in new[] { path, name, metadata })
+        {
+            try
+            {
+                if (File.Exists(file) && File.GetLastWriteTimeUtc(file) is var written && written < earliest) earliest = written;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        try
+        {
+            if (File.Exists(metadata) && new FileInfo(metadata).Length <= MaximumMetadataBytes &&
+                JsonSerializer.Deserialize<TmdbCachedMetadata>(File.ReadAllText(metadata))?.RetrievedUtc is { } recorded &&
+                recorded.ToUniversalTime() is var utc && utc < earliest) earliest = utc;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { }
+        return earliest;
     }
 
     private static IEnumerable<string> CandidateTitles(TmdbArtworkCandidate candidate)
@@ -986,47 +1245,33 @@ public sealed class TmdbArtworkService
         }
     }
 
-    private static async Task SaveMetadataCacheAsync(
+    private Task SaveMetadataCacheAsync(
         string path,
         TmdbCachedMetadata metadata,
+        int generation,
         CancellationToken cancellationToken)
     {
+        var json = JsonSerializer.SerializeToUtf8Bytes(metadata);
+        // Bound the serialized bytes, not just the overview: titles and JSON
+        // escaping can also enlarge an otherwise small metadata record.
+        return json.Length > MaximumMetadataBytes
+            ? Task.CompletedTask
+            : WriteCacheFileAsync(path, json, metadata.RetrievedUtc ?? UtcNow(), generation, cancellationToken);
+    }
+
+    /// <returns>True when the file is gone.</returns>
+    private static bool TryDelete(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return true;
         try
         {
-            var directory = Path.GetDirectoryName(path);
-            if (string.IsNullOrWhiteSpace(directory)) return;
-            Directory.CreateDirectory(directory);
-
-            var json = JsonSerializer.Serialize(metadata);
-            // Bound the serialized bytes, not just the overview: titles and JSON
-            // escaping can also enlarge an otherwise small metadata record.
-            if (Encoding.UTF8.GetByteCount(json) > MaximumMetadataBytes) return;
-            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                await File.WriteAllTextAsync(temporary, json, cancellationToken).ConfigureAwait(false);
-                File.Move(temporary, path, overwrite: true);
-            }
-            finally
-            {
-                TryDelete(temporary);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
+            if (File.Exists(path)) File.Delete(path);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            // Cache failure is non-fatal; the resolved poster and overview still apply.
+            return false;
         }
-    }
-
-    private static void TryDelete(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return;
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
     }
 
     private static HttpClient CreateSharedClient() => new()
@@ -1048,5 +1293,20 @@ public sealed class TmdbArtworkService
         string Title,
         int? Year,
         string? Overview,
-        string? PosterSha256);
+        string? PosterSha256,
+        // Absent in files written up to 1.0-dev.5.13; their file date counts instead.
+        DateTime? RetrievedUtc = null);
+
+    /// <summary>TMDB answered 401 or 403 to a request that carried the token.</summary>
+    private sealed class TmdbAccessException(HttpStatusCode status, int? code) : Exception($"TMDB refused access (HTTP {(int)status}).")
+    {
+        public HttpStatusCode Status { get; } = status;
+        public int? Code { get; } = code;
+
+        // Only the two codes that TMDB documents as the end of the caller's own account: 10 "Suspended API
+        // key: Access to your account has been suspended" and 31 "Account disabled: Your account is no
+        // longer active". 7 "Invalid API key" also means a typing error, and 45 "This user has been
+        // suspended" does not say whose account is meant.
+        public bool HasEnded => Status == HttpStatusCode.Unauthorized && Code is 10 or 31;
+    }
 }

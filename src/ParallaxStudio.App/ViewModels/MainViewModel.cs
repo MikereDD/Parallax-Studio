@@ -86,7 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
     private DateTimeOffset _lastResumePersistUtc = DateTimeOffset.MinValue;
     private bool _hasActiveMedia;
     private readonly LocalArtworkService _artworkService = new();
-    private readonly TmdbArtworkService _tmdbArtworkService = new();
+    private readonly TmdbArtworkService _tmdbArtworkService;
     private CancellationTokenSource? _artworkCancellation;
     private int _artworkLookupGeneration = -1;
     private string? _artworkLookupTitle;
@@ -209,8 +209,11 @@ public sealed partial class MainViewModel : ObservableObject
         IAppLogger logger,
         FilePickerService filePicker,
         IBluRayProtectionService bluRayProtection,
-        IStreamingServiceStore? streamingServiceStore = null)
+        IStreamingServiceStore? streamingServiceStore = null,
+        TmdbArtworkService? tmdbArtwork = null)
     {
+        // Only the application passes the service that owns the user's cache.
+        _tmdbArtworkService = tmdbArtwork ?? TmdbArtworkService.CreateInert();
         _bluRayProtection = bluRayProtection;
         _streamingServiceStore = streamingServiceStore;
         _playback = playback;
@@ -255,6 +258,7 @@ public sealed partial class MainViewModel : ObservableObject
         InitializePresentation();
         InitializeMedia();
         InitializeEngine();
+        InitializeTmdb();
     }
 
     public event EventHandler? CinemaSettingsChanged;
@@ -674,7 +678,9 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (_settings.OnlineArtworkEnabled == value) return;
             _settings.OnlineArtworkEnabled = value;
+            if (value) _tmdbArtworkService.RetryAccess();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(OnlineArtworkStatus));
             QueueSettingsSave();
             RestartArtworkLookup();
         }
@@ -783,6 +789,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(RememberVolume));
         OnPropertyChanged(nameof(DoubleClickFullscreen));
         UpdateCinemaSidebarState();
+        _ = RemoveExpiredTmdbDataAsync();
 
         StatusText = "Player shell ready. Waiting for the native video surface.";
         await LoadStreamingServicesAsync();
@@ -883,7 +890,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) ReportProblem(ex.Message);
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, ex.Message);
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
         }
     }
@@ -925,7 +932,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) ReportProblem(NetworkMediaUrl.Redact(ex.Message));
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, NetworkMediaUrl.Redact(ex.Message));
             await _logger.ErrorAsync($"Could not open {NetworkMediaUrl.SourceLabel(address.OriginalString)}", ex);
         }
     }
@@ -1393,7 +1400,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) ReportProblem($"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.");
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, $"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.");
             await _logger.ErrorAsync($"Could not open {disc.KindLabel} from {disc.DriveRoot}", ex);
         }
     }
@@ -1549,7 +1556,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             RestoreAfterRefusal(intent);
-            if (!intent.IsCancellationRequested) ReportProblem($"{disc.KindLabel} title {title.DisplayNumber} could not be opened.");
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, $"{disc.KindLabel} title {title.DisplayNumber} could not be opened.");
             await _logger.ErrorAsync(StatusText, ex);
         }
     }
@@ -2563,6 +2570,7 @@ public sealed partial class MainViewModel : ObservableObject
                 NowPlayingOverview = overview ?? string.Empty;
                 IsOverviewExpanded = false;
                 ApplyIdentity(tmdbResult);
+                OnPropertyChanged(nameof(OnlineArtworkStatus)); // A lookup can end with TMDB refusing the token.
             }
         }
         catch (OperationCanceledException) { }

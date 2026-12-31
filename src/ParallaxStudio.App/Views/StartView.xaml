@@ -42,7 +42,13 @@
                     <StackPanel.Style>
                         <Style TargetType="StackPanel">
                             <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers><DataTrigger Binding="{Binding IsEngineMissing}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                            <!-- Not while a message above already says it and offers the same button. -->
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions><Condition Binding="{Binding IsEngineMissing}" Value="True" /><Condition Binding="{Binding IsEngineProblem}" Value="False" /></MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
                         </Style>
                     </StackPanel.Style>
                     <TextBlock Text="Playing films, discs and streams needs libmpv, which you supply. Streaming services work without it."

@@ -617,6 +617,8 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayOpens { get; private set; }
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
+    public int DvdTitleOpens { get; private set; }
+    public int FileOpens { get; private set; }
     public List<Uri> NetworkOpens { get; } = [];
     public List<(string? Path, bool Hardware)> EngineConfigurations { get; } = [];
     public bool IsInitialized { get; set; } = true;
@@ -666,14 +668,16 @@ public class PlaybackDouble : DispatchProxy
                 return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
             case "SeekRelativeAsync": RelativeSeeks++; return Task.CompletedTask;
             case "StopAsync": Stops++; return Task.CompletedTask;
-            case "OpenFileAsync": return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
+            case "OpenFileAsync": FileOpens++; return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
             case "OpenBluRayAsync":
                 BluRayOpens++;
                 if (OpenFailure is not null) return Task.FromException(OpenFailure);
                 if (Snapshot.State == PlaybackState.Faulted) Snapshot = Snapshot with { FailureDetail = LastPlaybackError };
                 return Task.CompletedTask;
-            case "OpenBluRayTitleAsync": BluRayTitleOpens++; return Task.CompletedTask;
-            case "OpenDvdAsync": DvdOpens++; return Task.CompletedTask;
+            case "OpenBluRayTitleAsync": BluRayTitleOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenDvdAsync": DvdOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "SetMutedAsync": return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenDvdTitleAsync": DvdTitleOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
             case "SeekAbsoluteAsync":
                 if (args is { Length: >= 1 } && args[0] is double pos) SeekPositions.Add(pos);
                 if (args is { Length: >= 2 } && args[1] is CancellationToken seekToken) SeekTokens.Add(seekToken);

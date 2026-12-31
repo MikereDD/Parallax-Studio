@@ -67,7 +67,7 @@ public sealed partial class MainViewModel
                 EngineStatus = reason;
                 IsEngineMissing = true;
                 // Not having chosen one yet is not a fault: services, discs and settings work without it.
-                if (backend.IsEngineSelected) ReportProblem(reason);
+                if (backend.IsEngineSelected) ReportProblem(reason, isEngineProblem: true);
                 else StatusText = reason;
                 await _logger.WarningAsync(reason);
                 return;
@@ -85,7 +85,7 @@ public sealed partial class MainViewModel
             BackendText = "libmpv unavailable";
             EngineStatus = ex.Message;
             IsEngineMissing = true;
-            ReportProblem(ex.Message);
+            ReportProblem(ex.Message, isEngineProblem: true);
             await _logger.ErrorAsync("Could not attach libmpv to the WPF video surface.", ex);
         }
     }
@@ -100,7 +100,7 @@ public sealed partial class MainViewModel
             StatusText = "Checking the playback engine...";
             if (await _playback.CheckEngineAsync(path) is { } refusal)
             {
-                ReportProblem(refusal);
+                ReportProblem(refusal, isEngineProblem: true);
                 return;
             }
 
@@ -109,11 +109,13 @@ public sealed partial class MainViewModel
             if (_playback.IsInitialized)
             {
                 await ConfigureEngineAsync();
+                if (IsEngineProblem) ClearProblem();
                 StatusText = "Saved. The chosen file is used from the next start.";
             }
             else if (_videoSurface != nint.Zero)
             {
-                ProblemText = null;
+                // Whatever was refused is not opened again by itself; the user decides that.
+                ClearProblem();
                 await ConnectEngineAsync();
             }
         }

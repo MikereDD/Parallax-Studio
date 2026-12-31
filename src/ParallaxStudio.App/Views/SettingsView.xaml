@@ -1,6 +1,7 @@
 <UserControl x:Class="ParallaxStudio.App.Views.SettingsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources><ResourceDictionary Source="/ParallaxStudio.App;component/Assets/TmdbLogo.xaml" /></UserControl.Resources>
     <!-- All settings. -->
     <Grid>
         <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -111,7 +112,7 @@
                 </Border>
                 <Border Style="{StaticResource SettingsRowBorder}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Cache downloaded posters" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Keep TMDB posters under Parallax Studio's LocalAppData cache for fast reuse." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Cache downloaded posters" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Keep TMDB posters and plots on this computer for up to 180 days." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
                         <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding CacheOnlineArtwork, Mode=TwoWay}" AutomationProperties.Name="Cache online artwork"/>
                     </Grid>
                 </Border>
@@ -119,9 +120,16 @@
                 <TextBlock Text="CREDITS / TMDB" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
                 <Border Style="{StaticResource SettingsRowBorder}">
                     <StackPanel>
-                        <TextBlock Text="{Binding OnlineArtworkStatus}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
-                        <TextBlock Text="This product uses the TMDB API but is not endorsed or certified by TMDB." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                        <Image Source="{StaticResource TmdbLogo}" Height="14" HorizontalAlignment="Left" AutomationProperties.Name="TMDB logo"/>
+                        <TextBlock Text="This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        <TextBlock Text="{Binding OnlineArtworkStatus}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="Wrap" Margin="0,7,0,0"/>
                     </StackPanel>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="TMDB data on this computer" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Delete all posters, plots and titles from TMDB and turn online posters off. Your own artwork stays." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Delete TMDB data" Style="{StaticResource CommandButton}" VerticalAlignment="Center" Command="{Binding DeleteTmdbDataCommand}" AutomationProperties.Name="Delete TMDB data"/>
+                    </Grid>
                 </Border>
 
                 <TextBlock Text="CONTROLS OVER VIDEO" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />

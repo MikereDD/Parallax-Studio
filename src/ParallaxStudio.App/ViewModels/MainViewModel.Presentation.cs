@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Input;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.Presentation;
+using ParallaxStudio.Core.Services;
 
 namespace ParallaxStudio.App.ViewModels;
 
@@ -18,6 +19,7 @@ public sealed partial class MainViewModel
     private bool _isOptionsPinned;
     private string? _problemText;
     private string? _dismissedProblem;
+    private bool _isEngineProblem;
 
     public ICommand ToggleInfoCommand { get; private set; } = null!;
     public ICommand ToggleLayoutCommand { get; private set; } = null!;
@@ -105,6 +107,9 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>The problem shown is that playback has no usable engine, so choosing a file can solve it.</summary>
+    public bool IsEngineProblem { get => _isEngineProblem; private set => SetProperty(ref _isEngineProblem, value); }
+
     public bool HasProblem => ProblemText is not null;
     public bool HasNotice => HasProblem || IsProviderNoticeVisible;
 
@@ -121,6 +126,7 @@ public sealed partial class MainViewModel
         {
             _dismissedProblem = ProblemText;
             ProblemText = null;
+            IsEngineProblem = false;
         });
         Presentation.PropertyChanged += (_, e) =>
         {
@@ -222,16 +228,23 @@ public sealed partial class MainViewModel
         return true;
     }
 
-    private void ReportProblem(string message)
+    private void ReportProblem(string message, bool isEngineProblem = false)
     {
         StatusText = message;
         // Playback repeats a failed state; a message that was dismissed must not come back by itself.
-        if (!string.IsNullOrWhiteSpace(message) && message != _dismissedProblem) ProblemText = message;
+        if (string.IsNullOrWhiteSpace(message) || message == _dismissedProblem) return;
+        IsEngineProblem = isEngineProblem;
+        ProblemText = message;
     }
+
+    // A missing engine explains itself. Any other failure keeps the message of its caller.
+    private void ReportOpenProblem(Exception failure, string message) =>
+        ReportProblem(failure is PlaybackEngineUnavailableException ? failure.Message : message, failure is PlaybackEngineUnavailableException);
 
     private void ClearProblem()
     {
         _dismissedProblem = null;
         ProblemText = null;
+        IsEngineProblem = false;
     }
 }

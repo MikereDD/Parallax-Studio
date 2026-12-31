@@ -236,6 +236,9 @@ internal static class Program
         tests.Run("Window placement across real monitors", ViewModelChecks.WindowPlacementChecks);
         await tests.RunGroupAsync("Settings from the previous version", ViewModelChecks.RunSettingsMigrationChecksAsync);
         await tests.RunGroupAsync("Choosing the playback engine", ViewModelChecks.RunEngineChecksAsync);
+        await tests.RunGroupAsync("Choosing the engine from the message", ViewModelChecks.RunEngineNoticeChecksAsync);
+        await tests.RunGroupAsync("Deleting TMDB data", ViewModelChecks.RunTmdbDataChecksAsync);
+        await tests.RunGroupAsync("TMDB logo and notice", ViewModelChecks.RunTmdbCreditsChecksAsync);
         await tests.RunGroupAsync("Presentation changes in the real window", ViewModelChecks.RunPresentationWindowChecksAsync);
         await tests.RunAsync("Closing while discs are scanned", ViewModelChecks.ClosingDuringDiscScanChecks);
         tests.Run("When controls over video show and hide", ViewModelChecks.OverlayRuleChecks);
