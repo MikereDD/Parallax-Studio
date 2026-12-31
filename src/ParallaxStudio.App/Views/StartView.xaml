@@ -38,6 +38,17 @@
                            Style="{StaticResource BodyText}"
                            TextAlignment="Center"
                            Margin="0,10,0,0" />
+                <StackPanel Margin="0,20,0,0">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers><DataTrigger Binding="{Binding IsEngineMissing}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <TextBlock Text="Playing films, discs and streams needs libmpv, which you supply. Streaming services work without it."
+                               Style="{StaticResource BodyText}" TextAlignment="Center" />
+                    <Button Content="Choose playback engine" Style="{StaticResource CommandButton}" Command="{Binding ChooseEngineCommand}" HorizontalAlignment="Center" Margin="0,12,0,0" AutomationProperties.Name="Choose the playback engine" />
+                </StackPanel>
                 <WrapPanel HorizontalAlignment="Center" Margin="0,24,0,0">
                     <Button Content="Open video" Style="{StaticResource PrimaryButton}" Command="{Binding OpenCommand}" MinWidth="136" Margin="5" AutomationProperties.Name="Choose a video" />
                     <Button Content="Scan discs" Style="{StaticResource CommandButton}" Command="{Binding ScanDiscsCommand}" MinWidth="120" Margin="5" AutomationProperties.Name="Scan optical discs" />

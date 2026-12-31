@@ -72,6 +72,9 @@ internal sealed class DvdHostSessionException(
     public DvdHostFailureKind Kind { get; } = kind;
 }
 
+/// <summary>The playback engine file and decoding choice handed to a new DVD host process.</summary>
+internal sealed record DvdHostEngine(string Path, bool HardwareDecoding);
+
 internal sealed class DvdPlaybackHostClient : IAsyncDisposable
 {
     private readonly IAppLogger _logger;
@@ -102,6 +105,9 @@ internal sealed class DvdPlaybackHostClient : IAsyncDisposable
         _hostPath = string.IsNullOrWhiteSpace(hostPath) ? throw new ArgumentException("A host path is required.", nameof(hostPath)) : hostPath;
         _timeouts = timeouts ?? throw new ArgumentNullException(nameof(timeouts));
     }
+
+    /// <summary>Used by the next host process that starts.</summary>
+    public DvdHostEngine Engine { get; set; } = new(string.Empty, true);
 
     /// <summary>Identifier of the current host session, or 0 when no session exists.</summary>
     public long SessionId => CurrentSession?.Id ?? 0;
@@ -345,6 +351,10 @@ internal sealed class DvdPlaybackHostClient : IAsyncDisposable
         startInfo.ArgumentList.Add(Math.Clamp(volume, 0, 100).ToString("0.##", CultureInfo.InvariantCulture));
         startInfo.ArgumentList.Add("--muted");
         startInfo.ArgumentList.Add(muted ? "1" : "0");
+        startInfo.ArgumentList.Add("--engine");
+        startInfo.ArgumentList.Add(Engine.Path);
+        startInfo.ArgumentList.Add("--hwdec");
+        startInfo.ArgumentList.Add(MpvPlaybackService.HardwareDecodingMode(Engine.HardwareDecoding));
 
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);

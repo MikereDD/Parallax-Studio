@@ -62,6 +62,20 @@
                     </Grid>
                 </Border>
 
+                <TextBlock Text="PLAYBACK ENGINE" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Engine file (libmpv)" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Not included with Parallax Studio. Choose libmpv-2.dll from the official mpv 0.42.0 GPL build for Windows x64." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/><TextBlock Text="{Binding EngineStatus}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Choose file" Style="{StaticResource CommandButton}" VerticalAlignment="Center" Command="{Binding ChooseEngineCommand}" AutomationProperties.Name="Choose the playback engine file"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Video decoding" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Automatic uses the graphics hardware when it can and software otherwise." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="132" VerticalAlignment="Center" ItemsSource="{Binding VideoDecodingModes}" SelectedItem="{Binding VideoDecoding, Mode=TwoWay}" AutomationProperties.Name="Video decoding"/>
+                    </Grid>
+                </Border>
+
                 <TextBlock Text="PLAYBACK" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
                 <Border Style="{StaticResource SettingsRowBorder}">
                     <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

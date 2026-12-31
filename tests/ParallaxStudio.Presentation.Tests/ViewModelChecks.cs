@@ -618,6 +618,9 @@ public class PlaybackDouble : DispatchProxy
     public int BluRayTitleOpens { get; private set; }
     public int DvdOpens { get; private set; }
     public List<Uri> NetworkOpens { get; } = [];
+    public List<(string? Path, bool Hardware)> EngineConfigurations { get; } = [];
+    public bool IsInitialized { get; set; } = true;
+    public Func<string?, PlaybackBackendStatus> Engines { get; set; } = _ => new(false, "Presentation tests");
     public int RelativeSeeks { get; private set; }
     public int Stops { get; private set; }
     public List<double> SeekPositions { get; } = [];
@@ -642,12 +645,15 @@ public class PlaybackDouble : DispatchProxy
             case "add_StateChanged": _changed += (EventHandler<PlaybackStateChangedEventArgs>)args![0]!; return null;
             case "remove_StateChanged": _changed -= (EventHandler<PlaybackStateChangedEventArgs>)args![0]!; return null;
             case "get_Snapshot": return Snapshot;
-            case "get_IsInitialized": return true;
+            case "get_IsInitialized": return IsInitialized;
             case "get_BackendDescription": return "Presentation test double";
             case "get_LastPlaybackError": return LastPlaybackError;
             case "get_DiscDecryptionProvider": return "Test double";
             case "IsMakeMkvLibMmbdAvailable": return LibMmbdAvailable;
-            case "ProbeAsync": return Task.FromResult(new PlaybackBackendStatus(false, "Presentation tests"));
+            case "InitializeAsync": IsInitialized = true; return Task.CompletedTask;
+            case "ConfigureEngineAsync": EngineConfigurations.Add(((string?)args![0], (bool)args[1]!)); return Task.CompletedTask;
+            case "CheckEngineAsync": return Task.FromResult(Engines((string)args![0]!).Error);
+            case "ProbeAsync": return Task.FromResult(Engines(EngineConfigurations.Count > 0 ? EngineConfigurations[^1].Path : null));
             case "GetTracksAsync":
                 var pending = NextTrackRead;
                 NextTrackRead = null;

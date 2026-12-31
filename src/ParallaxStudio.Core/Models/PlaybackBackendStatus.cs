@@ -4,4 +4,5 @@ public sealed record PlaybackBackendStatus(
     bool IsAvailable,
     string Description,
     string? LibraryPath = null,
-    string? Error = null);
+    string? Error = null,
+    bool IsEngineSelected = true);

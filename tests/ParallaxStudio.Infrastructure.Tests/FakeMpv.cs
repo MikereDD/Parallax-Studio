@@ -61,8 +61,10 @@ internal sealed class FakeMpv : IDisposable
             ["mpv_hook_add"] = new LibMpvLibrary.MpvHookAdd((_, _, _, _) => 0),
             ["mpv_hook_continue"] = new LibMpvLibrary.MpvHookContinue((_, _) => { _hookAnswered.Release(); return 0; })
         };
-        Library = new LibMpvLibrary(name => Marshal.GetFunctionPointerForDelegate(_exports[name]));
+        Library = new LibMpvLibrary(Export);
     }
+
+    public nint Export(string name) => Marshal.GetFunctionPointerForDelegate(_exports[name]);
 
     // The network policy's own client: a blocking queue of load hooks, ended by the player's shutdown.
     private const nint PolicyClient = 2;

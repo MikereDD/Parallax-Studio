@@ -100,6 +100,7 @@ internal static partial class Program
             .. ProviderInspectionChecks,
             .. RuntimeObservationChecks,
             .. PlaybackAttributionChecks, .. OutcomeChecks,
+            .. EngineChecks,
             .. NetworkPolicyChecks, .. NetworkPlaybackChecks
         ];
 

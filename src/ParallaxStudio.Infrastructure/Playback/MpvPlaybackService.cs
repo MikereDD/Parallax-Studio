@@ -65,6 +65,11 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private readonly SemaphoreSlim _discDiscoveryGate = new(1, 1);
     private readonly CancellationTokenSource _pollCancellation = new();
     private nint _context;
+    // Set by ConfigureEngineAsync and read under _gate, except by the DVD paths, which only pass them on.
+    private string? _enginePath;
+    private bool _hardwareDecoding = true;
+    private string? _engineError;
+    private int _decodingReport; // polls left until the decoder of the current file is logged
     private Task? _pollTask;
     private bool _disposed;
     private bool _paused;
@@ -125,16 +130,58 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     /// belong to an earlier request, or cannot be attributed, are only logged.</summary>
     public string? LastPlaybackError { get; private set; }
 
+    public async Task ConfigureEngineAsync(string? libraryPath, bool hardwareDecoding, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _enginePath = libraryPath;
+            var changed = _hardwareDecoding != hardwareDecoding;
+            _hardwareDecoding = hardwareDecoding;
+            if (!changed || !IsInitialized) return;
+            _library.SetProperty(_context, "hwdec", HardwareDecodingMode(hardwareDecoding));
+            _decodingReport = DecodingReportDelay;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<string?> CheckEngineAsync(string libraryPath, CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            using var file = MpvEngineFile.OpenVerified(libraryPath, out _, out var message);
+            return message;
+        }, cancellationToken);
+
+    /// <summary>"auto-safe" uses the hardware methods mpv trusts and falls back to software by itself.</summary>
+    internal static string HardwareDecodingMode(bool enabled) => enabled ? "auto-safe" : "no";
+
+    // About one second: before the first frames mpv does not know the decoder yet.
+    private const int DecodingReportDelay = 4;
+
+    // Runs under _gate.
+    private bool TryLoadEngine(out string? error)
+    {
+        var loaded = _library.TryLoad(_enginePath, out error);
+        _engineError = error;
+        return loaded;
+    }
+
     public async Task<PlaybackBackendStatus> ProbeAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_library.TryLoad(out var error))
+            // Reading and checking the file takes a moment, so the caller's thread stays free.
+            var (loaded, error) = await Task.Run(() => (TryLoadEngine(out var reason), reason), CancellationToken.None).ConfigureAwait(false);
+            if (!loaded)
             {
-                BackendDescription = "libmpv missing";
-                return new PlaybackBackendStatus(false, BackendDescription, Error: error);
+                BackendDescription = "libmpv unavailable";
+                return new PlaybackBackendStatus(false, BackendDescription, Error: error, IsEngineSelected: _library.Problem != MpvEngineProblem.NotSelected);
             }
 
             BackendDescription = _library.GetClientApiVersion();
@@ -158,7 +205,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _dvdHost ??= _dvdHostFactory(logger);
             if (IsInitialized) return;
             ConfigureDiscDecryptionProvider();
-            if (!_library.TryLoad(out var loadError))
+            if (!TryLoadEngine(out var loadError))
             {
                 throw new FileNotFoundException(loadError, "libmpv-2.dll");
             }
@@ -176,6 +223,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 _library.SetOption(_context, "input-vo-keyboard", "no");
                 // By default libmpv runs an external downloader when an address fails to load.
                 _library.SetOption(_context, "ytdl", "no");
+                _library.SetOption(_context, "hwdec", HardwareDecodingMode(_hardwareDecoding));
                 foreach (var option in EngineOptionsForTesting) _library.SetOption(_context, option.Key, option.Value);
                 _library.Initialize(_context);
                 _networkGuard = new NetworkPolicyGuard(_library, _context, _networkRedactor);
@@ -449,7 +497,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         try
         {
             ConfigureDiscDecryptionProvider();
-            if (!_library.TryLoad(out var loadError))
+            if (!_library.TryLoad(_enginePath, out var loadError))
             {
                 throw new InvalidOperationException(loadError ?? "libmpv could not be loaded.");
             }
@@ -685,6 +733,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             throw new InvalidOperationException("The selected optical source is not a DVD.");
         if (!disc.IsReady)
             throw new InvalidOperationException("The DVD drive is not ready.");
+        RequireEngineForDvd();
 
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         long generation = -1;
@@ -714,6 +763,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             });
 
             _dvdHost ??= _dvdHostFactory(logger);
+            _dvdHost.Engine = new DvdHostEngine(SharedEnginePath, _hardwareDecoding);
             await _dvdHost.StartAsync(
                 _videoWindowHandle,
                 disc,
@@ -743,6 +793,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             throw new InvalidOperationException("The DVD drive is not ready.");
         if (titleIndex < 0)
             throw new ArgumentOutOfRangeException(nameof(titleIndex));
+        RequireEngineForDvd();
 
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         long generation = -1;
@@ -791,6 +842,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             });
 
             _dvdHost ??= _dvdHostFactory(logger);
+            _dvdHost.Engine = new DvdHostEngine(SharedEnginePath, _hardwareDecoding);
             await _dvdHost.StartAsync(
                 _videoWindowHandle,
                 disc,
@@ -1128,6 +1180,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         };
         startInfo.ArgumentList.Add(device);
         startInfo.ArgumentList.Add("0");
+        startInfo.ArgumentList.Add(SharedEnginePath);
 
         await logger.InfoAsync($"Building full DVD title map for {device} before playback using the first authored title as the probe anchor.", cancellationToken).ConfigureAwait(false);
 
@@ -1503,6 +1556,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             await LogPlaybackStoppedAsync(previous, cancellationToken).ConfigureAwait(false);
             return;
         }
+        if (!IsInitialized) return; // Without an engine nothing plays, and a caller that stops first can go on.
 
         await WithInitializedContextAsync(context =>
         {
@@ -1810,6 +1864,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                 List<MpvDiagnosticEvent> diagnosticEvents = [];
                 long? providerCheckLoad = null;
+                string? decoding = null;
                 var endedRequests = 0L;
                 await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
@@ -1953,6 +2008,10 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                     if (next with { Network = _network?.State } != Snapshot) SetSnapshot(next);
 
+                    if (fileLoaded) _decodingReport = DecodingReportDelay;
+                    if (_decodingReport > 0 && state == PlaybackState.Playing && --_decodingReport == 0)
+                        decoding = _library.GetProperty(_context, "hwdec-current");
+
                     if (fileLoaded && _bluRayVerificationPending)
                     {
                         // Consume the pending verification only for the load it belongs to;
@@ -1989,6 +2048,8 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         await logger.InfoAsync(message + logOrigin, cancellationToken).ConfigureAwait(false);
                 }
 
+                if (!string.IsNullOrEmpty(decoding)) // empty without a video track
+                    await logger.InfoAsync($"Video decoding: {(decoding == "no" ? "software" : $"hardware ({decoding})")}.", cancellationToken).ConfigureAwait(false);
                 if (providerCheckLoad is long loadId)
                     providerResult = (loadId, await CheckLoadedProviderAsync(loadId, cancellationToken).ConfigureAwait(false));
                 await LogBluRayRuntimeAsync(cancellationToken).ConfigureAwait(false);
@@ -2184,7 +2245,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private async Task LogNativeDiscLibrariesAsync(CancellationToken cancellationToken)
     {
         var baseDirectory = AppContext.BaseDirectory;
-        foreach (var file in new[] { "libmpv-2.dll", "libaacs.dll", "libbdplus.dll", "libdvdcss-2.dll" })
+        foreach (var file in new[] { "libaacs.dll", "libbdplus.dll", "libdvdcss-2.dll" })
         {
             var path = Path.Combine(baseDirectory, file);
             await logger.InfoAsync($"Native library file {file}: {(File.Exists(path) ? $"present at {path} (file check only)" : "not present in output directory")}", cancellationToken)
@@ -2489,13 +2550,22 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private Task RunPlayerCommandAsync(Action<nint> action, CancellationToken cancellationToken) =>
         WithInitializedContextAsync(action, cancellationToken, playerCommand: true);
 
+    /// <summary>The engine file for the DVD processes: the loaded one, so that every process uses the same.</summary>
+    private string SharedEnginePath => _library.LoadedPath ?? _enginePath ?? string.Empty;
+
+    // DVDs play in their own process. Without an engine it could only fail with a less useful message.
+    private void RequireEngineForDvd()
+    {
+        if (_videoWindowHandle == nint.Zero && _engineError is { } reason) throw new InvalidOperationException(reason);
+    }
+
     private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken, bool playerCommand = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!IsInitialized) throw new InvalidOperationException("libmpv is not initialized yet.");
+            if (!IsInitialized) throw new InvalidOperationException(_engineError ?? "libmpv is not initialized yet.");
             action(_context);
         }
         catch (Exception ex)

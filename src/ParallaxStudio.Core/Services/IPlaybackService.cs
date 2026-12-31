@@ -17,6 +17,12 @@ public interface IPlaybackService : IAsyncDisposable
     bool IsMakeMkvLibMmbdAvailable();
     string DiscDecryptionProvider { get; }
 
+    /// <summary>Sets where the user keeps the playback engine and whether video may be decoded by the
+    /// graphics hardware. The location is used until an engine is loaded; the decoding choice applies at
+    /// once, except to a DVD that is already open.</summary>
+    Task ConfigureEngineAsync(string? libraryPath, bool hardwareDecoding, CancellationToken cancellationToken = default);
+    /// <summary>Checks an engine file without loading it. Null means it can be used; otherwise the reason.</summary>
+    Task<string?> CheckEngineAsync(string libraryPath, CancellationToken cancellationToken = default);
     Task<PlaybackBackendStatus> ProbeAsync(CancellationToken cancellationToken = default);
     Task InitializeAsync(nint windowHandle, CancellationToken cancellationToken = default);
     Task OpenFileAsync(string path, CancellationToken cancellationToken = default);

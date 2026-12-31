@@ -31,7 +31,7 @@ internal static class Program
             var muted = options.GetValueOrDefault("muted") == "1";
             var source = titleSelector >= 0 ? $"dvd://{titleSelector}" : "dvd://";
 
-            if (!Library.TryLoad(out var loadError))
+            if (!Library.TryLoad(options.GetValueOrDefault("engine"), out var loadError))
                 throw new InvalidOperationException(loadError ?? "libmpv could not be loaded.");
 
             _context = Library.Create();
@@ -43,6 +43,7 @@ internal static class Program
             Library.SetOption(_context, "force-window", "no");
             Library.SetOption(_context, "input-default-bindings", "no");
             Library.SetOption(_context, "input-vo-keyboard", "no");
+            Library.SetOption(_context, "hwdec", options.GetValueOrDefault("hwdec") ?? "no");
             Library.Initialize(_context);
             Library.RequestLogMessages(_context, "info");
             Library.SetProperty(_context, "volume", Math.Clamp(volume, 0, 100).ToString("0.##", CultureInfo.InvariantCulture));

@@ -169,10 +169,7 @@ else {
     Write-Warning 'MakeMKV libmmbd64.dll was not found. Standard libaacs/libbdplus will remain active.'
 }
 
-$nativeDll = Join-Path $root 'native\libmpv-2.dll'
-if (-not (Test-Path -LiteralPath $nativeDll)) {
-    Write-Warning "libmpv-2.dll is missing. Run '.\build.ps1 -Bootstrap' to download it."
-}
+Write-Host 'libmpv is not part of the build. Choose libmpv-2.dll in Settings, under Playback engine.' -ForegroundColor DarkCyan
 
 $runtimeDvdCss = Join-Path $appOutput 'libdvdcss-2.dll'
 if (Test-Path -LiteralPath $runtimeDvdCss) {

@@ -22,6 +22,25 @@ public sealed class FilePickerService
 
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
+
+    public string? PickEngineFile(string? initialDirectory)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose the playback engine",
+            CheckFileExists = true,
+            Multiselect = false,
+            Filter = "libmpv|libmpv-2.dll|Libraries|*.dll"
+        };
+
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
     public string? PickSubtitleFile(string? initialDirectory)
     {
         var dialog = new OpenFileDialog

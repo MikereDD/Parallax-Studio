@@ -254,6 +254,7 @@ public sealed partial class MainViewModel : ObservableObject
         InitializeStreamingServiceCommands();
         InitializePresentation();
         InitializeMedia();
+        InitializeEngine();
     }
 
     public event EventHandler? CinemaSettingsChanged;
@@ -739,8 +740,14 @@ public sealed partial class MainViewModel : ObservableObject
         if (_initialized) return;
         _initialized = true;
 
-        var loaded = await _settingsService.LoadAsync();
-        CopySettings(loaded, _settings);
+        try
+        {
+            CopySettings(await _settingsService.LoadAsync(), _settings);
+        }
+        finally
+        {
+            _settingsLoaded.TrySetResult();
+        }
         Presentation.Layout = PresentationState.ParseLayout(_settings.PresentationLayout);
         _volume = _settings.RememberVolume ? _settings.Volume : 68;
         _selectedTheme = _settings.ThemeName;
@@ -768,6 +775,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(OnlineArtworkEnabled));
         OnPropertyChanged(nameof(CacheOnlineArtwork));
         OnPropertyChanged(nameof(OnlineArtworkStatus));
+        OnPropertyChanged(nameof(VideoDecoding));
         OnPropertyChanged(nameof(ResumePlayback));
         OnPropertyChanged(nameof(SeekStepSeconds));
         OnPropertyChanged(nameof(SeekBackToolTip));
@@ -780,34 +788,6 @@ public sealed partial class MainViewModel : ObservableObject
         await LoadStreamingServicesAsync();
         await ScanDiscsAsync();
         _discWatchTask = WatchOpticalDiscsAsync(_discWatchCancellation.Token);
-    }
-
-    public async Task AttachVideoAsync(nint handle)
-    {
-        try
-        {
-            StatusText = "Checking the libmpv backend...";
-            var backend = await _playback.ProbeAsync();
-            BackendText = backend.Description;
-
-            if (!backend.IsAvailable)
-            {
-                ReportProblem("libmpv-2.dll is missing. Copy it into the native folder, rebuild, and relaunch.");
-                await _logger.WarningAsync(backend.Error ?? StatusText);
-                return;
-            }
-
-            await _playback.InitializeAsync(handle);
-            await _playback.SetVolumeAsync(Volume);
-            BackendText = _playback.BackendDescription;
-            StatusText = "libmpv connected. Open a local video to test the foundation build.";
-        }
-        catch (Exception ex)
-        {
-            BackendText = "libmpv unavailable";
-            ReportProblem(ex.Message);
-            await _logger.ErrorAsync("Could not attach libmpv to the WPF video surface.", ex);
-        }
     }
 
     public void CaptureWindowState(double width, double height, double left, double top, bool isMaximized)
@@ -2673,6 +2653,8 @@ public sealed partial class MainViewModel : ObservableObject
         destination.CinemaAutoExpand = source.SchemaVersion >= 7 && source.CinemaAutoExpand;
         destination.RestoreSidebarWhenPlaybackStops = source.RestoreSidebarWhenPlaybackStops;
         destination.ShowSidebarWhenPaused = source.ShowSidebarWhenPaused;
+        destination.PlaybackEnginePath = string.IsNullOrWhiteSpace(source.PlaybackEnginePath) ? null : source.PlaybackEnginePath;
+        destination.VideoDecoding = source.VideoDecoding == SoftwareDecoding ? SoftwareDecoding : AutomaticDecoding;
         destination.ResumePlayback = source.ResumePlayback;
         destination.ResumeMinimumSeconds = Math.Clamp(source.ResumeMinimumSeconds, 5, 300);
         destination.ResumeCompletionThresholdSeconds = Math.Clamp(source.ResumeCompletionThresholdSeconds, 15, 600);

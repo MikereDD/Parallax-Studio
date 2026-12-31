@@ -184,7 +184,7 @@ internal static partial class ViewModelChecks
         {
             var stored = new MainViewModel(System.Reflection.DispatchProxy.Create<IPlaybackService, PlaybackDouble>(), new FixedSettings(new AppSettings { SchemaVersion = schema, CinemaAutoExpand = true }), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
             await stored.InitializeViewAsync();
-            Check(stored.CinemaAutoExpand == (schema == 7), $"Hiding the panel, schema {schema}: only a choice made in this version counts");
+            Check(stored.CinemaAutoExpand == (schema >= 7), $"Hiding the panel, schema {schema}: only a choice made in this version counts");
             await stored.ShutdownAsync();
         }
 

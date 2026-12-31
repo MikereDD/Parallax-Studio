@@ -2,8 +2,9 @@ namespace ParallaxStudio.Core.Models;
 
 public sealed class AppSettings
 {
-    /// <summary>7 adds presentation, Mini Player and media reveal choices. Older files load with their defaults.</summary>
-    public const int CurrentSchemaVersion = 7;
+    /// <summary>7 adds presentation, Mini Player and media reveal choices; 8 adds the playback engine and
+    /// video decoding. Older files load with their defaults.</summary>
+    public const int CurrentSchemaVersion = 8;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public double Volume { get; set; } = 68;
@@ -27,6 +28,10 @@ public sealed class AppSettings
     public bool CinemaAutoExpand { get; set; }
     public bool RestoreSidebarWhenPlaybackStops { get; set; } = true;
     public bool ShowSidebarWhenPaused { get; set; }
+
+    // Playback engine. The user supplies libmpv; decoding is "Automatic" or "Software".
+    public string? PlaybackEnginePath { get; set; }
+    public string VideoDecoding { get; set; } = "Automatic";
 
     // Playback behavior
     public bool ResumePlayback { get; set; } = true;

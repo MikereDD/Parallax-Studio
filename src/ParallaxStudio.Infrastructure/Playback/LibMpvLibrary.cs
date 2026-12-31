@@ -151,34 +151,41 @@ internal sealed class LibMpvLibrary : IDisposable
     public string? LoadedPath { get; private set; }
     public bool IsLoaded => _libraryHandle != nint.Zero || _exportResolver is not null;
 
-    public bool TryLoad(out string? error)
+    /// <summary>Why the last <see cref="TryLoad"/> failed.</summary>
+    public MpvEngineProblem Problem { get; private set; }
+
+    /// <summary>Loads the engine from the selected location (see <see cref="MpvEngineFile.Resolve"/>),
+    /// only after the file has passed every check.</summary>
+    public bool TryLoad(string? selectedPath, out string? error)
     {
         error = null;
         if (IsLoaded) return true;
 
-        foreach (var candidate in GetCandidates())
+        var path = MpvEngineFile.Resolve(selectedPath);
+        using var verified = MpvEngineFile.OpenVerified(path, out var problem, out error);
+        Problem = problem;
+        if (verified is null) return false;
+
+        path = Path.GetFullPath(path!);
+        _libraryHandle = LoadLibraryEx(path, nint.Zero, LoadLibrarySearchSystem32);
+        if (_libraryHandle == nint.Zero)
         {
-            try
-            {
-                if (!NativeLibrary.TryLoad(candidate, out _libraryHandle)) continue;
-                LoadedPath = candidate;
-                BindExports();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                if (_libraryHandle != nint.Zero)
-                {
-                    NativeLibrary.Free(_libraryHandle);
-                    _libraryHandle = nint.Zero;
-                }
-            }
+            Problem = MpvEngineProblem.Unreadable;
+            error = $"Windows could not load the playback engine: {Marshal.GetLastPInvokeErrorMessage()}";
+            return false;
         }
 
-        error ??= "libmpv-2.dll was not found in the application folder, runtimes folder, or PARALLAX_STUDIO_LIBMPV path.";
-        return false;
+        BindExports();
+        LoadedPath = path;
+        return true;
     }
+
+    // Libraries the engine depends on come only from the Windows folder, not from the folder the user
+    // keeps the engine in, the working directory or PATH.
+    private const uint LoadLibrarySearchSystem32 = 0x00000800;
+
+    [DllImport("kernel32.dll", EntryPoint = "LoadLibraryExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern nint LoadLibraryEx(string fileName, nint reserved, uint flags);
 
     public string GetClientApiVersion()
     {
@@ -479,16 +486,6 @@ internal sealed class LibMpvLibrary : IDisposable
             if (valuePointer != nint.Zero) Marshal.FreeCoTaskMem(valuePointer);
             if (namePointer != nint.Zero) Marshal.FreeCoTaskMem(namePointer);
         }
-    }
-
-    private static IEnumerable<string> GetCandidates()
-    {
-        var explicitPath = Environment.GetEnvironmentVariable("PARALLAX_STUDIO_LIBMPV");
-        if (!string.IsNullOrWhiteSpace(explicitPath)) yield return explicitPath;
-
-        yield return Path.Combine(AppContext.BaseDirectory, "libmpv-2.dll");
-        yield return Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", "libmpv-2.dll");
-        yield return "libmpv-2.dll";
     }
 
     private void EnsureLoaded()

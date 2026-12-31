@@ -8,7 +8,7 @@ namespace ParallaxStudio.Infrastructure.Tests;
 
 /// <summary>
 /// The production playback service with the real libmpv against a scripted loopback server. Video
-/// and audio output are null. Skipped when native/libmpv-2.dll has not been restored.
+/// and audio output are null. Skipped without the qualified libmpv (see EngineChecks.cs).
 /// </summary>
 internal static partial class Program
 {
@@ -45,7 +45,7 @@ internal static partial class Program
     {
         if (EngineRig.LibraryPath is null)
         {
-            Console.WriteLine("SKIP: native/libmpv-2.dll is not present; run scripts/Get-NativeDependencies.ps1.");
+            Console.WriteLine("SKIP: the qualified libmpv-2.dll is not available; set PARALLAX_STUDIO_LIBMPV.");
             return;
         }
 
@@ -56,7 +56,7 @@ internal static partial class Program
 
     private sealed class EngineRig : IAsyncDisposable
     {
-        public static string? LibraryPath { get; } = FindLibrary();
+        public static string? LibraryPath => QualifiedEngine;
         public LoopbackMediaServer Server { get; } = new();
         public TestLogger Log { get; } = new();
         public string Folder { get; } = Directory.CreateTempSubdirectory("parallax-network-").FullName;
@@ -64,17 +64,9 @@ internal static partial class Program
         public PlaybackSnapshot Now => Service.Snapshot;
         public List<PlaybackSnapshot> History { get; } = [];
 
-        private static string? FindLibrary()
-        {
-            for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-                if (Path.Combine(folder.FullName, "native", "libmpv-2.dll") is var path && File.Exists(path)) return path;
-            return null;
-        }
-
         public async Task StartAsync(bool trustServer = true)
         {
             if (Service is not null) await Service.DisposeAsync();
-            Environment.SetEnvironmentVariable("PARALLAX_STUDIO_LIBMPV", LibraryPath);
             var options = new Dictionary<string, string> { ["ao"] = "null" };
             // Set PARALLAX_TEST_REAL_VIDEO=1 to render into a hidden window: some pause and end
             // behaviour depends on a real video output.
@@ -84,6 +76,7 @@ internal static partial class Program
             if (trustServer) options["tls-ca-file"] = Server.AuthorityFile;
             Service = new MpvPlaybackService(Log, logger => new DvdPlaybackHostClient(logger, StubPath, TestTimeouts)) { EngineOptionsForTesting = options };
             Service.StateChanged += (_, change) => { lock (History) History.Add(change.Snapshot); };
+            await Service.ConfigureEngineAsync(LibraryPath, true);
             await Service.InitializeAsync(window);
         }
 

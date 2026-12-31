@@ -99,12 +99,12 @@ internal static partial class ViewModelChecks
             var migrated = JsonSerializer.SerializeToElement(await SessionAsync());
             foreach (var value in JsonDocument.Parse(old).RootElement.EnumerateObject().Where(p => p.Name != "SchemaVersion"))
                 Check(migrated.GetProperty(value.Name).ToString() == value.Value.ToString(), $"{value.Name} must survive: {value.Value} became {migrated.GetProperty(value.Name)}");
-            Check(migrated.GetProperty("SchemaVersion").GetInt32() == 7 && migrated.GetProperty("PresentationLayout").GetString() == "Immersive" &&
+            Check(migrated.GetProperty("SchemaVersion").GetInt32() == 8 && migrated.GetProperty("PresentationLayout").GetString() == "Immersive" &&
                 migrated.GetProperty("MiniPlayerAlwaysOnTop").GetBoolean() && migrated.GetProperty("MediaRevealEnabled").GetBoolean() && migrated.GetProperty("MediaRevealSeconds").GetInt32() == 6,
                 "New choices start at the approved defaults");
             var backup = paths.SettingsFile + ".schema6.bak";
             Check(File.ReadAllText(backup) == old, "The previous file must be kept unchanged once");
-            Check(File.ReadAllText(paths.SettingsFile).Contains("\"SchemaVersion\": 7", StringComparison.Ordinal), "The migrated file must be saved");
+            Check(File.ReadAllText(paths.SettingsFile).Contains("\"SchemaVersion\": 8", StringComparison.Ordinal), "The migrated file must be saved");
 
             var next = await SessionAsync(vm => { vm.PresentationLayout = PresentationLayout.Basic; vm.SelectedTextSize = "Extra Large"; });
             Check(next is { PresentationLayout: "Basic", TextSize: "Extra Large" } && File.ReadAllText(backup) == old, "Later saves must not touch the kept file");

@@ -45,40 +45,6 @@ function Invoke-Download {
     }
 }
 
-function Assert-DependencyArchiveSha256 {
-    param(
-        [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)]$Dependency
-    )
-
-    $property = $Dependency.PSObject.Properties['archiveSha256']
-    if ($null -eq $property -or
-        [string]::IsNullOrWhiteSpace([string]$property.Value)) {
-        return
-    }
-
-    $expected = ([string]$property.Value).ToLowerInvariant()
-    $actual = (
-        Get-FileHash -LiteralPath $Path -Algorithm SHA256
-    ).Hash.ToLowerInvariant()
-
-    if ($actual -ne $expected) {
-        Remove-Item -LiteralPath $Path `
-            -Force `
-            -ErrorAction SilentlyContinue
-
-        throw (
-            "Archive checksum mismatch for {0}. " +
-            "Expected {1}, received {2}."
-        ) -f $Dependency.id, $expected, $actual
-    }
-
-    Write-BootstrapLog (
-        "Verified archive checksum for {0}: {1}" -f
-        $Dependency.id,
-        $actual
-    )
-}
 function Add-LockEntry {
     param([Parameter(Mandatory)]$Entries,[Parameter(Mandatory)]$Dependency,[string]$SourceUrl,[string]$ArchivePath)
     $target = Join-Path $native $Dependency.outputFile
@@ -106,60 +72,13 @@ try {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $lockEntries = [System.Collections.Generic.List[object]]::new()
 
-    $mpv = $manifest.dependencies | Where-Object id -eq 'libmpv' | Select-Object -First 1
-    $mpvTarget = Join-Path $native $mpv.outputFile
-    if ($Force -or -not (Test-Path -LiteralPath $mpvTarget)) {
-        $sevenZipPath = Resolve-SevenZip
-        if (-not $sevenZipPath -and $InstallTools) {
-            if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw '7-Zip is required and winget is unavailable.' }
-            Write-Host 'Installing 7-Zip through winget...' -ForegroundColor Cyan
-            & winget install --id 7zip.7zip --exact --silent --accept-package-agreements --accept-source-agreements
-            if ($LASTEXITCODE -ne 0) { throw "winget failed to install 7-Zip (exit $LASTEXITCODE)." }
-            $sevenZipPath = Resolve-SevenZip
-        }
-        if (-not $sevenZipPath) { throw "7-Zip is required. Install it or rerun with -InstallTools." }
-        Write-Host "Using 7-Zip: $sevenZipPath" -ForegroundColor DarkCyan
-        $archive = Join-Path $cache $mpv.archiveName
-        if ($Force -or -not (Test-Path -LiteralPath $archive)) {
-            Write-Host "Downloading pinned libmpv build $($mpv.version)..." -ForegroundColor Cyan
-            Invoke-Download -Uri $mpv.downloadUrl -OutFile $archive
-        } else { Write-Host "Using cached archive: $archive" -ForegroundColor DarkCyan }
-        try {
-            Assert-DependencyArchiveSha256 `
-                -Path $archive `
-                -Dependency $mpv
-        }
-        catch {
-            Write-Warning (
-                "Pinned libmpv archive verification failed. " +
-                "Downloading a clean copy once..."
-            )
-
-            Remove-Item -LiteralPath $archive `
-                -Force `
-                -ErrorAction SilentlyContinue
-
-            Invoke-Download `
-                -Uri $mpv.downloadUrl `
-                -OutFile $archive
-
-            Assert-DependencyArchiveSha256 `
-                -Path $archive `
-                -Dependency $mpv
-        }
-        $extract = Join-Path $cache ('extract-mpv-' + [guid]::NewGuid().ToString('N'))
-        New-Item -ItemType Directory -Force -Path $extract | Out-Null
-        try {
-            Write-Host 'Extracting libmpv package...' -ForegroundColor Cyan
-            & $sevenZipPath x $archive "-o$extract" -y
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip extraction failed with exit code $LASTEXITCODE." }
-            $dll = Get-ChildItem -LiteralPath $extract -Filter 'libmpv-2.dll' -File -Recurse | Select-Object -First 1
-            if (-not $dll) { throw 'The downloaded archive did not contain libmpv-2.dll.' }
-            Copy-Item -LiteralPath $dll.FullName -Destination $mpvTarget -Force
-        } finally { Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue }
-        Write-Host 'Installed libmpv-2.dll.' -ForegroundColor Green
-    } else { Write-Host 'libmpv-2.dll already present; leaving it unchanged.' -ForegroundColor Green }
-    Add-LockEntry -Entries $lockEntries -Dependency $mpv -SourceUrl $mpv.downloadUrl -ArchivePath (Join-Path $cache $mpv.archiveName)
+    # libmpv is not a bootstrap dependency: it is supplied by the user and chosen in Settings.
+    if ($InstallTools -and -not (Resolve-SevenZip)) {
+        if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw '7-Zip is required and winget is unavailable.' }
+        Write-Host 'Installing 7-Zip through winget...' -ForegroundColor Cyan
+        & winget install --id 7zip.7zip --exact --silent --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) { throw "winget failed to install 7-Zip (exit $LASTEXITCODE)." }
+    }
 
     # libaacs and libbdplus come from the same attested Windows binary release.
     $aacs = $manifest.dependencies | Where-Object id -eq 'libaacs' | Select-Object -First 1
