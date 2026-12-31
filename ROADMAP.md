@@ -2,9 +2,27 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## Public release readiness (`PX-516`)
+
+Status: candidate for independent review. No version change and no package. Public release remains **BLOCKED**; [docs/COMPLIANCE.md](docs/COMPLIANCE.md) holds the current state of every item and what is still required.
+
+- [x] Reassess `L01` to `L05` for source, portable and installer distribution
+- [x] Remove the download of libaacs, libbdplus and libdvdcss, and the copying of LibMMBD and other libraries during builds
+- [x] Keep user-managed libraries through every build and clean command, with `scripts\Test-UserManagedLibraries.ps1`
+- [x] Correct messages that asked for a separate `libdvdcss-2.dll` or spoke of staging
+- [x] Name the Microsoft files that are not under the MIT license (`L06`)
+- [ ] Framework-dependent installer and portable package. Approved as the direction; needs its own authorization
+- [ ] Update the public GitHub repository, which still shows `1.0-dev.5.5.6` with the old bootstrap
+- [ ] Legal advice on `L02` before binaries are published; an answer from TMDB or an owner decision on `L05`
+
+Limits:
+
+- An output of an older development build keeps the libraries that build copied until someone deletes them
+- A new development output has no provider beside the application any more. Whether a protected Blu-ray plays then depends on libbluray finding the installed one. This was not tested with a disc
+
 ## v1.0-dev.5.15 Private development package (`PX-515`)
 
-Status: private development version for one computer. Review, acceptance and release status are recorded in the `PX-515` evidence, so this file does not repeat them. Public release remains **BLOCKED** by the open questions `L01` to `L05` below.
+Status: private development version for one computer. Review, acceptance and release status are recorded in the `PX-515` evidence, so this file does not repeat them. Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
 - [x] Correct the recognition of files from earlier versions in Setup (`F-515-01`), with tests for split, altered, damaged and incomplete uninstall logs
 - [x] Test the upgrade from `1.0-dev.5.12`, the last packaged version
@@ -63,13 +81,7 @@ Retained limitations:
 - Hardware decoding was observed on one computer only. A failing graphics driver was not simulated
 - Not covered: Hulu with this version, HDR, Windows 10, other graphics cards
 
-Open licensing questions, `L01` to `L04` from `PX-A02` and `L05` from `PX-514`:
-
-- [ ] **L01:** whether an Apache-2.0 application written to load a GPL libmpv has GPL obligations when it ships without it.
-- [ ] **L02:** whether, and where, Parallax Studio may link to or give instructions for a build that contains libdvdcss.
-- [ ] **L03:** codec patents. Reduced, because no codecs are shipped, but not eliminated.
-- [ ] **L04:** TMDB terms if the project ever earns money. TMDB allows non-commercial use only and decides itself what is commercial, so ask before charging, advertising or accepting donations. The terms that apply already now are handled in `PX-514`.
-- [ ] **L05:** TMDB's API terms exclude applications that, "in TMDB's sole discretion", are used in connection with "descrambling equipment". Whether TMDB would apply this to a player that can use a separately installed component for protected discs is an unresolved contractual question. It is not an established violation.
+Licensing questions `L01` to `L04` from `PX-A02` and `L05` from `PX-514` were reassessed in `PX-516`. Their current state is in [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
 
 ## v1.0-dev.5.12 Presentation (`PX-512`)
 

@@ -277,29 +277,38 @@ Manual installer checks (per-user install, no UAC):
 
 ## Build/runtime sanity
 
-1. Run `./build.ps1 -Bootstrap -InstallBootstrapTools -Run`.
-2. Confirm the build reports the native dependency verification result.
-3. When MakeMKV is installed, confirm the build reports `MakeMKV LibMMBD staged for protected Blu-ray playback` and the app log reports `MakeMKV LibMMBD staged beside this build`.
+1. Run `./build.ps1 -Run`.
+2. Confirm that the build downloads and copies no optical-disc library.
+3. When MakeMKV is installed, confirm that the app log names the provider and its state.
 4. Confirm `%LOCALAPPDATA%\ParallaxStudio\logs\parallax-studio.log` is being written.
+
+### User-managed libraries (automated)
+
+```powershell
+.\scripts\Test-UserManagedLibraries.ps1
+.\scripts\Test-UserManagedLibraries.ps1 -Configuration Release
+```
+
+The check puts harmless text files with the names of the optical-disc libraries into the application folder, `dvd-host`, `dvd-probe` and the outputs of both helper projects. It then runs `build.ps1`, `dotnet build`, `dotnet build --no-incremental`, `dotnet clean` and `build.ps1 -Clean`, and compares checksums after each. No file may be added, replaced or deleted. Libraries that are already there are only read, and the text files are removed at the end. It loads no library and needs no disc.
 
 ## Protected-Blu-ray provider and notice (automated)
 
 `.\scripts\Test-Infrastructure.ps1` includes `provider:` and `protection:` checks. They use synthetic PE headers and synthetic disc folders only: no MakeMKV binary is copied, loaded or executed, and no disc is read. They cover the Missing, Present but unusable (non-PE, truncated, malformed, x86, missing exports, not a DLL, missing or 32-bit backend), Statically compatible and Staged states, configured-path precedence, supporting-file diagnostics, refresh after install/change/removal, and the Protected, Unprotected and Unknown disc classifications. The `PX-B01` checks corrupt one export structure at a time (zero function address, ordinal outside the function table, missing function table, truncated export table, function outside the image, function in non-executable data, forwarded export); the `PX-B02` checks corrupt the backend (headers only, raw-data pointer outside the file, raw range past the end, AMD64 with a PE32 header, truncated optional header, no executable entry point). Each must be Present but unusable and must stay so with matching staged aliases.
 
-The `staged:` checks validate the staged files on their own: MakeMKV updates before and during a session, an absent or unusable installed DLL, a missing or x86 backend, standard libaacs/libbdplus, partial or mixed aliases, corrupted aliases and the staging marker. The `runtime:` checks feed synthetic engine events and poll samples to the runtime observer: the 10-second threshold, seeks, pauses, buffering, stalls, errors before and after confirmation, failed opens, events of other loads, lost event history and an unidentified provider. The `tracker:` checks attribute events by libmpv entry id. The `wiring:` checks run the real playback service, poll loop and event translation against synthetic libmpv exports: queued events of a replaced, retried or stopped disc, split and coalesced polls, late log messages, stale provider results, event-queue overflow before, during and after confirmation, and ordinary playback. The `module:` checks identify a loaded provider by content.
+The `staged:` checks validate the staged files on their own: MakeMKV updates before and during a session, an absent or unusable installed DLL, a missing or x86 backend, standard libaacs/libbdplus, partial or mixed aliases, corrupted aliases and the marker of older development builds. The `runtime:` checks feed synthetic engine events and poll samples to the runtime observer: the 10-second threshold, seeks, pauses, buffering, stalls, errors before and after confirmation, failed opens, events of other loads, lost event history and an unidentified provider. The `tracker:` checks attribute events by libmpv entry id. The `wiring:` checks run the real playback service, poll loop and event translation against synthetic libmpv exports: queued events of a replaced, retried or stopped disc, split and coalesced polls, late log messages, stale provider results, event-queue overflow before, during and after confirmation, and ordinary playback. The `module:` checks identify a loaded provider by content.
 
 `.\scripts\Test-Presentation.ps1` includes the notice checks. An unprotected Blu-ray is opened and browsed without a provider or `KEYDB.cfg`, and with no notice. DVDs and local files raise no notice. A protected or unknown disc is attempted and raises one nonblocking notice with state-specific wording. Title changes and reopening the browser do not repeat the notice, dismissal holds for the disc, another disc raises a new notice, and a restart resets suppression. A statically compatible provider is never described as ready, a staged provider raises no notice in advance, and the MakeMKV link opens only from its command. Provider transitions (Missing, Present but unusable, Statically compatible, Staged and removal) update or clear a visible notice without raising it again, a cached title-browser reopen re-inspects the provider without reclassifying the disc, and a dismissed notice stays dismissed. Runtime observations clear a visible notice only for confirmed playback of the same disc and newest load, and a staged provider whose disc fails to open raises one notice without recommending a rebuild. The wording checks refuse any verdict or promise about playback from a static state, and follow the notice from the first state to a loaded provider, a confirmation or a failed open.
 
 Manual public-package check (owner-run, with your own discs): open an unprotected Blu-ray and confirm it plays with no notice. For a protected Blu-ray the expected result depends on the machine, so record first whether a provider is available there. A package without a provider is not by itself a machine without one.
 
-- **A provider is available to libbluray:** the notice appears once and says a provider is installed but not staged, or not detected. The log identifies the loaded module. The notice closes by itself after about 10 seconds of playback.
+- **A provider is available to libbluray:** the notice appears once and says a provider is installed, or not detected. The log identifies the loaded module. The notice closes by itself after about 10 seconds of playback.
 - **No provider is available:** use a clean, disposable Windows environment, not a machine where a provider was disabled. The notice appears once and says no provider was detected. The disc fails to open, the notice and status bar say so, and Parallax stays usable. After **Dismiss**, a retry of the same disc does not bring the notice back. A new session shows it again.
 
 **Learn about MakeMKV** opens <https://www.makemkv.com/> only when clicked.
 
 ## Blu-ray regression
 
-1. Insert a known protected Blu-ray (development build with staged LibMMBD).
+1. Insert a known protected Blu-ray, on a computer where you installed a provider for it. Playback is not guaranteed.
 2. Confirm the disc is detected automatically.
 3. Play the main feature and confirm video/audio load without an AACS failure.
 4. Reopen an already populated title browser and confirm cached metadata appears immediately. For a fresh uncached scan, confirm Parallax stops optical playback first to avoid drive contention, then discovers titles without starting one automatically.
@@ -361,10 +370,7 @@ dotnet build .\ParallaxStudio.sln -c Debug
 dotnet build .\ParallaxStudio.sln -c Release
 ```
 
-Choose the accepted libmpv in Settings before testing actual playback. Run
-`scripts/Test-ProviderStaging.ps1 -Configuration <Debug|Release>` to confirm the
-build output carries the intended disc-decryption provider (MakeMKV LibMMBD when
-`libmmbd.staged` is present, otherwise the standard libaacs/libbdplus).
+Choose the accepted libmpv in Settings before testing actual playback.
 
 1. At 1380×860 and 1020×680, cycle through OLED Black, Dark Monochrome, Graphite,
    Midnight Indigo, Aurora Pulse, and Obsidian Gold, then cycle back. Check the
@@ -424,7 +430,7 @@ dotnet build .\ParallaxStudio.sln -c Debug
 dotnet build .\ParallaxStudio.sln -c Release
 ```
 
-Then run these checks in the application with native dependencies staged:
+Then run these checks in the application with an accepted playback engine chosen:
 
 1. **Now Playing and progress:** launch idle, open a local video, pause, seek,
    resume, stop, and reach the end. Check title hierarchy, PLAYING/PAUSED/loading

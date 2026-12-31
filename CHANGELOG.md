@@ -1,3 +1,24 @@
+## Unreleased — Dependency boundary and compliance corrections
+
+`PX-516`, candidate for independent review. The version is still `1.0-dev.5.15`, and nothing was packaged. Public release remains **BLOCKED**; see `docs/COMPLIANCE.md`.
+
+Build:
+
+- removes the optional bootstrap that downloaded libaacs, libbdplus and libdvdcss: `scripts/Get-NativeDependencies.ps1`, `scripts/Verify-NativeDependencies.ps1`, `native-dependencies.json` and the `build.ps1` options `-Bootstrap` and `-InstallBootstrapTools`
+- `build.ps1` no longer copies an installed MakeMKV LibMMBD into the output, and projects no longer copy libraries from `native`. `scripts/Test-ProviderStaging.ps1` is removed with them
+- building and cleaning keep libraries that the user placed in an output folder. Before, `build.ps1` emptied `dvd-host` and `dvd-probe`, and `dotnet clean` deleted the files beside the application. `scripts/Test-UserManagedLibraries.ps1` checks this
+
+Application:
+
+- a protected DVD that cannot be opened no longer asks for `libdvdcss-2.dll`, which the accepted libmpv does not use
+- the protected Blu-ray notice and the log say whether a provider is installed or beside Parallax Studio, instead of speaking of staging. Detection and playback are unchanged
+
+Documents:
+
+- `docs/COMPLIANCE.md` is new: state of `L01` to `L06`, Microsoft redistribution terms, proposed packages and remaining requirements
+- `THIRD_PARTY.md` said that .NET and WPF are under the MIT license. Six files are not; it now names them and their licenses
+- documents no longer describe a dependency bootstrap or staging
+
 ## 1.0-dev.5.15 — Private development package
 
 `PX-515`, for private use. The first package since `1.0-dev.5.12`, so it also brings the external playback engine of `1.0-dev.5.13` and the changes of `1.0-dev.5.14`. The application itself is unchanged since `1.0-dev.5.14`. Not signed. Public release remains **BLOCKED** by `L01` to `L05`. Review and release status are recorded in the `PX-515` evidence.

@@ -2,7 +2,9 @@
 
 This document describes how Parallax Studio's public Windows artifacts are produced and verified, what they contain, and what they deliberately leave out.
 
-Public packaging is separate from the development build. `build.ps1` produces a **development** output under `src\*\bin\`. That output may contain files copied from the developer's own MakeMKV installation, so public packaging never reads it.
+Public packaging is separate from the development build. `build.ps1` produces a **development** output under `src\*\bin\`. A user can keep optical-disc libraries there, and versions up to `1.0-dev.5.15` copied some into it, so public packaging never reads it.
+
+> **Not cleared for publication.** This document describes the packages as they are built today: self-contained, with the .NET runtime. Redistributing some of those files has conditions that these packages do not meet (`L06`). The approved direction is framework-dependent packages. That change is not implemented and needs its own authorization. See [COMPLIANCE.md](COMPLIANCE.md).
 
 ## Artifacts
 
@@ -102,7 +104,7 @@ stage ──▶ installer      (gate re-run, stage digest recorded in installer-
 
 ### 1. Source snapshot
 
-The tracked files at `HEAD` are copied into `artifacts\package\<version>\source`. Nothing under `native\` is copied, so the project `Content` globs that pick up optional libraries during development builds have nothing to copy.
+The tracked files at `HEAD` are copied into `artifacts\package\<version>\source`. Nothing under `native\` is copied, and no project copies a library from there.
 
 ### 2. Isolated publish
 
@@ -154,8 +156,8 @@ The **known provider content** reference set is rebuilt on every gate run from:
 - every `.dll` and `.exe` in a local MakeMKV installation;
 - `PARALLAX_STUDIO_LIBMMBD` and `PARALLAX_STUDIO_LIBMPV`;
 - every `libmmbd.staged` marker and prohibited file in the development `bin` outputs;
-- `native\libmpv-2.dll` and the bootstrapped `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll`;
-- `native-dependencies.lock.json`.
+- `native\libmpv-2.dll`, and `native\libaacs.dll`, `native\libbdplus.dll` and `native\libdvdcss-2.dll` where the removed bootstrap left them;
+- a `native-dependencies.lock.json` left by the removed bootstrap.
 
 **Build identity.** When the stage is composed, `Publish-ParallaxStudio.ps1` writes `artifacts\package\<version>\build-identity.json`. It records the SHA-256 of every Parallax-built file, taken from the controlled publish output, and of every document, license and notice, taken from its approved source, plus the generated release manifest. Each staged copy is checked to be byte-identical to its source when the record is written. The gate then requires every non-runtime-pack file to match this record. Together with the runtime-pack check, every staged file is proven to be the expected file, not just the right kind of file. This detects changes made to the stage after publishing; it does not defend against tampering with the build record itself.
 
@@ -221,7 +223,7 @@ It then runs `New-PortableRelease.ps1` and `New-Installer.ps1` against a contami
 | Component | Notes |
 | --- | --- |
 | libmpv | The playback engine, supplied by the user and chosen in Settings (see `README.md`). Only the qualified file is accepted |
-| MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD`. Title discovery works; protected Blu-ray playback does **not** currently work in public builds, because libbluray does not load LibMMBD without the development-only staged aliases (see `OPTICAL_MEDIA.md`). |
+| MakeMKV, LibMMBD (`libmmbd64.dll`), MakeMKV CLI | Detected at runtime from the user's own MakeMKV installation or `PARALLAX_STUDIO_LIBMMBD`. Title discovery works; protected Blu-ray playback depends on the machine and is not guaranteed (see `OPTICAL_MEDIA.md`). |
 | Microsoft Edge WebView2 Runtime | A Windows component. Without it, streaming services show an explanation with a download link, and everything else works |
 | libaacs, libbdplus | Not used by the public build |
 | libdvdcss | Not used as a separate file: the accepted libmpv contains it. The libmpv in packages up to `1.0-dev.5.12` contained it too, which this document did not say |
@@ -238,10 +240,10 @@ The portable build uses the same folder. Delete it manually for a completely cle
 
 - Parallax Studio is licensed under Apache-2.0 (`LICENSE.txt`).
 - libmpv is not part of the packages, so they carry no mpv license texts. `THIRD-PARTY-NOTICES.md` describes the file the user supplies.
-- .NET runtime notices are copied from the runtime pack used by the publish. WPF notices are in `licenses\dotnet-wpf`.
+- .NET runtime notices are copied from the runtime pack used by the publish. WPF notices are in `licenses\dotnet-wpf`. They cover the files under the MIT license only. Six files are under the Microsoft .NET Library License or the Windows SDK License; `THIRD_PARTY.md` names them.
 - The WebView2 SDK license and its third-party notice are in `licenses\webview2`, copied from the NuGet package used by the build.
 
-The licensing questions `L01` to `L05` are an **open release prerequisite** (see `ROADMAP.md`). This document does not answer them. Parallax Studio must not bundle, mirror or download the engine, or the basis of this approach changes.
+The items in [COMPLIANCE.md](COMPLIANCE.md) are an **open release prerequisite**. Parallax Studio must not bundle, mirror or download the engine, or the basis of this approach changes.
 
 ## Not yet implemented
 

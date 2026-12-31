@@ -14,19 +14,17 @@ MakeMKV title ordinals and libbluray edition indices do not reliably correspond,
 
 ### Protected Blu-ray provider
 
-The preferred development path for protected Blu-rays is a locally installed MakeMKV `libmmbd64.dll`.
-
-At build/run time Parallax checks, in order:
+Parallax Studio contains no provider for protected Blu-rays. It can use a MakeMKV `libmmbd64.dll` that the user installed. It looks, in order, at:
 
 1. `PARALLAX_STUDIO_LIBMMBD`, when explicitly configured;
 2. the standard 32-bit Program Files MakeMKV installation directory;
 3. the standard Program Files MakeMKV installation directory.
 
-When a local provider is found, `build.ps1` stages the user's `libmmbd64.dll` into the application output and creates runtime compatibility aliases named `libaacs.dll` and `libbdplus.dll`. If the standard bootstrapped providers exist, they are preserved alongside the runtime as `libaacs.standard.dll` and `libbdplus.standard.dll`.
+If the file passes the static checks below, the playback service sets the process-local variables `LIBAACS_PATH` and `LIBBDPLUS_PATH` to it and records the provider state in the log. The file is not copied. Otherwise the variables keep the values they had when Parallax started, and libbluray looks for a provider by itself.
 
-The staging step verifies that the alias files match the local `libmmbd64.dll` before launch and records the provider path and SHA-256 in a `libmmbd.staged` marker beside the aliases. While that marker exists, a plain `dotnet build` never overwrites the aliases with the standard libraries; removing the marker (or running `dotnet clean`) returns the next build to the standard provider. `scripts/Test-ProviderStaging.ps1` checks that the staged provider matches the marker. The playback service also sets process-local `LIBAACS_PATH` and `LIBBDPLUS_PATH` to the selected provider and records the provider state in the log.
+libbluray also loads `libaacs.dll` and `libbdplus.dll` from beside the application. A pair that the user keeps there is recognized when both files are the same valid LibMMBD (state **Staged** below).
 
-If MakeMKV is unavailable, Parallax falls back to the standard bootstrapped `libaacs`/`libbdplus` path. Protected-disc success then depends on that provider's normal configuration and the specific disc.
+Until `1.0-dev.5.15`, `build.ps1` created that pair in development builds from the installed `libmmbd64.dll`, with a `libmmbd.staged` marker, and could fall back to downloaded libaacs and libbdplus. This was removed in `PX-516`. Builds now neither create, replace nor delete these files. An existing pair keeps working.
 
 ### Provider states and the protected-Blu-ray notice
 
@@ -38,12 +36,12 @@ Since 1.0-dev.5.7 the provider is inspected statically when the playback engine 
 | --- | --- |
 | **Missing** | No `libmmbd64.dll` candidate exists. The candidates checked are logged. |
 | **Present but unusable** | A candidate exists but fails structural validation, is not an x64 DLL, does not export the libaacs/libbdplus/LibMMBD functions libbluray uses, or no structurally valid MakeMKV x64 backend (`makemkvcon64.exe`) is found beside it or in a standard MakeMKV installation. The specific reason is logged and shown. |
-| **Statically compatible** | The installed provider passes every static check, but no usable copy is staged beside this build. This is static compatibility only: it is neither proof that protected discs will play nor proof that they will not, because libbluray can find a provider by itself. This is the state of a public package on a machine with MakeMKV installed. |
-| **Staged** | `libaacs.dll` and `libbdplus.dll` beside the executable are identical to each other and are themselves a statically valid LibMMBD, and a valid MakeMKV x64 backend exists (development builds made with `build.ps1`). They do not have to match the installed `libmmbd64.dll`. |
+| **Statically compatible** | The installed provider passes every static check, but no usable copy is beside this build. This is static compatibility only: it is neither proof that protected discs will play nor proof that they will not, because libbluray can find a provider by itself. This is the state of a public package on a machine with MakeMKV installed. |
+| **Staged** | `libaacs.dll` and `libbdplus.dll` beside the executable are identical to each other and are themselves a statically valid LibMMBD, and a valid MakeMKV x64 backend exists. The user put them there; an older development build may have. They do not have to match the installed `libmmbd64.dll`. |
 
 Structural validation reads the PE headers, checks that the machine and optional-header format agree (x64 requires PE32+), that the optional header covers its declared data directories, and that every section's raw data lies inside the file. A required export counts only when its name resolves, through an ordinal inside the export function table, to a nonzero, non-forwarded function address in executable section data that is present in the file; a matching name alone is not enough. The backend must be an x64 PE32+ executable whose entry point lies in executable section data. These are structural checks only: they do not prove that the code works, and nothing is loaded or run.
 
-Each staged file goes through the same structural and export checks as the installed provider. Standard libaacs and libbdplus never qualify, because each lacks the other's functions and the LibMMBD marker export. After a MakeMKV update the staged provider usually differs from the installed one. That difference, and a missing or different `libmmbd.staged` marker, is logged as diagnostic information. It is not a failure and does not by itself call for a rebuild.
+Each staged file goes through the same structural and export checks as the installed provider. Standard libaacs and libbdplus never qualify, because each lacks the other's functions and the LibMMBD marker export. After a MakeMKV update the staged provider usually differs from the installed one. That difference, and an old `libmmbd.staged` marker that does not match, is logged as diagnostic information. It is not a failure and does not by itself call for a rebuild.
 
 `libmakemkv64.dll` and `libdriveio64.dll` beside the backend are reported as diagnostics only. `LIBAACS_PATH`/`LIBBDPLUS_PATH` are set only when the installed provider and backend pass every static check, and are restored to their previous values when a later attempt finds none.
 
@@ -85,7 +83,7 @@ The module check lists the modules already loaded in the Parallax process and re
 
 ### Protected-Blu-ray notice
 
-Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a user-supplied libaacs may still use it, but Parallax no longer refuses a Blu-ray when it is missing. For a Protected or Unknown disc without a staged provider, Parallax shows a dismissible notice in the main window, at most once per physical disc (by its optical identity) per session. Title changes and reopening the title browser do not raise it again; restarting Parallax resets it. If the provider changes while the notice is still visible, the notice is updated to the current state, or cleared when a provider is staged or the disc no longer needs it, without being raised again; a dismissed notice stays dismissed for that disc. The first notice reports what is known before playback: no provider detected, a provider that cannot be used, or a provider that is installed but not staged with this build. It never says that a build cannot use an installed provider. While it is open it follows the attempt: it says when a provider is loaded for the disc, and it says when the disc could not be opened. It closes by itself when playback is confirmed for the same disc and load, and does not return for that disc in the session. Loading alone never closes it. With a staged provider no notice is shown in advance; if an identified end proves an open failure, one notice says so. Unassigned diagnostic lines before, during or after that event cannot suppress the notice. Actual event-queue loss may hide a successful load, in which case the specific failed-open notice is withheld. A cached title-browser reopen re-inspects the provider but reuses the disc's earlier classification, so it never touches the drive. When a disc offers no reusable optical identity, suppression falls back to its drive, label and kind, so "once per disc" is best effort for such discs. A **Learn about MakeMKV** button opens <https://www.makemkv.com/> only when clicked. Failures are still reported by the normal playback status messages.
+Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a user-supplied libaacs may still use it, but Parallax no longer refuses a Blu-ray when it is missing. For a Protected or Unknown disc without a staged provider, Parallax shows a dismissible notice in the main window, at most once per physical disc (by its optical identity) per session. Title changes and reopening the title browser do not raise it again; restarting Parallax resets it. If the provider changes while the notice is still visible, the notice is updated to the current state, or cleared when a provider is staged or the disc no longer needs it, without being raised again; a dismissed notice stays dismissed for that disc. The first notice reports what is known before playback: no provider detected, a provider that cannot be used, or a provider that is installed. It never says that a build cannot use an installed provider. While it is open it follows the attempt: it says when a provider is loaded for the disc, and it says when the disc could not be opened. It closes by itself when playback is confirmed for the same disc and load, and does not return for that disc in the session. Loading alone never closes it. With a staged provider no notice is shown in advance; if an identified end proves an open failure, one notice says so. Unassigned diagnostic lines before, during or after that event cannot suppress the notice. Actual event-queue loss may hide a successful load, in which case the specific failed-open notice is withheld. A cached title-browser reopen re-inspects the provider but reuses the disc's earlier classification, so it never touches the drive. When a disc offers no reusable optical identity, suppression falls back to its drive, label and kind, so "once per disc" is best effort for such discs. A **Learn about MakeMKV** button opens <https://www.makemkv.com/> only when clicked. Failures are still reported by the normal playback status messages.
 
 ## UHD Blu-ray status
 
@@ -159,9 +157,9 @@ Useful messages include the detected disc-decryption provider, native library pa
 
 ## Distribution boundary
 
-The Parallax Studio source repository does not fetch MakeMKV. MakeMKV is an external application that the user installs. Local development builds may copy files from that installation into their local build output.
+MakeMKV, libaacs, libbdplus, libdvdcss and libmpv are external software that the user installs and manages. The Parallax Studio source repository does not contain or fetch them, and no build copies or deletes them.
 
-Public packaging never uses that output. The public installer and portable ZIP exclude libmpv, which the user supplies, as well as MakeMKV, LibMMBD, libaacs, libbdplus and libdvdcss, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)).
+Public packaging never uses development output, which can contain files the user placed there. The public installer and portable ZIP exclude all of these components, and the packaging gate refuses any stage that contains them (see [PACKAGING.md](PACKAGING.md)). For the open legal questions see [COMPLIANCE.md](COMPLIANCE.md).
 
 Public builds run the same provider inspection. `MpvPlaybackService` detects a user-installed MakeMKV `libmmbd64.dll`, or `PARALLAX_STUDIO_LIBMMBD`, and sets `LIBAACS_PATH`/`LIBBDPLUS_PATH` to it when it is statically compatible. Parallax does not load a provider itself and does not change the DLL search path.
 

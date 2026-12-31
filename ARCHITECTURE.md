@@ -85,7 +85,7 @@ WPF chrome and flyouts stay outside the native rectangle because HWND-hosted con
 
 Blu-ray remains on the main in-process libmpv path. Parallax configures the disc device, opens libmpv/libbluray sources, and uses a locally installed MakeMKV command-line engine for richer title discovery when available.
 
-For protected-disc development, a local MakeMKV `libmmbd64.dll` can be selected through `PARALLAX_STUDIO_LIBMMBD` or discovered in standard MakeMKV install locations. The build stages the selected local provider under the runtime compatibility names expected by the libbluray/libmpv path while preserving standard bootstrapped providers as fallbacks. The source repository itself does not contain or download MakeMKV.
+Parallax detects a MakeMKV `libmmbd64.dll` through `PARALLAX_STUDIO_LIBMMBD` or in the standard MakeMKV install locations, checks it statically, and points libbluray at it through process-local variables. A LibMMBD pair that the user keeps beside the application under the names libbluray expects is recognized as well. No script, build or package downloads, copies or deletes such a file, and the repository contains none.
 
 ### DVD
 
