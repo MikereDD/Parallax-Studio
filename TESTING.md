@@ -1,4 +1,23 @@
-# Parallax Studio v1.0-dev.5.14 Test Guide
+# Parallax Studio v1.0-dev.5.15 Test Guide
+
+## Private development package (`PX-515`)
+
+```powershell
+.\packaging\Test-VersionMapping.ps1
+.\packaging\Test-GateDetection.ps1
+.\packaging\Test-InstallerUninstallSafety.ps1
+$env:PARALLAX_STUDIO_LIBMPV = '<folder>\libmpv-2.dll'   # optional: the accepted file, used as a contamination sample
+.\packaging\New-Release.ps1
+```
+
+`src` differs from `1.0-dev.5.14` only in version numbers, so its test results stay valid. Fresh installation, the upgrade from the real `1.0-dev.5.12` package, the return to it, and the portable package are checked in an offline Windows Sandbox. Results are recorded in `PX-515-IMPLEMENTATION-016c3f9`.
+
+## `1.0-dev.5.14` acceptance record (`PX-514`)
+
+These are retained results. Full evidence is recorded in `PX-514-IMPLEMENTATION-26895a4`, `PX-514-REVIEW-016c3f9` (independent review) and `PX-514-OA-016c3f9` (owner acceptance), all for `016c3f9`.
+
+- Independent review: TMDB 55 of 55, Presentation 1,540 of 1,540, gate detection 33 of 33 and two selected engine checks passed. Findings `F-REV-514-01` and `F-REV-514-02`, see `ROADMAP.md`.
+- Owner acceptance on 2026-12-31: **PASS** with one film, one computer, the default layout and theme, and TMDB data made for the test. No optical disc or network stream was played, and the real TMDB service was not used.
 
 ## Engine message, TMDB data and packaging checks (`PX-514`)
 
@@ -14,7 +33,7 @@ The solution file does not contain the test projects; `dotnet run` builds them. 
 - `RetentionChecks.cs`: the 180-day limit, original dates of copied and extended entries, the sweep, deletion during every stage of a request, files in use, interrupted deletion, and TMDB's refusals. TMDB is simulated.
 - `EngineNoticeAndTmdbChecks.cs`: the message and its button for every kind of open, that nothing is opened again by itself, deletion with a complete throwaway profile, and logo and notice in every theme and text size.
 - `EngineChecks.cs`: the reason reaches the caller for files, streams, DVD and Blu-ray, also when the engine file changed after loading.
-- `Test-GateDetection.ps1`: markers and checksums, without a stage. `Test-PublicStageGate.ps1` has a new case that has not been run, because it needs a stage.
+- `Test-GateDetection.ps1`: markers and checksums, without a stage. `Test-PublicStageGate.ps1` has a new case that needs a stage, so it first runs with the package of `1.0-dev.5.15`.
 
 Manual check, with a new profile:
 
@@ -29,7 +48,7 @@ These are retained results. Full evidence is recorded in `PX-513-EXTERNAL-ENGINE
 - Implementation: Infrastructure 256, Presentation 1,366 and TMDB 36 checks passed in Release and Debug, with the accepted engine.
 - Independent review: 38 of 38 engine checks passed. Findings `F1` and `F2`, see `ROADMAP.md`.
 - Owner acceptance on 2026-12-31: **PASS** for choosing the engine, both decoding settings, a physical DVD, a physical protected Blu-ray, layouts, Mini Player and streaming services. The build was a development build with locally supplied disc components, which packages do not contain. Playback of a protected disc is not an independent verification of its decryption.
-- Not run: `packaging\Test-InstallerUninstallSafety.ps1`. It must pass before the next package.
+- Not run for this version: `packaging\Test-InstallerUninstallSafety.ps1`. It first ran in `PX-515`.
 
 ## External playback engine (`PX-513`)
 
@@ -49,7 +68,7 @@ Manual check:
 3. Choose the accepted file. A film must play without a restart, and the choice must survive one.
 4. Switch **Video decoding** while a film plays. Picture, sound and position must continue. The log names the decoder.
 
-Upgrades: run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. Cases 5 and 6 cover legacy libmpv files.
+Upgrades: run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. Cases 5 to 8 cover legacy libmpv files.
 
 ## `1.0-dev.5.12` acceptance record (`PX-512`)
 
@@ -244,7 +263,7 @@ Uninstall ownership regression (PX-A01), safe while Parallax Studio is installed
 .\packaging\Test-InstallerUninstallSafety.ps1
 ```
 
-It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in `artifacts\uninstall-safety`. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The current version must remove unchanged libmpv copies recorded by the legacy installer, and keep a replaced copy and one that no installer recorded. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
+It compiles a test-only copy of `installer\ParallaxStudio.iss` (test AppId, test name, disposable profile, synthetic payload; all other lines are the production script) and performs real silent installs and uninstalls in a new folder `artifacts\uninstall-safety-<time>-<process>`, or the one given with `-WorkDir`. An existing folder is refused. It checks that unowned files in a populated destination survive uninstall, that every installed file and the registration are removed, that a fresh destination is removed completely, that destinations overlapping the user-data folder are refused, and that the user-data folder is unchanged. The current version must remove unchanged libmpv copies recorded by the legacy installer, and keep a replaced copy and one that no installer recorded. A legacy case (PX-A01-U1) installs the `a46004a` installer script, adds unowned files, upgrades in place with the current script and uninstalls: the unowned files must survive both steps, and installer-owned files, folders and the registration must be removed. Two cases upgrade from the `1.0-dev.5.12` script with prepared uninstall logs (`F-515-01`): recorded files must go when every path is split between two blocks, and files must stay when the log names another path, is damaged or is cut short. Added files, including a `libdvdcss-2.dll`, must stay in all of them. During the test a Start Menu group named `Parallax Studio Uninstall Safety Test` appears briefly. A silent setup that waits for user input is stopped after 120 seconds and reported as a failure. The real installation, its registration and its Start Menu shortcuts are fingerprinted before and after and must be unchanged. `-IssPath <older script> -ExpectUnsafe` reproduces the PX-A01 data loss against a pre-fix script.
 
 Manual installer checks (per-user install, no UAC):
 

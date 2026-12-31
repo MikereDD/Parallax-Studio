@@ -83,6 +83,7 @@ The individual steps can also be run on their own:
 | `packaging\Test-VersionMapping.ps1` | Version syntax and numeric file-version regression (builds nothing) |
 | `packaging\Test-GateDetection.ps1` | Known checksums and content markers of the gate, including that no Microsoft file matches (builds nothing) |
 | `packaging\Test-PublicStageGate.ps1` | Contamination fixture suite |
+| `packaging\Test-InstallerUninstallSafety.ps1` | Installs, upgrades and uninstalls test copies of the installer (see `TESTING.md`). Not part of `New-Release.ps1`; run it before each package |
 | `packaging\Test-ReleaseArtifacts.ps1` | Final artifact verification (12 checks) |
 
 Nothing in this flow tags, uploads or publishes a release.
@@ -181,7 +182,7 @@ The archive is reopened, and every entry is hash-compared with the stage before 
 | Shortcuts | Start Menu **Parallax Studio** and **Release Notes**; optional desktop shortcut (unchecked by default) |
 | Apps & features | Name, version, publisher and icon, with a working uninstaller |
 | Upgrade | A stable `AppId` makes newer installers upgrade in place |
-| Legacy libmpv | Versions up to `1.0-dev.5.12` installed `libmpv-2.dll` in three folders and mpv license texts. An upgrade deletes such a file only if both hold: the uninstall log of the previous Setup, registered under this `AppId` for exactly this folder, records its path, and its SHA-256 is one that was shipped. The log is read before it is replaced. In every other case, including an unreadable or unknown log format, the file stays. A file that stays is not loaded by Parallax Studio unless the user chooses it and it passes the engine checks |
+| Legacy libmpv | Versions up to `1.0-dev.5.12` installed `libmpv-2.dll` in three folders and mpv license texts. An upgrade deletes such a file only if both hold: the uninstall log of the previous Setup, registered under this `AppId` for exactly this folder, records its path, and its SHA-256 is one that was shipped. The log is read before it is replaced. Setup stores it in checked blocks of at most 4096 bytes, and a path can continue in the next block, so the blocks are joined before paths are compared. In every other case, including a damaged, incomplete or unknown log format, the file stays. A file that stays is not loaded by Parallax Studio unless the user chooses it and it passes the engine checks |
 | Uninstall | Removes only what Setup installed and recorded in its uninstall log, then each installer-owned folder (generated from the stage into a `[Dirs]` section) once it is empty. Upgrades replace the previous uninstall log (`UninstallLogMode=overwrite`), so the recursive folder deletion recorded by installers before `5f74133` does not survive an upgrade (PX-A01-U1). Files that Setup did not install survive, including files in a custom or shared destination. **Keeps `%LOCALAPPDATA%\ParallaxStudio`** |
 | Destination guard | A destination equal to, inside, or a parent of `%LOCALAPPDATA%\ParallaxStudio` is refused before anything is installed or registered, both in the wizard and for silent `/DIR=` installs |
 | Wizard | Inno Setup `modern dark` style, consistent with the suite's Dark Monochrome theme |

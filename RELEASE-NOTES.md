@@ -1,11 +1,11 @@
-# Parallax Studio 1.0-dev.5.14 — Release Notes
+# Parallax Studio 1.0-dev.5.15 — Release Notes
 
-Parallax Studio is a modern Windows video and optical-media player. This is a **development build**.
+Parallax Studio is a modern Windows video and optical-media player. This is a **private development build**. It is not digitally signed and not meant for distribution.
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.14-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.14-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.15-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.15-win-x64-self-contained-portable.zip` to any folder and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 Both packages are self-contained and do not require a separate .NET installation. Windows 10 or 11 x64 is required. Windows 11 on Arm runs the x64 build through emulation. This version was tested on Windows 11 only.
 
@@ -22,6 +22,8 @@ Parallax Studio does not include libmpv, the engine that plays files, discs and 
 Only this exact file is accepted, and nothing is searched for or downloaded. If the file is missing, changed or of another version, Parallax Studio says so. Streaming services, settings and disc information work without it.
 
 **Upgrading from 1.0-dev.5.12 or earlier:** those versions contained another libmpv. Setup removes the copies it installed itself, if they are unchanged. It keeps files you added or replaced. Without an engine, playback is unavailable until you choose one. A `libmpv-2.dll` left in an old portable folder is not used.
+
+**Going back to 1.0-dev.5.12:** run its installer. It brings its own engine, and your settings, resume positions, services and sign-ins stay. That version does not know the engine choice and the video decoding setting and drops them when it saves, so choose the engine again after returning to this version.
 
 ## Settings and user data
 

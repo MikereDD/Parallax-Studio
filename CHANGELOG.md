@@ -1,6 +1,23 @@
+## 1.0-dev.5.15 — Private development package
+
+`PX-515`, for private use. The first package since `1.0-dev.5.12`, so it also brings the external playback engine of `1.0-dev.5.13` and the changes of `1.0-dev.5.14`. The application itself is unchanged since `1.0-dev.5.14`. Not signed. Public release remains **BLOCKED** by `L01` to `L05`. Review and release status are recorded in the `PX-515` evidence.
+
+Installer:
+
+- fixes an upgrade from `1.0-dev.5.12` or earlier that could leave an unused libmpv or mpv license text behind (`F-515-01`). Setup stores the list of its files in blocks of 4096 bytes. When the end of a block fell within the path of such a file, the path was not recognized. Setup now joins the blocks first, and keeps every file when the list differs from the known format in any way. The conditions for deleting a file are the same: recorded by the previous Setup, and unchanged
+
+Packaging checks:
+
+- `packaging/Test-InstallerUninstallSafety.ps1` covers upgrades from the `1.0-dev.5.12` script with split, altered, damaged and incomplete lists, and an added `libdvdcss-2.dll`
+- each run uses a new work folder and refuses an existing one. Before, it emptied the folder of the previous run (`F-515-03`)
+
+Documents:
+
+- restores the missing heading of `1.0-dev.5.6` below (`F-515-02`) and corrects outdated status statements in `ROADMAP.md`
+
 ## 1.0-dev.5.14 — Engine message, TMDB terms and packaging checks
 
-`PX-514`, development candidate awaiting independent review. Not packaged or released.
+`PX-514`, closed as **ACCEPT WITH LIMITS** on 2026-12-31 and integrated on `main` at `016c3f9`. Not packaged on its own. Known limitations are listed in `ROADMAP.md`.
 
 Playback engine:
 
@@ -35,7 +52,7 @@ Development:
 - clear messages when the engine is not chosen, missing, damaged, for another architecture, incompatible, changed or another version. Streaming services, settings and disc information work without it. Choosing an engine takes effect without a restart
 - **hardware video decoding.** Up to now mpv decoded in software only. **Automatic**, the default, uses `hwdec=auto-safe` and falls back to software; **Software** turns it off. A change applies during playback. The log names the decoder in use. DVD video stays in software, because mpv does not decode MPEG-2 in hardware by default
 - packages no longer contain libmpv or its license texts, and the gate refuses them. The development bootstrap no longer downloads libmpv
-- an upgrade removes the libmpv copies and mpv license texts of earlier versions only if the previous Setup recorded them as its own and they are unchanged. This part of Setup was compiled but has not been run
+- an upgrade removes the libmpv copies and mpv license texts of earlier versions only if the previous Setup recorded them as its own and they are unchanged. This part of Setup was compiled only; it was first run, and corrected, in `1.0-dev.5.15`
 - corrected documents: the libmpv in earlier packages contained libdvdcss, although the documents said it did not
 - settings move to version 8. All choices are kept, and the previous file is kept once
 
@@ -160,6 +177,7 @@ This version also contains the following changes made after `1.0-dev.5.9`:
 ### Installer
 - fixes uninstall deleting unrelated files (independent review PX-A01): uninstall now removes only installer-owned files, and destinations overlapping `%LOCALAPPDATA%\ParallaxStudio` are refused (see 1.0-dev.5.6 below for the regression test)
 
+## 1.0-dev.5.6 — Installer and Public Release Packaging
 
 First version with the installer and packaging scripts. `1.0-dev.5.5.6` was used as the development label from `a04c063` onward. Its commits predate those scripts and no `1.0-dev.5.5.6` package was found on the build machine, which does not prove that none was made by other means. The changes accumulated under it are listed below.
 

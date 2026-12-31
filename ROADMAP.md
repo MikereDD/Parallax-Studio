@@ -2,15 +2,36 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## v1.0-dev.5.15 Private development package (`PX-515`)
+
+Status: private development version for one computer. Review, acceptance and release status are recorded in the `PX-515` evidence, so this file does not repeat them. Public release remains **BLOCKED** by the open questions `L01` to `L05` below.
+
+- [x] Correct the recognition of files from earlier versions in Setup (`F-515-01`), with tests for split, altered, damaged and incomplete uninstall logs
+- [x] Test the upgrade from `1.0-dev.5.12`, the last packaged version
+- [x] Use a new work folder for each installer safety test (`F-515-03`)
+- [x] Reconcile this file and `CHANGELOG.md` (`F-515-02`)
+
+Limits:
+
+- The packages and the application are not signed. There is no update manifest or updater, and the file names differ from the Typezer∅ release standard
+- Returning to `1.0-dev.5.12` keeps the profile, but that version does not know the engine choice and the decoding preference and drops them when it saves. After coming back, choose the engine again
+- Playback of discs with this package was not tested. Protected discs remain unqualified
+- Setup keeps files of earlier versions when it cannot read their uninstall log. They are not used
+
 ## v1.0-dev.5.14 Engine message, TMDB terms and packaging checks (`PX-514`)
 
-Status: candidate awaiting independent review. Integration, packaging, synchronization and publication each need separate authorization. Public release remains **BLOCKED** by the open questions `L01` to `L05` below.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-514-CLOSURE-016c3f9`). Reviewed independently, accepted by the owner, and integrated on private `main` at `016c3f9`. Not packaged on its own.
 
 - [x] **Choose file** in the message about a missing engine, also for DVD and Blu-ray
 - [x] TMDB logo, notice, 180-day limit and **Delete TMDB data**, after a review of TMDB's API terms on 2026-12-31
 - [x] `F1`: the packaging gate recognizes libmpv by its own markers and known checksums
-- [ ] Run the changed `packaging\Test-PublicStageGate.ps1` with the next package. It needs a complete stage, which `PX-514` was not authorized to build
-- [ ] Add an upgrade from `1.0-dev.5.12` to `packaging\Test-InstallerUninstallSafety.ps1`. Case 5 upgrades from the `1.0-dev.5.6` script only, but 5.12 is the last version that was packaged
+- [x] The changed `packaging\Test-PublicStageGate.ps1` needs a complete stage, so it first runs with the package of `1.0-dev.5.15`. `New-Release.ps1` fails when it does not pass
+- [x] Add an upgrade from `1.0-dev.5.12` to `packaging\Test-InstallerUninstallSafety.ps1`. Done in `PX-515`
+
+Findings of the independent review, both informational:
+
+- **F-REV-514-01:** the tests do not catch two deliberate faults: a very narrow race on the first write to the TMDB cache, and a title that a periodic refresh corrects anyway. The code is correct according to the review
+- **F-REV-514-02:** in a cache folder that can be neither read nor written, the marker for an unfinished deletion cannot be stored. The failure is still reported
 
 Limits of the TMDB data handling:
 
@@ -29,7 +50,7 @@ Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-513-CLOSURE-26895a4`
 - [x] Architecture, function and SHA-256 checks before loading; no search for libraries
 - [x] Hardware decoding with software fallback and an Automatic/Software choice
 - [x] libmpv removed from the packaging configuration, installer and bootstrap; documents corrected
-- [ ] Run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. It installs and upgrades test copies and covers the removal of legacy libmpv files, which `PX-513` was not authorized to run
+- [x] Run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. It installs and upgrades test copies and covers the removal of legacy libmpv files. First run in `PX-515`, which found and corrected `F-515-01`
 - [x] One check with a real optical drive: in the owner acceptance (`PX-513-OA-26895a4`) a physical DVD and a physical protected Blu-ray played, on a development build with locally supplied disc components. This shows playback on that computer. Decryption of protected discs was not verified independently
 - [x] `F1` (Low): the packaging gate found a renamed libmpv only through the disc components inside it. Corrected in `PX-514`
 - [ ] `F2` (informational): Setup compares engine and license checksums in one combined list. Safe as it is
@@ -52,7 +73,7 @@ Open licensing questions, `L01` to `L04` from `PX-A02` and `L05` from `PX-514`:
 
 ## v1.0-dev.5.12 Presentation (`PX-512`)
 
-Status: closed as **ACCEPT WITH LIMITS** on 2026-12-30. Gates 1 (`eb13b83`), 2 (`4c216c8`) and 3 (`2fcbdc6`) were each accepted with limits, and the owner accepted `2fcbdc6` (`PX-512-OA-2fcbdc6`). The design is recorded in `PX-512-DESIGN-c2b376c`. Integration into `main`, synchronization and publication each need separate authorization. Public release remains **BLOCKED by PX-A02**.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-30. Gates 1 (`eb13b83`), 2 (`4c216c8`) and 3 (`2fcbdc6`) were each accepted with limits, and the owner accepted `2fcbdc6` (`PX-512-OA-2fcbdc6`). The design is recorded in `PX-512-DESIGN-c2b376c`. Integrated on private `main` at `7359188` and packaged for private use (`PX-512-PRIVATE-RELEASE-5.12`). Public release remains **BLOCKED by PX-A02**.
 
 - [x] Gate 1: shared views, presentation state and controller, settings 7, theme meanings, text sizes, themed dialogs, `N1` and `N2`
 - [x] Gate 2: redesigned Basic, Immersive overlays and fullscreen, and the Gate 1 review findings `F-G1-01` to `F-G1-03`
@@ -73,7 +94,7 @@ Accepted limitations and deferred work:
 
 ## v1.0-dev.5.11 WebView2 Streaming Services
 
-Status: closed as **ACCEPT WITH LIMITS**. The independent review of `464e969` (`PX-511-R1-REVIEW-464e969`) confirmed that the core defect in each of the findings `R1`–`R11` is corrected; CD accepted it on 2026-12-30 and authorized integration on local `main`. Private Forgejo synchronization and packaging each need separate owner authorization.
+Status: closed as **ACCEPT WITH LIMITS**. The independent review of `464e969` (`PX-511-R1-REVIEW-464e969`) confirmed that the core defect in each of the findings `R1`–`R11` is corrected; CD accepted it on 2026-12-30 and authorized integration. It is on private `main` and was first packaged with `1.0-dev.5.12`.
 
 - [x] Reusable, lazily initialized embedded WebView2 host (`StreamingServiceHost`) with missing-runtime and browser-crash fallback panels
 - [x] User-configurable **My Services** library (`services.json`, fail-closed on read failure) supporting add, edit (live-reloading active service), open, and remove by name and URL
@@ -267,17 +288,17 @@ These are separate work items. They do not interrupt or re-gate an active milest
 
 ### SUP-1 — Mini Player / floating window
 
-Status: requirements recorded, architecture investigated, implementation not started.
+Status: implemented in `1.0-dev.5.12` (`PX-512` Gate 3) within the limits listed there. Mixed display scaling is not qualified.
 
-- [ ] Toggle between the standard interface and Mini Player, and restore the full interface
-- [ ] Resizable floating window that maintains the video's display aspect ratio
-- [ ] Optional **Always on Top**, remembered across restarts
-- [ ] Window size and position remembered across restarts, separately from the standard window
-- [ ] Minimal controls (play/pause, seek, volume, mute) that appear on mouse movement and hide automatically
-- [ ] Position, audio track and subtitle selection preserved across mode switches, without restarting the playback session
+- [x] Toggle between the standard interface and Mini Player, and restore the full interface
+- [x] Resizable floating window that maintains the video's display aspect ratio
+- [x] Optional **Always on Top**, remembered across restarts
+- [x] Window size and position remembered across restarts, separately from the standard window
+- [x] Minimal controls (play/pause, seek, volume, mute) that appear on mouse movement and hide automatically
+- [x] Position, audio track and subtitle selection preserved across mode switches, without restarting the playback session
 - [ ] Multiple monitors and mixed DPI scaling
-- [ ] Safe recovery when the remembered monitor is disconnected
-- [ ] Local files and optical media first; streaming only where the provider and WebView2 technically support it
+- [x] Safe recovery when the remembered monitor is disconnected
+- [x] Local files and optical media first; streaming only where the provider and WebView2 technically support it
 
 Design constraints:
 
@@ -348,7 +369,7 @@ All four findings are nonblocking for the technically accepted candidate and def
 
 ### Multi-digit development-version packaging (unreleased)
 
-Status on 2026-12-29: implementation and independent review complete for candidate `e1618b2`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, accepted by CD, with no material production defects. Integration into `main` had not been authorized when this entry was written; it and private Forgejo synchronization each need separate owner authorization. The development version stays `1.0-dev.5.9`. Public release remains **BLOCKED by PX-A02**. See `docs/PACKAGING.md`, "Version numbers", for the mapping and `TESTING.md` for qualification results and limits.
+Status on 2026-12-29: implementation and independent review complete for candidate `e1618b2`. Gemini's technical disposition is **ACCEPT WITH LIMITS**, accepted by CD, with no material production defects. It is integrated on private `main` and has been used for every version since `1.0-dev.5.10`. Public release remains **BLOCKED by PX-A02**. See `docs/PACKAGING.md`, "Version numbers", for the mapping and `TESTING.md` for qualification results and limits.
 
 All four review findings are nonblocking:
 
@@ -370,10 +391,10 @@ All four review findings are nonblocking:
 2. F1/F2/F4 owner-authorized local fast-forward integration: complete at `ff3b3a2`.
 3. F1/F2/F4 local integration and preservation verification: complete within its recorded limits.
 4. F1/F2/F4 private Forgejo synchronization: complete at `ff3b3a2`.
-5. Multi-digit development-version packaging, required before the next development version: implemented and independently reviewed. Owner-authorized integration and synchronization are the remaining steps; see the section above.
-6. Proceed to streaming development under a separate assignment.
+5. Multi-digit development-version packaging, required before the next development version: complete.
+6. Streaming development: complete in `1.0-dev.5.10` and `1.0-dev.5.11`.
 
-This sequence does not expand existing milestones. SUP-4, UI redesign, fullscreen, floating Mini Player, Parallax Share and installer/updater work remain separate future scopes.
+This sequence does not expand existing milestones. SUP-4, Parallax Share and updater work remain separate future scopes.
 
 ### Deferred Observations and Existing Deferred Scope
 
