@@ -1,6 +1,6 @@
 ﻿; Parallax Studio installer (Inno Setup 6.4+).
 ; Compiled only by packaging\New-Installer.ps1 from a verified public stage. Do not point
-; PublishDir at development bin\ output: it may contain locally staged MakeMKV/LibMMBD files.
+; PublishDir at development bin\ output: it can contain libraries that the user keeps there.
 
 #ifndef MyAppVersion
   #error MyAppVersion must be supplied by New-Installer.ps1
@@ -23,6 +23,9 @@
 #ifndef StageDirsInclude
   #error StageDirsInclude must be supplied by New-Installer.ps1
 #endif
+#ifndef LegacyList
+  #error LegacyList must be supplied by New-Installer.ps1
+#endif
 
 #define MyAppName "Parallax Studio"
 #define MyAppPublisher "Typezer∅"
@@ -30,10 +33,8 @@
 #define MyAppURL "https://github.com/MikereDD/Parallax-Studio"
 ; User data folder under %LOCALAPPDATA%. Never installed into, never removed by uninstall.
 #define MyProfileDirName "ParallaxStudio"
-; Files that 1.0-dev.5.6 to 1.0-dev.5.12 installed and later versions do not: libmpv and its
-; license texts (Copyright, GPL and LGPL, each as packaged by 5.6 and by 5.12).
-#define LegacyEngineSha256 "9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4"
-#define LegacyLicenseSha256 "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23|a09691405e4c9c294f02122d28de355b8c360be4b84accefb8a443e99d1d648c|edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6|498d32907f132c2cd7d3ae269f304aed87156293f63e724b83d9f62ed787d55a|72b672113d642cbb8ef5dcc76938db801983c56e50b1400ab930f1a64d6dc8d9|13f4287cd5be7913cf1d39434b6e9fe779be1e56744f6d8f9a5a0121d62f7f17"
+; Microsoft's page for the runtime this version needs. Setup only names it.
+#define RuntimePage "https://dotnet.microsoft.com/download/dotnet/10.0"
 
 [Setup]
 AppId={{4236F3B4-7D6C-45E1-9192-B0176B4B8667}
@@ -62,6 +63,9 @@ SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern dark
 CloseApplications=yes
+; Setup first removes the files of a self-contained version, then copies its own. Stopping in
+; between would leave an application that does not start.
+AllowCancelDuringInstall=no
 ; Replace, rather than append to, an existing uninstall log of this application in the same
 ; folder (independent review PX-A01-U1). Installers built before 5f74133 recorded a recursive
 ; "{app}" deletion in that log; with the default append mode an in-place upgrade kept it, and a
@@ -83,19 +87,9 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
-; libmpv is supplied by the user since 1.0-dev.5.13. An upgrade removes the copies of earlier
-; versions, but only a file that the previous Setup recorded as its own AND that still has the
-; bytes it installed. A file the user added or replaced fails one of the two and stays.
-[InstallDelete]
-Type: files; Name: "{app}\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('libmpv-2.dll')
-Type: files; Name: "{app}\dvd-host\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('dvd-host\libmpv-2.dll')
-Type: files; Name: "{app}\dvd-probe\libmpv-2.dll"; Check: PxIsOwnedLegacyFile('dvd-probe\libmpv-2.dll')
-Type: files; Name: "{app}\licenses\mpv\Copyright.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\Copyright.txt')
-Type: files; Name: "{app}\licenses\mpv\LICENSE.GPL.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\LICENSE.GPL.txt')
-Type: files; Name: "{app}\licenses\mpv\LICENSE.LGPL.txt"; Check: PxIsOwnedLegacyFile('licenses\mpv\LICENSE.LGPL.txt')
-Type: dirifempty; Name: "{app}\licenses\mpv"
-
 [Files]
+; What versions up to 1.0-dev.5.15 installed and this one does not; read by the code below.
+Source: "{#LegacyList}"; DestName: "legacy-files.txt"; Flags: dontcopy
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Installer-owned folders ("{app}" and every payload folder), generated from the verified stage.
@@ -157,10 +151,6 @@ begin
   end;
 end;
 
-var
-  { Files under the destination that the previous Setup recorded, as '|name|name|'. }
-  PxRecordedLegacyFiles: String;
-
 { The undo data of an uninstall log, or '' when anything differs from the known format. After a
   448-byte file header, Setup writes the data in blocks of at most 4096 bytes. Each block follows
   12 bytes: size, inverted size and checksum. Blocks end anywhere, also within a recorded path,
@@ -218,76 +208,371 @@ begin
   if Length(Result) = 0 then Log('Previous uninstall log not recognized; files of earlier versions are kept.');
 end;
 
-{ True when the undo data holds exactly this path. Setup stores it as $FE, the negative byte count
-  as a 32-bit number, then UTF-16. An unknown format matches nothing, so the file is kept. }
-function PxIsRecorded(const Data: AnsiString; const FileName: String): Boolean;
+{ ---- Files of self-contained versions -------------------------------------------------------------
+  Versions up to 1.0-dev.5.15 brought the .NET runtime, versions up to 1.0-dev.5.12 also libmpv. The
+  launcher of this version does not start while a hostfxr.dll of such a version lies beside it.
+  Setup therefore removes those files, but only a file that the previous Setup recorded as its own
+  AND that still has the bytes it installed. The complete plan is checked before anything is changed.
+  A file the user added or changed stays. If such a file is native code of the runtime, Windows
+  could load it instead of the installed one, so Setup refuses. Managed files of the runtime are not
+  looked up in the application folder and do no harm (PX-517). }
+
+const
+  PxGenericWriteDelete = $40010000;
+  PxOpenExisting = 3;
+
+function PxCreateFile(FileName: String; Access, Share: Cardinal; Security: THandle; Disposition, Flags: Cardinal; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall setuponly';
+function PxCloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall setuponly';
+
+var
+  PxLegacy: TArrayOfString;      { lines of legacy-files.txt: checksum, class, path }
+  PxCleanup: TStringList;        { verified files to remove, relative to the destination }
+  PxNativeLeft: Boolean;
+
+function PxLegacyPath(const Line: String): String;
+begin
+  Result := Copy(Line, 68, Length(Line));
+  StringChangeEx(Result, '/', '\', True);
+end;
+
+{ Every path under the destination in the undo data. Setup stores a string as $FE, the negative byte
+  count as a 32-bit number, then UTF-16. An unknown format yields nothing, so files are kept. }
+procedure PxCollectRecorded(const Data: AnsiString; Paths: TStringList);
 var
   I, J, Size: Integer;
-  Recorded: String;
+  Prefix, Recorded: String;
 begin
-  Result := False;
-  Size := Length(FileName) * 2;
-  for I := 1 to Length(Data) - Size - 4 do
+  Prefix := PxNormalizedDir(ExpandConstant('{app}'));
+  for I := 1 to Length(Data) - 4 do
     if Ord(Data[I]) = $FE then
-      if Ord(Data[I + 1]) + Ord(Data[I + 2]) * 256 = 65536 - Size then
-        if (Ord(Data[I + 3]) = $FF) and (Ord(Data[I + 4]) = $FF) then
+      if (Ord(Data[I + 3]) = $FF) and (Ord(Data[I + 4]) = $FF) then
+      begin
+        Size := 65536 - (Ord(Data[I + 1]) + Ord(Data[I + 2]) * 256);
+        if (Size mod 2 = 0) and (Size > Length(Prefix) * 2) and (Size <= 2048) and (I + 4 + Size <= Length(Data)) then
         begin
           Recorded := '';
-          for J := 0 to Length(FileName) - 1 do
+          for J := 0 to Size div 2 - 1 do
             Recorded := Recorded + Chr(Ord(Data[I + 5 + J * 2]) + Ord(Data[I + 6 + J * 2]) * 256);
-          if CompareText(Recorded, FileName) = 0 then
-          begin
-            Result := True;
-            Exit;
-          end;
+          Recorded := Lowercase(Recorded);
+          if Pos(Prefix, Recorded) = 1 then Paths.Add(Recorded);
         end;
+      end;
 end;
 
-{ Reads the previous log now: this installation replaces it. }
-procedure PxFindRecordedLegacyFiles();
+{ True when nobody has the file open and it may be changed. Changes nothing. }
+function PxIsFree(const Path: String): Boolean;
 var
-  Data: AnsiString;
-  Names: TStringList;
+  Handle: THandle;
+begin
+  Handle := PxCreateFile(Path, PxGenericWriteDelete, 0, 0, PxOpenExisting, 0, 0);
+  Result := (Handle <> 0) and (Handle <> THandle(-1));
+  if Result then PxCloseHandle(Handle);
+end;
+
+function PxFirstNames(Names: TStringList): String;
+var
   I: Integer;
 begin
-  PxRecordedLegacyFiles := '|';
-  Data := PxPreviousUndoData();
-  if Length(Data) = 0 then Exit;
-  Names := TStringList.Create;
-  try
-    Names.CommaText := 'libmpv-2.dll,dvd-host\libmpv-2.dll,dvd-probe\libmpv-2.dll,licenses\mpv\Copyright.txt,licenses\mpv\LICENSE.GPL.txt,licenses\mpv\LICENSE.LGPL.txt';
-    for I := 0 to Names.Count - 1 do
-      if FileExists(ExpandConstant('{app}\') + Names[I]) and PxIsRecorded(Data, ExpandConstant('{app}\') + Names[I]) then
-        PxRecordedLegacyFiles := PxRecordedLegacyFiles + Names[I] + '|';
-  finally
-    Names.Free;
-  end;
+  Result := '';
+  for I := 0 to Names.Count - 1 do
+    if I < 5 then Result := Result + '    ' + Names[I] + #13#10
+    else if I = 5 then Result := Result + '    and ' + IntToStr(Names.Count - 5) + ' more' + #13#10;
 end;
 
-{ Ownership and unchanged bytes. Any doubt, including an unreadable file, keeps the file. }
-function PxIsOwnedLegacyFile(Name: String): Boolean;
+{ Builds and checks the complete removal plan without changing anything. Returns why Setup must
+  refuse, or '' when PxCleanup holds the plan. }
+function PxPlanCleanup(): String;
 var
-  Path: String;
-begin
-  Result := False;
-  Path := ExpandConstant('{app}\') + Name;
-  if (Pos('|' + Name + '|', PxRecordedLegacyFiles) = 0) or not FileExists(Path) then Exit;
-  try
-    Result := Pos(Lowercase(GetSHA256OfFile(Path)), '{#LegacyEngineSha256}|{#LegacyLicenseSha256}') > 0;
-  except
-    Log('Kept (could not be read): ' + Path);
-  end;
-  if Result then Log('Removing the unchanged copy installed by the previous version: ' + Path)
-  else Log('Kept (not the installed bytes): ' + Path);
-end;
-
-{ Also covers silent installs and /DIR=, which skip the directory page. Nothing has been
-  installed or registered yet when this runs. }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+  I: Integer;
+  Path, Relative, Hashes: String;
+  Owned, Same: Boolean;
+  Recorded, Blocking, Busy: TStringList;
 begin
   Result := '';
+  if PxCleanup = nil then PxCleanup := TStringList.Create;
+  PxCleanup.Clear;
+  if GetArrayLength(PxLegacy) = 0 then
+  begin
+    ExtractTemporaryFile('legacy-files.txt');
+    if not LoadStringsFromFile(ExpandConstant('{tmp}\legacy-files.txt'), PxLegacy) then
+    begin
+      Result := 'Setup could not read its own list of earlier files. Nothing was changed.';
+      Exit;
+    end;
+  end;
+  Recorded := nil;
+  Blocking := TStringList.Create;
+  Busy := TStringList.Create;
+  try
+    Hashes := '';
+    for I := 0 to GetArrayLength(PxLegacy) - 1 do
+    begin
+      if Length(PxLegacy[I]) < 69 then Continue;
+      { A path has one line per released checksum; the lines follow each other. }
+      Relative := PxLegacyPath(PxLegacy[I]);
+      Hashes := Hashes + '|' + Copy(PxLegacy[I], 1, 64);
+      if I < GetArrayLength(PxLegacy) - 1 then
+        if PxLegacyPath(PxLegacy[I + 1]) = Relative then Continue;
+      Path := ExpandConstant('{app}\') + Relative;
+      if FileExists(Path) then
+      begin
+        if Recorded = nil then
+        begin
+          Recorded := TStringList.Create;
+          Recorded.Sorted := True;
+          Recorded.Duplicates := dupIgnore;
+          PxCollectRecorded(PxPreviousUndoData(), Recorded);
+        end;
+        Owned := Recorded.IndexOf(PxNormalizedDir(ExpandConstant('{app}')) + Lowercase(Relative)) >= 0;
+        Same := False;
+        if Owned then
+        try
+          Same := Pos(Lowercase(GetSHA256OfFile(Path)), Hashes) > 0;
+        except
+          Log('Could not be read: ' + Path);
+        end;
+        if Owned and Same then
+        begin
+          PxCleanup.Add(Relative);
+          if not PxIsFree(Path) then Busy.Add(Relative);
+        end
+        else
+        begin
+          if Owned then Log('Kept (changed since it was installed): ' + Path)
+          else Log('Kept (not recorded by the previous Setup): ' + Path);
+          if PxLegacy[I][66] = 'n' then Blocking.Add(Relative);
+        end;
+      end;
+      Hashes := '';
+    end;
+    if PxCleanup.Count > 0 then
+      if FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and not PxIsFree(ExpandConstant('{app}\{#MyAppExeName}')) then
+        Busy.Insert(0, '{#MyAppExeName}');
+    Log('Files of a self-contained version: ' + IntToStr(PxCleanup.Count) + ' to remove, ' +
+      IntToStr(Blocking.Count) + ' prevent the installation, ' + IntToStr(Busy.Count) + ' in use.');
+    if Blocking.Count > 0 then
+      Result := 'This folder contains .NET runtime files of an earlier version that Setup may not remove, because the earlier Setup did not record them or because they were changed:' + #13#10#13#10 +
+        PxFirstNames(Blocking) + #13#10 +
+        'Parallax Studio would not start reliably beside them. Uninstall the earlier version first (settings, sign-ins and playback positions stay), or choose another folder. Nothing was changed.'
+    else if Busy.Count > 0 then
+      Result := 'Parallax Studio is running, or another program uses its files:' + #13#10#13#10 + PxFirstNames(Busy) + #13#10 +
+        'Close Parallax Studio and start Setup again. Nothing was changed.';
+  finally
+    if Recorded <> nil then Recorded.Free;
+    Blocking.Free;
+    Busy.Free;
+  end;
+end;
+
+{ Removes what the plan names, directly before Setup copies its files. The previous uninstall log is
+  still in place, so an interrupted Setup can be started again and continues. }
+procedure PxRunCleanup();
+var
+  I: Integer;
+  Refusal: String;
+begin
+  if PxCleanup.Count = 0 then Exit;
+  Refusal := PxPlanCleanup();   { again: time has passed since the plan was shown to be safe }
+  if Refusal <> '' then RaiseException(Refusal);
+  for I := 0 to PxCleanup.Count - 1 do
+  begin
+    if DeleteFile(ExpandConstant('{app}\') + PxCleanup[I]) then
+      Log('Removed the unchanged file of the previous version: ' + PxCleanup[I])
+    else
+      RaiseException('Setup could not remove ' + PxCleanup[I] + ' of the earlier version. Close all programs and start Setup again to finish the upgrade.');
+    { PX-TEST-POINT removal }
+  end;
+  { Folders that are empty now. RemoveDir leaves any folder with content. }
+  for I := PxCleanup.Count - 1 downto 0 do
+    if Pos('\', PxCleanup[I]) > 0 then
+    begin
+      RemoveDir(ExtractFileDir(ExpandConstant('{app}\') + PxCleanup[I]));
+    end;
+end;
+
+{ ---- .NET 10 Desktop Runtime -------------------------------------------------------------------- }
+
+{ Three plain numbers. A preview version has a suffix and is not accepted. }
+function PxVersion(const Name: String; var Major, Minor, Patch: Integer): Boolean;
+var
+  Rest: String;
+  P: Integer;
+begin
+  Result := False;
+  Rest := Name;
+  P := Pos('.', Rest);
+  if P = 0 then Exit;
+  Major := StrToIntDef(Copy(Rest, 1, P - 1), -1);
+  Delete(Rest, 1, P);
+  P := Pos('.', Rest);
+  if P = 0 then Exit;
+  Minor := StrToIntDef(Copy(Rest, 1, P - 1), -1);
+  Patch := StrToIntDef(Copy(Rest, P + 1, Length(Rest)), -1);
+  Result := (Major >= 0) and (Minor >= 0) and (Patch >= 0);
+end;
+
+{ The newest stable version folder, or ''. OnlyTen: versions 10.0.x, which the launcher accepts. }
+function PxNewest(const Folder: String; OnlyTen: Boolean): String;
+var
+  Find: TFindRec;
+  A, B, C: Integer;
+  Value, Best: Int64;
+begin
+  Result := '';
+  Best := -1;
+  if FindFirst(AddBackslash(Folder) + '*', Find) then
+  try
+    repeat
+      if (Find.Attributes and FILE_ATTRIBUTE_DIRECTORY <> 0) and PxVersion(Find.Name, A, B, C) then
+        if not OnlyTen or ((A = 10) and (B = 0)) then
+        begin
+          Value := Int64(A) * 1000000000 + Int64(B) * 1000000 + C;
+          if Value > Best then
+          begin
+            Best := Value;
+            Result := Find.Name;
+          end;
+        end;
+    until not FindNext(Find);
+  finally
+    FindClose(Find);
+  end;
+end;
+
+function PxIsX64Library(const Path: String): Boolean;
+var
+  Raw: AnsiString;
+  P: Integer;
+begin
+  Result := False;
+  if not FileExists(Path) then Exit;
+  if not LoadStringFromFile(Path, Raw) then Exit;
+  if Length(Raw) < 512 then Exit;
+  if Copy(Raw, 1, 2) <> 'MZ' then Exit;
+  P := Ord(Raw[61]) + Ord(Raw[62]) * 256;
+  if P + 6 > Length(Raw) then Exit;
+  Result := (Copy(Raw, P + 1, 2) = 'PE') and (Ord(Raw[P + 5]) + Ord(Raw[P + 6]) * 256 = $8664);
+end;
+
+{ The folder in which the .NET launcher looks: the environment, the registered folder, the default. }
+function PxDotNetRoot(): String;
+begin
+  Result := GetEnv('DOTNET_ROOT_X64');
+  if Result = '' then Result := GetEnv('DOTNET_ROOT');
+  if Result <> '' then Exit;
+  if RegQueryStringValue(HKLM32, 'SOFTWARE\dotnet\Setup\InstalledVersions\x64', 'InstallLocation', Result) and (Result <> '') then Exit;
+  Result := ExpandConstant('{commonpf64}\dotnet');
+  if IsArm64 then Result := Result + '\x64';
+end;
+
+{ '' when the launcher will find a complete runtime. Registry entries of single versions prove
+  nothing: they can outlive the files. The launcher takes the newest patch, so that one is checked. }
+function PxRuntimeProblem(): String;
+var
+  Root, Host, Core, Desktop: String;
+  A, B, CorePatch, DesktopPatch: Integer;
+begin
+  Root := AddBackslash(PxDotNetRoot());
+  Host := PxNewest(Root + 'host\fxr', False);
+  Core := PxNewest(Root + 'shared\Microsoft.NETCore.App', True);
+  Desktop := PxNewest(Root + 'shared\Microsoft.WindowsDesktop.App', True);
+  Log('.NET folder: ' + Root + '; host "' + Host + '", runtime "' + Core + '", Desktop Runtime "' + Desktop + '"');
+  Result := '';
+  if Desktop = '' then Result := 'No Desktop Runtime 10.0 was found.'
+  else if Core = '' then Result := 'The base runtime 10.0 was not found.'
+  else if Host = '' then Result := 'The .NET host was not found.'
+  else
+  begin
+    PxVersion(Host, A, B, CorePatch);
+    if A < 10 then Result := 'The .NET host is older than version 10.';
+    PxVersion(Core, A, B, CorePatch);
+    PxVersion(Desktop, A, B, DesktopPatch);
+    if CorePatch < DesktopPatch then Result := 'The base runtime ' + Core + ' is older than the Desktop Runtime ' + Desktop + '.';
+    if not PxIsX64Library(Root + 'host\fxr\' + Host + '\hostfxr.dll') then
+      Result := 'The .NET host ' + Host + ' is incomplete or not for x64.'
+    else if not PxIsX64Library(Root + 'shared\Microsoft.NETCore.App\' + Core + '\hostpolicy.dll') or
+      not FileExists(Root + 'shared\Microsoft.NETCore.App\' + Core + '\coreclr.dll') or
+      not FileExists(Root + 'shared\Microsoft.NETCore.App\' + Core + '\Microsoft.NETCore.App.deps.json') then
+      Result := 'The base runtime ' + Core + ' is incomplete or not for x64.'
+    else if not PxIsX64Library(Root + 'shared\Microsoft.WindowsDesktop.App\' + Desktop + '\wpfgfx_cor3.dll') or
+      not FileExists(Root + 'shared\Microsoft.WindowsDesktop.App\' + Desktop + '\PresentationFramework.dll') or
+      not FileExists(Root + 'shared\Microsoft.WindowsDesktop.App\' + Desktop + '\Microsoft.WindowsDesktop.App.deps.json') then
+      Result := 'The Desktop Runtime ' + Desktop + ' is incomplete or not for x64.';
+  end;
+end;
+
+{ An installation of this application is registered, or its program lies in the destination. }
+function PxIsUpgrade(): Boolean;
+var
+  Key: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + ExpandConstant('{#SetupSetting("AppId")}') + '_is1';
+  Result := RegKeyExists(HKCU, Key) or RegKeyExists(HKLM64, Key) or RegKeyExists(HKLM32, Key) or
+    FileExists(ExpandConstant('{app}\{#MyAppExeName}'));
+end;
+
+function PxAllowsMissingRuntime(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/ALLOWMISSINGRUNTIME') = 0 then Result := True;
+end;
+
+function PxCheckRuntime(): String;
+var
+  Problem: String;
+begin
+  Result := '';
+  Problem := PxRuntimeProblem();
+  if Problem = '' then Exit;
+  Log('Runtime check: ' + Problem);
+  if PxAllowsMissingRuntime() then
+  begin
+    if not PxIsUpgrade() then
+    begin
+      Log('Continuing without the runtime: /ALLOWMISSINGRUNTIME on a fresh installation.');
+      Exit;
+    end;
+    Log('/ALLOWMISSINGRUNTIME is ignored: Parallax Studio is already installed.');
+  end;
+  Result := 'Parallax Studio needs the Microsoft .NET 10 Desktop Runtime (x64). ' + Problem + #13#10#13#10 +
+    'Install the ".NET Desktop Runtime" for x64 from' + #13#10 + '{#RuntimePage}' + #13#10 +
+    'and start Setup again. Setup does not download or install it. Nothing was changed.';
+end;
+
+{ Also covers silent installs and /DIR=, which skip the directory page. Every check runs before
+  anything is installed, removed or registered. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
   if PxDestinationOverlapsProfile(ExpandConstant('{app}')) then
     Result := PxOverlapMessage(ExpandConstant('{app}'))
   else
-    PxFindRecordedLegacyFiles();
+    Result := PxCheckRuntime();
+  if Result = '' then Result := PxPlanCleanup();
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  I: Integer;
+begin
+  if CurStep = ssInstall then PxRunCleanup();
+  if CurStep = ssPostInstall then
+    for I := 0 to GetArrayLength(PxLegacy) - 1 do
+      if Length(PxLegacy[I]) > 68 then
+        if (PxLegacy[I][66] = 'n') and FileExists(ExpandConstant('{app}\') + PxLegacyPath(PxLegacy[I])) then
+        begin
+          PxNativeLeft := True;
+          Log('Still present after the installation: ' + PxLegacyPath(PxLegacy[I]));
+        end;
+  if (CurStep = ssPostInstall) and PxNativeLeft then
+    SuppressibleMsgBox('A .NET runtime file of an earlier version is still in the folder. Parallax Studio may not start. Close all programs and start Setup again.', mbError, MB_OK, IDOK);
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  if PxNativeLeft then Result := 9 else Result := 0;
 end;

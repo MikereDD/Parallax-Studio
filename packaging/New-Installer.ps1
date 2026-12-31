@@ -71,6 +71,7 @@ $arguments = @(
     "/DOutputDir=$OutputDir",
     "/DArchitecture=$($policy.runtime)",
     "/DStageDirsInclude=$dirsInclude",
+    "/DLegacyList=$(Join-Path $root $policy.legacyFileList)",
     $iss
 )
 & $iscc @arguments *> $log
