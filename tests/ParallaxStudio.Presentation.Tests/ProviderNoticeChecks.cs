@@ -107,6 +107,14 @@ internal static partial class ViewModelChecks
         }
         finally { await vm.ShutdownAsync(); }
 
+        // PX-516: the accepted libmpv has its own libdvdcss, so no message may ask for a separate file.
+        foreach (var error in new[] { "libdvdcss error: css authentication failed", "the disc is encrypted" })
+        {
+            var shown = MainViewModel.FormatDvdFailure(error);
+            Check(shown.StartsWith("This DVD appears to be protected and could not be opened.", StringComparison.Ordinal), $"Protected DVD wording: {shown}");
+            Check(!Regex.IsMatch(shown, @"\.dll|libdvdcss|app output|install|download", RegexOptions.IgnoreCase), $"No library is asked for: {shown}");
+        }
+
         // B6/B19: an installed provider that is not staged is never "ready", and never ruled out either (F1).
         protection.State = LibMmbdProviderState.StaticallyCompatible;
         (vm, backend) = NewNoticeViewModel(protection, launched);
@@ -115,14 +123,14 @@ internal static partial class ViewModelChecks
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
             Check(vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 1, "A restart resets suppression, and a compatible-but-inactive provider still raises the notice");
             Check(vm.ProviderNoticeMessage.Contains("is not confirmed yet", StringComparison.Ordinal), "Installed-but-not-staged wording");
-            Check(vm.ProviderNoticeMessage.StartsWith("A MakeMKV LibMMBD provider is installed but not staged with this Parallax Studio build.", StringComparison.Ordinal), "The notice must separate installed from staged");
+            Check(vm.ProviderNoticeMessage.StartsWith("A MakeMKV LibMMBD provider is installed. Whether this disc can use it is not confirmed yet.", StringComparison.Ordinal), "The notice must separate installed from staged");
             Check(vm.ProviderNoticeDetail.Contains("closes by itself once playback is confirmed", StringComparison.Ordinal), "The notice must say how it ends");
             var readiness = new Regex(@"\bready\b", RegexOptions.IgnoreCase);
             Check(!readiness.IsMatch(vm.ProviderNoticeMessage) && !readiness.IsMatch(vm.StatusText), "A public build must not claim protected-Blu-ray readiness");
         }
         finally { await vm.ShutdownAsync(); }
 
-        // B16: a staged (development build) provider raises no notice for protected discs.
+        // B16: a provider beside the application raises no notice for protected discs.
         protection.State = LibMmbdProviderState.Staged;
         (vm, backend) = NewNoticeViewModel(protection, launched);
         try
@@ -131,7 +139,7 @@ internal static partial class ViewModelChecks
             vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.StatusText)) statuses.Add(vm.StatusText); };
             await PlayDiscAsync(vm, backend, ProtectedDiscA);
             Check(!vm.IsProviderNoticeVisible && vm.ProviderNoticeShowCount == 0, "A staged provider must not raise the notice");
-            Check(statuses.Any(s => s.StartsWith("Protected Blu-ray provider staged", StringComparison.Ordinal)), "A staged provider must be reported as staged");
+            Check(statuses.Any(s => s.StartsWith("Blu-ray provider found beside Parallax Studio", StringComparison.Ordinal)), "A provider beside the application must be reported");
             Check(backend.BluRayOpens == 1, "Playback must be attempted with a staged provider");
         }
         finally { await vm.ShutdownAsync(); }
@@ -287,7 +295,7 @@ internal static partial class ViewModelChecks
         {
             (LibMmbdProviderState.Missing, "No compatible LibMMBD provider was detected"),
             (LibMmbdProviderState.PresentButUnusable, "cannot be used (x86 (32-bit) DLL"),
-            (LibMmbdProviderState.StaticallyCompatible, "installed but not staged with this build")
+            (LibMmbdProviderState.StaticallyCompatible, "provider is installed, but this attempt did not succeed")
         })
         {
             protection.State = state;

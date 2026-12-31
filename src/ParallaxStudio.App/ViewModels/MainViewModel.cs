@@ -1643,10 +1643,10 @@ public sealed partial class MainViewModel : ObservableObject
                 _providerAttempt = new(
                     key,
                     provider.StagedDiffersFromInstalled
-                        ? $"{detail} The staged provider differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
+                        ? $"{detail} The provider beside Parallax Studio differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
                         : detail,
-                    "A LibMMBD provider is staged with this build, but the disc did not load.");
-                StatusText = "Protected Blu-ray provider staged. Opening disc...";
+                    "A LibMMBD provider is present beside Parallax Studio, but the disc did not load.");
+                StatusText = "Blu-ray provider found beside Parallax Studio. Opening disc...";
             }
             return;
         }
@@ -1662,8 +1662,8 @@ public sealed partial class MainViewModel : ObservableObject
             LibMmbdProviderState.PresentButUnusable =>
                 $"A LibMMBD provider was found but cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}). {ProviderNoticeAvailability}",
             LibMmbdProviderState.StaticallyCompatible =>
-                // Not staged is not a verdict: libbluray may find an installed provider by itself.
-                $"A MakeMKV LibMMBD provider is installed but not staged with this Parallax Studio build. Whether this disc can use it is not confirmed yet. {ProviderNoticeAvailability}",
+                // Not beside the application is not a verdict: libbluray may find an installed provider by itself.
+                $"A MakeMKV LibMMBD provider is installed. Whether this disc can use it is not confirmed yet. {ProviderNoticeAvailability}",
             _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
         };
         RaiseOrUpdateProviderNotice(key, message, $"{detail} This notice closes by itself once playback is confirmed.");
@@ -1672,7 +1672,7 @@ public sealed partial class MainViewModel : ObservableObject
             LibMmbdProviderState.PresentButUnusable =>
                 $"The LibMMBD provider that was found cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}).",
             LibMmbdProviderState.StaticallyCompatible =>
-                "A MakeMKV LibMMBD provider is installed but not staged with this build, and this attempt did not succeed.",
+                "A MakeMKV LibMMBD provider is installed, but this attempt did not succeed.",
             _ => "No compatible LibMMBD provider was detected."
         });
     }
@@ -1769,13 +1769,13 @@ public sealed partial class MainViewModel : ObservableObject
         return $"Blu-ray loading failed: {error}";
     }
 
-    private static string FormatDvdFailure(string? error)
+    internal static string FormatDvdFailure(string? error)
     {
         if (string.IsNullOrWhiteSpace(error))
             return "DVD loading failed. Open the Parallax Studio log for details.";
         if (error.Contains("css", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("encrypted", StringComparison.OrdinalIgnoreCase))
-            return "Protected DVD could not be opened. Verify that libdvdcss-2.dll is present in the app output.";
+            return "This DVD appears to be protected and could not be opened. Playback of protected DVDs is not guaranteed. Open the Parallax Studio log for details.";
         if (error.Contains("region", StringComparison.OrdinalIgnoreCase))
             return "DVD loading failed because the drive or disc reported a region restriction.";
         return $"DVD loading failed: {error}";

@@ -21,7 +21,7 @@ public enum LibMmbdProviderState
     StaticallyCompatible,
 
     /// <summary>The libaacs.dll and libbdplus.dll staged beside this build are themselves a
-    /// statically valid LibMMBD (development builds staged by build.ps1), and a valid MakeMKV
+    /// statically valid LibMMBD (placed there by the user; no build copies them), and a valid MakeMKV
     /// backend exists. The staged copy does not have to match the installed MakeMKV version.</summary>
     Staged
 }
@@ -60,10 +60,10 @@ public sealed record LibMmbdProviderReport(
     public string Summary => State switch
     {
         LibMmbdProviderState.Staged =>
-            $"MakeMKV LibMMBD staged beside this build ({StagedProviderPath}); static checks only, runtime use is observed separately" +
+            $"MakeMKV LibMMBD present beside this build ({StagedProviderPath}); static checks only, runtime use is observed separately" +
             (StagedDiffersFromInstalled ? $"; differs from the installed MakeMKV provider ({ProviderPath}), which is diagnostic information and not a failure" : string.Empty),
         LibMmbdProviderState.StaticallyCompatible =>
-            $"MakeMKV LibMMBD statically compatible but not staged for this build ({ProviderPath}); static checks only, not proof of protected-disc playback",
+            $"MakeMKV LibMMBD installed and statically compatible, not beside this build ({ProviderPath}); static checks only, not proof of protected-disc playback",
         LibMmbdProviderState.PresentButUnusable =>
             $"MakeMKV LibMMBD present but unusable ({ProviderPath ?? StagedProviderPath}): {string.Join("; ", Problems)}",
         _ => CandidatesChecked.Count == 0

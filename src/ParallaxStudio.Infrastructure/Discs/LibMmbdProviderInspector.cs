@@ -6,7 +6,7 @@ namespace ParallaxStudio.Infrastructure.Discs;
 /// <param name="ConfiguredProviderPath">Explicit provider path (PARALLAX_STUDIO_LIBMMBD), honored first.</param>
 /// <param name="InstalledProviderCandidates">Standard MakeMKV install locations of libmmbd64.dll.</param>
 /// <param name="InstalledBackendCandidates">Standard MakeMKV install locations of makemkvcon64.exe.</param>
-/// <param name="RuntimeDirectory">The running build's directory, where development builds stage aliases.</param>
+/// <param name="RuntimeDirectory">The running build's directory, where a user can keep a provider pair.</param>
 public sealed record LibMmbdDiscoveryOptions(
     string? ConfiguredProviderPath,
     IReadOnlyList<string> InstalledProviderCandidates,
@@ -15,7 +15,7 @@ public sealed record LibMmbdDiscoveryOptions(
 {
     public const string ProviderEnvironmentVariable = "PARALLAX_STUDIO_LIBMMBD";
 
-    /// <summary>The same provider sources as build.ps1 and earlier releases, plus the
+    /// <summary>The same provider sources as earlier releases, plus the
     /// MakeMKV install locations already used for title discovery.</summary>
     public static LibMmbdDiscoveryOptions FromEnvironment()
     {
@@ -94,7 +94,7 @@ public static class LibMmbdProviderInspector
         // installed MakeMKV version is, so a difference is reported but never disqualifies them.
         var differs = staged is not null && provider is not null && !FilesMatch(provider, staged);
         if (differs)
-            diagnostics.Add($"the staged provider (SHA-256 {ShortHash(staged!)}) differs from the installed provider (SHA-256 {ShortHash(provider!)}); diagnostic only, not a failure");
+            diagnostics.Add($"the provider beside this build (SHA-256 {ShortHash(staged!)}) differs from the installed provider (SHA-256 {ShortHash(provider!)}); diagnostic only, not a failure");
 
         var state = staged is not null
             ? backend is null ? LibMmbdProviderState.PresentButUnusable : LibMmbdProviderState.Staged
@@ -153,7 +153,7 @@ public static class LibMmbdProviderInspector
         var bdPlus = Path.Combine(runtimeDirectory, "libbdplus.dll");
         if (!File.Exists(aacs) || !File.Exists(bdPlus))
         {
-            diagnostics.Add("this build has no staged libaacs.dll/libbdplus.dll pair");
+            diagnostics.Add("no libaacs.dll/libbdplus.dll pair beside this build");
             return null;
         }
 
@@ -167,7 +167,7 @@ public static class LibMmbdProviderInspector
 
         if (!FilesMatch(aacs, bdPlus))
         {
-            diagnostics.Add("libaacs.dll and libbdplus.dll beside this build are different LibMMBD files; a staged pair must be identical");
+            diagnostics.Add("libaacs.dll and libbdplus.dll beside this build are different LibMMBD files; the pair must be identical");
             return null;
         }
 
@@ -175,24 +175,21 @@ public static class LibMmbdProviderInspector
         return aacs;
     }
 
-    // The libmmbd.staged marker records where build.ps1 took the provider from. It describes
-    // origin, not capability, so a missing or different marker is only a diagnostic.
+    // Development builds up to 1.0-dev.5.15 copied the provider and recorded its origin in the
+    // libmmbd.staged marker. Nothing writes it any more, so its absence means nothing. An old
+    // marker describes origin, not capability, and is only a diagnostic.
     private static void DescribeStagingMarker(string runtimeDirectory, string staged, List<string> diagnostics)
     {
         try
         {
             var marker = Path.Combine(runtimeDirectory, "libmmbd.staged");
-            if (!File.Exists(marker))
-            {
-                diagnostics.Add("the staged provider has no libmmbd.staged marker; its origin is not recorded");
-                return;
-            }
+            if (!File.Exists(marker)) return;
 
             var recorded = File.ReadLines(marker).Take(16)
                 .FirstOrDefault(line => line.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))?["sha256=".Length..].Trim();
             diagnostics.Add(string.Equals(recorded, FullHash(staged), StringComparison.OrdinalIgnoreCase)
-                ? "the staged provider matches its libmmbd.staged marker"
-                : "the staged provider does not match the SHA-256 in its libmmbd.staged marker; its origin is uncertain");
+                ? "the provider beside this build matches its libmmbd.staged marker"
+                : "the provider beside this build does not match the SHA-256 in its libmmbd.staged marker; its origin is uncertain");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

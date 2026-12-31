@@ -235,7 +235,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 _pollTask = PollPlaybackAsync(_pollCancellation.Token);
                 await logger.InfoAsync($"Initialized {BackendDescription} from {_library.LoadedPath}.", cancellationToken)
                     .ConfigureAwait(false);
-                await logger.InfoAsync($"Disc decryption provider: {_discDecryptionProvider ?? "plain libaacs/libbdplus fallback"}.", cancellationToken)
+                await logger.InfoAsync($"Disc decryption provider: {_discDecryptionProvider ?? "none identified"}.", cancellationToken)
                     .ConfigureAwait(false);
             }
             catch
@@ -2223,12 +2223,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", usable ? report.ProviderPath : _originalLibBdPlusPath, EnvironmentVariableTarget.Process);
         _providerReport = report;
         _discDecryptionProvider = report.State == LibMmbdProviderState.Missing
-            ? "plain libaacs/libbdplus fallback (no MakeMKV LibMMBD provider found)"
+            ? "none identified (no MakeMKV LibMMBD provider found); libbluray may still find one itself"
             : report.Summary;
     }
 
-    /// <summary>True only when a statically valid provider is staged beside this build
-    /// (development staging). An installed provider that is not staged is not available.</summary>
+    /// <summary>True only when a statically valid provider is present beside this
+    /// build. An installed provider elsewhere is not counted.</summary>
     public bool IsMakeMkvLibMmbdAvailable()
     {
         ConfigureDiscDecryptionProvider();
@@ -2240,7 +2240,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         get
         {
             ConfigureDiscDecryptionProvider();
-            return _discDecryptionProvider ?? "plain libaacs/libbdplus fallback";
+            return _discDecryptionProvider ?? "none identified";
         }
     }
 
@@ -2250,7 +2250,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         foreach (var file in new[] { "libaacs.dll", "libbdplus.dll", "libdvdcss-2.dll" })
         {
             var path = Path.Combine(baseDirectory, file);
-            await logger.InfoAsync($"Native library file {file}: {(File.Exists(path) ? $"present at {path} (file check only)" : "not present in output directory")}", cancellationToken)
+            await logger.InfoAsync($"Optional user-managed library {file}: {(File.Exists(path) ? $"present at {path} (file check only)" : "not present beside this build")}", cancellationToken)
                 .ConfigureAwait(false);
         }
 

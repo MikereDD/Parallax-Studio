@@ -203,7 +203,7 @@ internal static partial class Program
         Check(!report.IsStaged, "Static compatibility must not be staged");
         Check(report.ProviderPath == fixture.ProviderPath && report.BackendPath == fixture.BackendPath, "Provider and backend paths must be reported");
         Check(report.Summary.Contains("static checks only, not proof of protected-disc playback", StringComparison.Ordinal), "Static compatibility must be qualified");
-        Check(report.Summary.Contains("not staged for this build", StringComparison.Ordinal), "Static compatibility must say it is not staged");
+        Check(report.Summary.Contains("not beside this build", StringComparison.Ordinal), "Static compatibility must say where the provider is not");
         CheckNoReadinessClaim(report);
     }
 
@@ -281,8 +281,8 @@ internal static partial class Program
     private static void PartialStagingIsNotStaged()
     {
         var bdPlus = SyntheticPe.Build(SyntheticPe.X64, dll: true, ["bdplus_init"]);
-        ExpectNotStaged(CompleteProvider(), null, "no staged libaacs.dll/libbdplus.dll pair");
-        ExpectNotStaged(null, CompleteProvider(), "no staged libaacs.dll/libbdplus.dll pair");
+        ExpectNotStaged(CompleteProvider(), null, "no libaacs.dll/libbdplus.dll pair beside this build");
+        ExpectNotStaged(null, CompleteProvider(), "no libaacs.dll/libbdplus.dll pair beside this build");
         ExpectNotStaged(CompleteProvider(), bdPlus, "libbdplus.dll beside this build is not a usable LibMMBD");
         ExpectNotStaged(CompleteProvider(), CompleteProvider("other"), "must be identical");
     }
@@ -321,7 +321,10 @@ internal static partial class Program
             Check(report.Diagnostics.Any(d => d.Contains(diagnostic, StringComparison.Ordinal)), $"Expected '{diagnostic}', got: {string.Join("; ", report.Diagnostics)}");
         }
 
-        Expect("its origin is not recorded");
+        // Nothing writes the marker any more: a pair placed by the user has none, and that is normal.
+        var unmarked = LibMmbdProviderInspector.Inspect(fixture.Options());
+        ExpectStaged(fixture, unmarked, differs: false);
+        Check(!unmarked.Diagnostics.Any(d => d.Contains("marker", StringComparison.Ordinal)), "A missing marker must not be reported");
         File.WriteAllText(marker, $"provider=C:\\x\\libmmbd64.dll\r\nsha256={Convert.ToHexString(SHA256.HashData(provider))}\r\n");
         Expect("matches its libmmbd.staged marker");
         File.WriteAllText(marker, "sha256=00");
