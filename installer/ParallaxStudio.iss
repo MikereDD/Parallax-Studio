@@ -285,7 +285,7 @@ end;
   refuse, or '' when PxCleanup holds the plan. }
 function PxPlanCleanup(): String;
 var
-  I: Integer;
+  I, J: Integer;
   Path, Relative, Hashes: String;
   Owned, Same: Boolean;
   Recorded, Blocking, Busy: TStringList;
@@ -350,6 +350,15 @@ begin
     if PxCleanup.Count > 0 then
       if FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and not PxIsFree(ExpandConstant('{app}\{#MyAppExeName}')) then
         Busy.Insert(0, '{#MyAppExeName}');
+    { A virus scanner can hold a file for a moment. Only what stays in use counts: 3 seconds in all. }
+    for I := 1 to 12 do
+    begin
+      if Busy.Count = 0 then Break;
+      if I = 1 then Log('In use, waiting: ' + Busy[0] + ' (' + IntToStr(Busy.Count) + ')');
+      Sleep(250);
+      for J := Busy.Count - 1 downto 0 do
+        if PxIsFree(ExpandConstant('{app}\') + Busy[J]) then Busy.Delete(J);
+    end;
     Log('Files of a self-contained version: ' + IntToStr(PxCleanup.Count) + ' to remove, ' +
       IntToStr(Blocking.Count) + ' prevent the installation, ' + IntToStr(Busy.Count) + ' in use.');
     if Blocking.Count > 0 then
@@ -366,6 +375,22 @@ begin
   end;
 end;
 
+{ Deletes one planned file. Another program can hold it for a moment, so Setup tries for 5 seconds. }
+function PxRemoveFile(const Relative: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := DeleteFile(ExpandConstant('{app}\') + Relative);
+  if Result then Exit;
+  Log('In use, waiting: ' + Relative);
+  for I := 1 to 20 do
+  begin
+    Sleep(250);
+    Result := DeleteFile(ExpandConstant('{app}\') + Relative);
+    if Result then Exit;
+  end;
+end;
+
 { Removes what the plan names, directly before Setup copies its files. The previous uninstall log is
   still in place, so an interrupted Setup can be started again and continues. }
 procedure PxRunCleanup();
@@ -378,7 +403,7 @@ begin
   if Refusal <> '' then RaiseException(Refusal);
   for I := 0 to PxCleanup.Count - 1 do
   begin
-    if DeleteFile(ExpandConstant('{app}\') + PxCleanup[I]) then
+    if PxRemoveFile(PxCleanup[I]) then
       Log('Removed the unchanged file of the previous version: ' + PxCleanup[I])
     else
       RaiseException('Setup could not remove ' + PxCleanup[I] + ' of the earlier version. Close all programs and start Setup again to finish the upgrade.');

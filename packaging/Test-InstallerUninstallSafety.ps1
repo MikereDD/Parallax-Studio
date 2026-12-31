@@ -55,6 +55,8 @@
      12. Setup stopped while it removes files, and while it copies files: running it again completes
          the upgrade.
      13. Return to the self-contained version and forward again.
+     14. A file that another program holds for a moment, during the check or the removal, does not
+         stop the upgrade.
 
     -ExpectUnsafe runs case 1 against an older script (for example the a46004a revision) and
     passes only when the PX-A01 data loss is reproduced. Use it to evidence the defect.
@@ -668,6 +670,47 @@ try {
             $null = Invoke-Uninstall $dest11u 'case11-upgrade'
         }
         finally { $env:DOTNET_ROOT_X64 = $runtimeBefore }
+
+        # ---- Case 14: another program, such as a virus scanner, holds a file for a moment
+        function Start-TestSetup([string]$Setup, [string]$Destination, [string]$Log) {
+            Start-Process -FilePath $Setup -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/LOG=`"$Log`"", "/DIR=`"$Destination`""
+        }
+        function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
+            $end = [DateTime]::UtcNow.AddSeconds($Seconds)
+            while (-not (& $Condition)) { if ([DateTime]::UtcNow -gt $end) { return $false }; Start-Sleep -Milliseconds 40 }
+            $true
+        }
+        function Test-LogHas([string]$Log, [string]$Text) {
+            if (-not (Test-Path -LiteralPath $Log)) { return $false }
+            try { $stream = [IO.File]::Open($Log, 'Open', 'Read', 'ReadWrite, Delete') } catch { return $false }
+            $reader = [IO.StreamReader]::new($stream)
+            try { $reader.ReadToEnd().Contains($Text) } finally { $reader.Dispose() }
+        }
+        foreach ($moment in 'check', 'removal') {
+            $momentSetup = if ($moment -eq 'check') { $currentSetup } else { New-TestSetup $IssPath 'slow-moment' '0.2-current' $stage -RequireProfileGuard -Slow 'removal' }
+            $dest14 = Join-Path $WorkDir "moment-$moment"
+            Install-SelfContained $dest14 "case14-$moment"
+            $prints14 = @(Get-SentinelPrints $dest14 $userFiles)
+            $log14 = Join-Path $WorkDir "case14-$moment-setup.log"
+            $held = Join-Path $dest14 $(if ($moment -eq 'check') { 'ParallaxStudio.App.exe' } else { @($runtimeOnly.Keys)[-1] })
+            $stream = if ($moment -eq 'check') { [IO.File]::Open($held, 'Open', 'Read', 'Read') }
+            $p = Start-TestSetup $momentSetup $dest14 $log14
+            try {
+                if ($moment -eq 'removal') {
+                    # The plan is complete and the first file is gone: now hold the last one.
+                    $null = Wait-Until { -not (Test-Path -LiteralPath (Join-Path $dest14 'hostfxr.dll')) } 60
+                    $stream = [IO.File]::Open($held, 'Open', 'Read', 'Read')
+                }
+                $waited = Wait-Until { $p.HasExited -or (Test-LogHas $log14 'In use, waiting: ') } 60
+                Start-Sleep -Milliseconds 700
+            }
+            finally { if ($stream) { $stream.Dispose() } }
+            if (-not $p.WaitForExit(120000)) { $p.Kill($true) }
+            $done = Test-Upgraded $dest14 $p.ExitCode $userFiles $prints14
+            $said = $waited -and (Test-LogHas $log14 'In use, waiting: ')
+            Add-Result "Case 14: a file held for a moment during the $moment does not stop the upgrade" ($done.Passed -and $said) "waited: $said; $($done.Text)"
+            $null = Invoke-Uninstall $dest14 "case14-$moment"
+        }
 
         # ---- Case 12: Setup stopped in the middle
         foreach ($point in 'removal', 'copy') {
