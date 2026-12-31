@@ -100,6 +100,24 @@ Invoke-Check '5' 'Prohibited optical/provider libraries absent (stage and ZIP)' 
     "0 of $($prohibited.Count) prohibited names / $(@($policy.prohibitedNamePatterns).Count) patterns"
 }
 
+Invoke-Check '5a' 'No .NET runtime file (stage and ZIP) and only framework-dependent components' {
+    $reference = Get-PxRuntimeReference -RepoRoot $root -Policy $policy
+    $hits = @($script:stageManifest | Where-Object { Get-PxRuntimeFileReason -Path (Join-Path $StageDir $_.path) -Reference $reference -Hash $_.sha256 } | ForEach-Object path)
+    if (Test-Path -LiteralPath $zip) {
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try { $hits += @($archive.Entries | Where-Object { $_.Name -and $reference.Names.Contains($_.Name) } | ForEach-Object { "zip:$($_.FullName)" }) }
+        finally { $archive.Dispose() }
+    }
+    foreach ($component in $policy.components) {
+        $hits += @(Get-PxDeploymentProblems -Component $component -Policy $policy -ComponentDir (Join-Path $StageDir $component.stagePath) | ForEach-Object { "$($component.id): $($_.Detail)" })
+    }
+    if ($hits.Count -gt 0) { throw "found: $($hits -join ', ')" }
+    $release = Get-Content -LiteralPath (Join-Path $StageDir 'release-manifest.json') -Raw | ConvertFrom-Json
+    if ($release.deployment -ne 'FrameworkDependent') { throw "release-manifest deployment '$($release.deployment)'" }
+    if (-not (Test-Path -LiteralPath (Join-Path $StageDir 'WebView2Loader.dll') -PathType Leaf)) { throw 'WebView2Loader.dll is not beside the application' }
+    "$($reference.Names.Count) names and $($reference.Hashes.Count) checksums; needs $($release.requiredRuntime)"
+}
+
 Invoke-Check '6' 'MakeMKV/LibMMBD material and markers absent' {
     $bad = @($script:violations | Where-Object Rule -in $providerRules)
     if ($bad.Count -gt 0) { throw (($bad | ForEach-Object { "[$($_.Rule)] $($_.Path)" }) -join '; ') }

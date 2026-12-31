@@ -4,8 +4,8 @@
 # The stage is assembled from an explicit allowlist derived from each component's published
 # deps.json plus a small set of policy-declared files. Test-PxPublicStage re-derives that
 # allowlist from the stage itself and fails closed on anything unexplained, prohibited, or of
-# uncertain identity. Development output (bin\) is never trusted: build.ps1 may stage the
-# user's local MakeMKV LibMMBD there under libaacs.dll/libbdplus.dll aliases.
+# uncertain identity. Development output (bin\) is never trusted: a user can keep optical-disc
+# libraries there. Packages are framework-dependent and must not contain any .NET runtime file.
 
 Set-StrictMode -Version Latest
 
@@ -158,7 +158,7 @@ function Get-PxKnownProviderHashes {
 
     foreach ($name in 'libmpv-2.dll', 'libaacs.dll', 'libbdplus.dll', 'libdvdcss-2.dll') {
         $file = Join-Path $RepoRoot "native\$name"
-        if (Test-Path -LiteralPath $file -PathType Leaf) { Add-Known (Get-PxSha256 $file) "bootstrapped native\$name" }
+        if (Test-Path -LiteralPath $file -PathType Leaf) { Add-Known (Get-PxSha256 $file) "local native\$name" }
     }
 
     $lock = Join-Path $RepoRoot 'native-dependencies.lock.json'
@@ -244,10 +244,75 @@ function Get-PxDepsFiles {
     return $files
 }
 
+# What identifies a .NET runtime file: the names and checksums of the files that self-contained
+# versions of Parallax Studio shipped, the checksums of the runtimes installed here and of restored
+# runtime packs, and the original names in the version information of the native files.
+$script:PxRuntimeReference = $null
+function Get-PxRuntimeReference {
+    param([Parameter(Mandatory)][string]$RepoRoot, [Parameter(Mandatory)]$Policy)
+    if ($script:PxRuntimeReference) { return $script:PxRuntimeReference }
+    $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $hashes = @{}
+    $list = Join-Path $RepoRoot $Policy.legacyFileList
+    foreach ($line in [IO.File]::ReadAllLines($list)) {
+        if ($line -cnotmatch '^([0-9a-f]{64}) ([nmx]) (.+)$') { throw "Unreadable line in ${list}: $line" }
+        if ($Matches[2] -eq 'x') { continue }
+        $null = $names.Add([IO.Path]::GetFileName($Matches[3]))
+        $hashes[$Matches[1]] = "runtime file of earlier packages ($($Matches[3]))"
+    }
+    if ($names.Count -lt 100) { throw "The list of runtime files is incomplete: $list" }
+    $folders = @(
+        foreach ($framework in 'Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') {
+            Join-Path $env:ProgramFiles "dotnet\shared\$framework"
+            Join-Path (Get-PxNuGetRoot) "$($framework.ToLowerInvariant()).runtime.$($Policy.runtime)"
+        })
+    foreach ($folder in $folders | Where-Object { Test-Path -LiteralPath $_ -PathType Container }) {
+        foreach ($version in Get-ChildItem -LiteralPath $folder -Directory | Where-Object Name -Like '10.*') {
+            foreach ($file in Get-ChildItem -LiteralPath $version.FullName -Recurse -File | Where-Object Extension -In '.dll', '.exe') {
+                $hashes[(Get-PxSha256 $file.FullName)] = ".NET runtime ($($file.FullName))"
+            }
+        }
+    }
+    $script:PxRuntimeReference = [pscustomobject]@{ Names = $names; Hashes = $hashes; OriginalNames = @($Policy.runtimeOriginalNames) }
+    return $script:PxRuntimeReference
+}
+
+# Why a file is a .NET runtime file, or $null.
+function Get-PxRuntimeFileReason {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Reference, [string]$Hash = (Get-PxSha256 $Path))
+    if ($Reference.Names.Contains([IO.Path]::GetFileName($Path))) { return 'It has the name of a .NET runtime file.' }
+    if ($Reference.Hashes.ContainsKey($Hash)) { return "SHA-256 $Hash matches a $($Reference.Hashes[$Hash])." }
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+    foreach ($name in $info.OriginalFilename, $info.InternalName) {
+        if ($name -and $Reference.OriginalNames -contains $name.Trim()) { return "Its version information names $($name.Trim())." }
+    }
+    return $null
+}
+
+# Checks that a published component uses the installed runtime and exactly the expected frameworks.
+# Returns @{ Rule; Path; Detail } entries.
+function Get-PxDeploymentProblems {
+    param([Parameter(Mandatory)]$Component, [Parameter(Mandatory)]$Policy, [Parameter(Mandatory)][string]$ComponentDir)
+    $depsName = "$($Component.assembly).deps.json"
+    $configName = "$($Component.assembly).runtimeconfig.json"
+    $deps = Get-Content -LiteralPath (Join-Path $ComponentDir $depsName) -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($library in $deps['libraries'].Keys | Where-Object { $_ -like 'runtimepack.*' }) {
+        [pscustomobject]@{ Rule = 'RuntimeBundled'; Path = $depsName; Detail = "It names the runtime pack $library." }
+    }
+    $options = (Get-Content -LiteralPath (Join-Path $ComponentDir $configName) -Raw | ConvertFrom-Json -AsHashtable)['runtimeOptions']
+    if ($options.ContainsKey('includedFrameworks')) {
+        [pscustomobject]@{ Rule = 'RuntimeBundled'; Path = $configName; Detail = 'It describes a self-contained application.' }
+    }
+    $frameworks = @(if ($options.ContainsKey('frameworks')) { $options['frameworks'] } elseif ($options.ContainsKey('framework')) { $options['framework'] })
+    $found = @($frameworks | ForEach-Object { "$($_['name']) $($_['version'])" } | Sort-Object) -join ', '
+    $wanted = @($Component.frameworks | ForEach-Object { "$_ $($Policy.frameworkVersion)" } | Sort-Object) -join ', '
+    if ($found -cne $wanted) { [pscustomobject]@{ Rule = 'UnexpectedFramework'; Path = $configName; Detail = "Expected $wanted, found '$found'." } }
+    if ($options.ContainsKey('rollForward') -or @($frameworks | Where-Object { $_.ContainsKey('rollForward') }).Count -gt 0) {
+        [pscustomobject]@{ Rule = 'UnexpectedFramework'; Path = $configName; Detail = 'It changes how the launcher selects a runtime version.' }
+    }
+}
+
 # Expected component files: relative path -> @{ Reason; ExpectedSha256; Optional }.
-# Runtime-pack assets carry the SHA-256 of the corresponding file in the restored Microsoft
-# runtime pack. Satellite resources are allowed only for runtime-pack assemblies the
-# component actually ships, and only with bytes identical to the pack.
 function Get-PxComponentAllowlist {
     param([Parameter(Mandatory)]$Component, [Parameter(Mandatory)]$Policy, [Parameter(Mandatory)][string]$ComponentDir)
     $depsPath = Join-Path $ComponentDir "$($Component.assembly).deps.json"
@@ -258,35 +323,9 @@ function Get-PxComponentAllowlist {
         $allow[$Path] = [pscustomobject]@{ Reason = $Reason; ExpectedSha256 = $Hash; Optional = $Optional }
     }
 
-    $nuget = Get-PxNuGetRoot
-    $rid = $Policy.runtime
+    # Files of a runtime pack are not allowed; Get-PxDeploymentProblems reports the pack itself.
     foreach ($entry in (Get-PxDepsFiles -DepsPath $depsPath).GetEnumerator()) {
-        $library = $entry.Value.Library
-        if ($library -notlike 'runtimepack.*') {
-            Add-Allowed $entry.Key $entry.Value.Kind $null $false
-            continue
-        }
-        $id, $packVersion = ($library.Substring('runtimepack.'.Length)) -split '/', 2
-        $packRoot = Join-Path $nuget "$($id.ToLowerInvariant())\$packVersion\runtimes\$rid"
-        if (-not (Test-Path -LiteralPath $packRoot -PathType Container)) {
-            throw "Runtime pack '$library' is not restored at $packRoot; runtime file provenance cannot be verified."
-        }
-        $leaf = $entry.Key
-        $candidates = @(Get-ChildItem -LiteralPath (Join-Path $packRoot 'lib') -Directory -ErrorAction SilentlyContinue |
-            ForEach-Object { Join-Path $_.FullName $leaf }) + @(Join-Path $packRoot "native\$leaf")
-        $packFile = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-        if (-not $packFile) { throw "Runtime-pack asset '$leaf' ($library) was not found in $packRoot." }
-        Add-Allowed $leaf "runtimepack-$($entry.Value.Kind)" (Get-PxCachedSha256 $packFile) $false
-
-        if ($entry.Value.Kind -eq 'runtime' -and $leaf -like '*.dll') {
-            $resourceName = [IO.Path]::GetFileNameWithoutExtension($leaf) + '.resources.dll'
-            foreach ($culture in Get-ChildItem -LiteralPath (Split-Path -Parent $packFile) -Directory -ErrorAction SilentlyContinue) {
-                $satellite = Join-Path $culture.FullName $resourceName
-                if (Test-Path -LiteralPath $satellite -PathType Leaf) {
-                    Add-Allowed "$($culture.Name)/$resourceName" 'runtimepack-resources' (Get-PxCachedSha256 $satellite) $true
-                }
-            }
-        }
+        if ($entry.Value.Library -notlike 'runtimepack.*') { Add-Allowed $entry.Key $entry.Value.Kind $null $false }
     }
 
     Add-Allowed $Component.executable 'apphost' $null $false
@@ -303,7 +342,6 @@ function Get-PxRootDocumentTargets {
         $source = Join-Path $RepoRoot $dir.source
         Get-ChildItem -LiteralPath $source -File | ForEach-Object { $targets.Add("$($dir.target)/$($_.Name)") }
     }
-    foreach ($file in $Policy.runtimePackNotices.files) { $targets.Add("$($Policy.runtimePackNotices.target)/$file") }
     foreach ($file in $Policy.generatedRootFiles) { $targets.Add($file) }
     return @($targets)
 }
@@ -396,29 +434,31 @@ function Test-PxPublicStage {
         $componentDir = if ($component.stagePath) { Join-Path $StageDir $component.stagePath } else { $StageDir }
         try { $allow = Get-PxComponentAllowlist -Component $component -Policy $Policy -ComponentDir $componentDir }
         catch { Add-Violation 'ComponentUnreadable' $component.id $_.Exception.Message; continue }
+        try { foreach ($problem in @(Get-PxDeploymentProblems -Component $component -Policy $Policy -ComponentDir $componentDir)) {
+            Add-Violation $problem.Rule $(if ($component.stagePath) { "$($component.stagePath)/$($problem.Path)" } else { $problem.Path }) $problem.Detail } }
+        catch { Add-Violation 'ComponentUnreadable' $component.id $_.Exception.Message }
         foreach ($entry in $allow.GetEnumerator()) {
             $rel = if ($component.stagePath) { "$($component.stagePath)/$($entry.Key)" } else { $entry.Key }
             $expected[$rel.ToLowerInvariant()] = [pscustomobject]@{
                 Path = $rel; Reason = $entry.Value.Reason; ExpectedSha256 = $entry.Value.ExpectedSha256
-                IdentitySource = $(if ($entry.Value.ExpectedSha256) { 'runtime-pack' } else { $null })
                 Optional = $entry.Value.Optional; Component = $component.id
             }
         }
     }
     foreach ($doc in Get-PxRootDocumentTargets -Policy $Policy -RepoRoot $RepoRoot) {
-        $expected[$doc.ToLowerInvariant()] = [pscustomobject]@{ Path = $doc; Reason = 'document'; ExpectedSha256 = $null; IdentitySource = $null; Optional = $false; Component = 'root' }
+        $expected[$doc.ToLowerInvariant()] = [pscustomobject]@{ Path = $doc; Reason = 'document'; ExpectedSha256 = $null; Optional = $false; Component = 'root' }
     }
     # Every Parallax-built file, document and notice must match the identity recorded from the
     # controlled publish output and approved sources; kind checks alone are not identity.
     foreach ($entry in $expected.Values) {
         if (-not $entry.ExpectedSha256 -and $identity.ContainsKey($entry.Path.ToLowerInvariant())) {
             $entry.ExpectedSha256 = $identity[$entry.Path.ToLowerInvariant()]
-            $entry.IdentitySource = 'build-identity'
         }
     }
 
     $prohibitedNames = @($Policy.prohibitedFileNames | ForEach-Object { $_.ToLowerInvariant() })
     $markers = @($Policy.nativeContentMarkers)
+    $runtime = Get-PxRuntimeReference -RepoRoot $RepoRoot -Policy $Policy
 
     $seen = @{}
     foreach ($item in Get-ChildItem -LiteralPath $StageDir -Recurse -Force) {
@@ -434,7 +474,7 @@ function Test-PxPublicStage {
         $seen[$key] = $true
 
         if ($prohibitedNames -contains $name) {
-            Add-Violation 'ProhibitedFileName' $rel 'Excluded playback-engine/optical-provider/MakeMKV file name.'
+            Add-Violation 'ProhibitedFileName' $rel 'Excluded playback-engine/optical-provider/MakeMKV/.NET runtime file name.'
         }
         foreach ($pattern in $Policy.prohibitedNamePatterns) {
             if ($name -like $pattern) { Add-Violation 'ProhibitedNamePattern' $rel "Matches prohibited pattern '$pattern'." }
@@ -444,6 +484,9 @@ function Test-PxPublicStage {
         if ($KnownProviderHashes.ContainsKey($hash)) {
             Add-Violation 'KnownProviderContent' $rel "SHA-256 $hash matches $($KnownProviderHashes[$hash])."
         }
+
+        $reason = Get-PxRuntimeFileReason -Path $item.FullName -Reference $runtime -Hash $hash
+        if ($reason) { Add-Violation 'RuntimeFile' $rel $reason }
 
         $entry = $expected[$key]
         if ($null -eq $entry) {
@@ -456,15 +499,10 @@ function Test-PxPublicStage {
                 Add-Violation 'UnpinnedFile' $rel "No recorded identity for this $($entry.Reason) file; it cannot be proven to be the expected file."
             }
             elseif ($hash -ne $entry.ExpectedSha256) {
-                if ($entry.IdentitySource -eq 'build-identity') {
-                    Add-Violation 'IdentityMismatch' $rel "Expected the recorded build identity SHA-256 $($entry.ExpectedSha256), found $hash."
-                }
-                else {
-                    Add-Violation 'RuntimePackHashMismatch' $rel "Expected the runtime-pack file SHA-256 $($entry.ExpectedSha256), found $hash."
-                }
+                Add-Violation 'IdentityMismatch' $rel "Expected the recorded build identity SHA-256 $($entry.ExpectedSha256), found $hash."
             }
         }
-        if ($null -ne $entry -and $entry.Reason -in 'runtime', 'runtimepack-runtime', 'runtimepack-resources', 'resources' -and $kind -ne 'Managed') {
+        if ($null -ne $entry -and $entry.Reason -in 'runtime', 'resources' -and $kind -ne 'Managed') {
             Add-Violation 'RuntimeAssemblyNotManaged' $rel "deps.json declares a managed runtime assembly but the file is $kind."
         }
         if ($kind -eq 'Native') {
@@ -562,7 +600,7 @@ function Get-PxReleaseNames {
     $prefix = "$($Policy.artifactPrefix)-$Version-$($Policy.runtime)"
     return [pscustomobject]@{
         Installer = "$prefix-Setup.exe"
-        Portable  = "$prefix-self-contained-portable.zip"
+        Portable  = "$prefix-framework-dependent-portable.zip"
         Sums      = 'SHA256SUMS.txt'
     }
 }
@@ -598,5 +636,6 @@ function Write-PxInstallerDirsInclude {
 Export-ModuleMember -Function Get-PxIdentityManifestPath, Read-PxBuildIdentity, Test-PxEmbeddedExecutable,
     Get-PxInstallerAppId, Get-PxExistingInstallation, Get-PxRepoRoot, Get-PxPolicy, Get-PxSha256, ConvertTo-PxRelativePath, ConvertTo-PxFileVersion, Get-PxVersionInfo,
     Get-PxPeKind, Find-PxContentMarkers, Get-PxKnownProviderHashes, Get-PxDepsFiles, Get-PxComponentAllowlist,
+    Get-PxRuntimeReference, Get-PxRuntimeFileReason, Get-PxDeploymentProblems,
     Get-PxRootDocumentTargets, Test-PxPublicStage, Assert-PxPublicStage, Get-PxStageManifest, Compare-PxTreeToManifest,
     Get-PxReleaseNames, Write-PxChecksumFile, Write-PxInstallerDirsInclude

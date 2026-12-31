@@ -9,10 +9,10 @@ param(
 )
 
 # Builds the verified public stage for Parallax Studio:
-#   committed source snapshot -> isolated self-contained publish -> allowlisted stage -> gate.
-# Development bin\ output is never read. The snapshot has no native\ folder, so neither a
-# playback engine nor optional optical providers can enter through project Content globs, and
-# the gate re-verifies the composed stage before it is returned.
+#   committed source snapshot -> isolated framework-dependent publish -> allowlisted stage -> gate.
+# Development bin\ output is never read. The snapshot has no native\ folder, and no
+# project copies a playback engine, an optical provider or the .NET runtime. The gate re-verifies
+# the composed stage before it is returned.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -29,6 +29,8 @@ $version = $versionInfo.Version
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is required to snapshot the source tree.' }
 Push-Location $root
 try {
+    $sdk = (& dotnet --version).Trim()   # its launcher template becomes the three .exe files
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet --version failed.' }
     $commit = (& git rev-parse HEAD).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'git rev-parse HEAD failed.' }
     $statusLines = @(& git status --porcelain=v1 -uall)
@@ -73,7 +75,7 @@ foreach ($relative in $tracked) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $to) -Force | Out-Null
     Copy-Item -LiteralPath $from -Destination $to
 }
-# 2. Isolated self-contained publish for every component.
+# 2. Isolated framework-dependent publish for every component. The user installs the runtime.
 foreach ($component in $policy.components) {
     $project = Join-Path $source $component.project
     $output = Join-Path $publish $component.id
@@ -82,7 +84,7 @@ foreach ($component in $policy.components) {
         'publish', $project,
         '-c', 'Release',
         '-r', $policy.runtime,
-        '--self-contained', 'true',
+        '--self-contained', 'false',
         '-o', $output,
         '-nologo',
         '-p:PublishSingleFile=false',
@@ -103,9 +105,10 @@ foreach ($component in $policy.components) {
 # 3. Compose the stage from the allowlist only. Anything else in the raw publish output is
 #    recorded and left behind.
 $excluded = [Collections.Generic.List[object]]::new()
-$runtimePacks = [ordered]@{}
 foreach ($component in $policy.components) {
     $output = Join-Path $publish $component.id
+    $problems = @(Get-PxDeploymentProblems -Component $component -Policy $policy -ComponentDir $output)
+    if ($problems.Count -gt 0) { throw "Component '$($component.id)' is not framework-dependent: $(($problems | ForEach-Object Detail) -join ' ')" }
     $allow = Get-PxComponentAllowlist -Component $component -Policy $policy -ComponentDir $output
     $target = if ($component.stagePath) { Join-Path $stage $component.stagePath } else { $stage }
     foreach ($relative in $allow.Keys) {
@@ -125,11 +128,6 @@ foreach ($component in $policy.components) {
             $excluded.Add([ordered]@{ component = $component.id; path = $relative; sha256 = (Get-PxSha256 $_.FullName) })
         }
     }
-
-    $deps = Get-Content -LiteralPath (Join-Path $output "$($component.assembly).deps.json") -Raw | ConvertFrom-Json -AsHashtable
-    foreach ($library in $deps['libraries'].Keys) {
-        if ($library -like 'runtimepack.*') { $runtimePacks[$library] = $true }
-    }
 }
 
 # 4. Public documents and notices.
@@ -143,20 +141,6 @@ foreach ($dir in $policy.licenseDirectories) {
     New-Item -ItemType Directory -Path $to -Force | Out-Null
     Get-ChildItem -LiteralPath (Join-Path $root $dir.source) -File | Copy-Item -Destination $to
 }
-$netcorePack = @($runtimePacks.Keys | Where-Object { $_ -like "runtimepack.$($policy.runtimePackNotices.package)/*" } | Select-Object -Unique)
-$netcorePack = @($netcorePack | ForEach-Object { $_ } | Sort-Object -Unique)
-if ($netcorePack.Count -eq 0) { throw 'Could not determine the .NET runtime pack used by the publish.' }
-$packVersions = @($netcorePack | ForEach-Object { ($_ -split '/', 2)[1] } | Sort-Object -Unique)
-if ($packVersions.Count -ne 1) { throw "Components were published against different .NET runtime packs: $($packVersions -join ', ')" }
-$nugetRoot = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $HOME '.nuget\packages' }
-$packDir = Join-Path $nugetRoot "$($policy.runtimePackNotices.package)\$($packVersions[0])"
-$noticeTarget = Join-Path $stage $policy.runtimePackNotices.target
-New-Item -ItemType Directory -Path $noticeTarget -Force | Out-Null
-foreach ($file in $policy.runtimePackNotices.files) {
-    $from = Join-Path $packDir $file
-    if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { throw ".NET runtime notice not found: $from" }
-    Copy-Item -LiteralPath $from -Destination (Join-Path $noticeTarget $file)
-}
 
 # 5. Deterministic release manifest (no build timestamp).
 $manifest = [ordered]@{
@@ -164,21 +148,22 @@ $manifest = [ordered]@{
     version                     = $version
     fileVersion                 = $versionInfo.FileVersion
     runtime                     = $policy.runtime
-    deployment                  = 'SelfContained'
+    deployment                  = $policy.deployment
+    requiredRuntime             = $policy.requiredRuntime
+    frameworks                  = @($policy.components | ForEach-Object { $_.frameworks } | Sort-Object -Unique | ForEach-Object { "$_ $($policy.frameworkVersion)" })
+    launcherSdk                 = $sdk
     sourceCommit                = $commit
     sourceCommitTimeUtc         = $commitTimeUtc
     sourceDirty                 = $dirty
     executable                  = ($policy.components | Where-Object id -eq 'app').executable
     userData                    = $policy.userDataFolder
-    runtimePacks                = @($runtimePacks.Keys | Sort-Object)
-    excludedOptionalComponents  = @('libmpv (supplied by the user)', 'MakeMKV', 'LibMMBD (libmmbd64.dll)', 'libaacs', 'libbdplus', 'libdvdcss')
+    excludedOptionalComponents  = @('.NET runtime (installed by the user)', 'libmpv (supplied by the user)', 'MakeMKV', 'LibMMBD (libmmbd64.dll)', 'libaacs', 'libbdplus', 'libdvdcss')
 }
 [IO.File]::WriteAllText((Join-Path $stage 'release-manifest.json'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
 # 6. Build identity. Records the SHA-256 of every Parallax-built file (taken from the controlled
 #    publish output), every document/license/notice (taken from its approved source) and the
-#    generated release manifest. The gate requires the stage to match these identities exactly;
-#    runtime-pack files keep their own identity check.
+#    generated release manifest. The gate requires the stage to match these identities exactly.
 $identityFiles = [Collections.Generic.List[object]]::new()
 function Add-Identity([string]$StageRelative, [string]$SourcePath, [string]$SourceLabel) {
     $sourceHash = Get-PxSha256 $SourcePath
@@ -190,7 +175,6 @@ foreach ($component in $policy.components) {
     $output = Join-Path $publish $component.id
     $allow = Get-PxComponentAllowlist -Component $component -Policy $policy -ComponentDir $output
     foreach ($relative in $allow.Keys) {
-        if ($allow[$relative].ExpectedSha256) { continue }   # runtime-pack identity
         $from = Join-Path $output $relative
         if (-not (Test-Path -LiteralPath $from -PathType Leaf)) { if ($allow[$relative].Optional) { continue }; throw "Missing publish output: $from" }
         $stageRelative = if ($component.stagePath) { "$($component.stagePath)/$relative" } else { $relative }
@@ -202,9 +186,6 @@ foreach ($dir in $policy.licenseDirectories) {
     Get-ChildItem -LiteralPath (Join-Path $root $dir.source) -File | ForEach-Object {
         Add-Identity "$($dir.target)/$($_.Name)" $_.FullName "$($dir.source)/$($_.Name)"
     }
-}
-foreach ($file in $policy.runtimePackNotices.files) {
-    Add-Identity "$($policy.runtimePackNotices.target)/$file" (Join-Path $packDir $file) "$($policy.runtimePackNotices.package)/$($packVersions[0])/$file"
 }
 Add-Identity 'release-manifest.json' (Join-Path $stage 'release-manifest.json') 'generated by Publish-ParallaxStudio.ps1'
 $identityPath = Join-Path $work 'build-identity.json'

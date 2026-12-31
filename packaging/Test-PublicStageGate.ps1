@@ -14,8 +14,8 @@ param(
 # contaminated stage and must refuse to produce any artifact.
 #
 # Cases that need MakeMKV bytes use the locally installed libmmbd64.dll when present (the
-# copy stays inside the disposable fixture). Without MakeMKV they use the bootstrapped
-# libdvdcss/libaacs files, or a synthetic marker binary, and the ledger records which source
+# copy stays inside the disposable fixture). Without MakeMKV they use a
+# local libdvdcss file, or a synthetic marker binary, and the ledger records which source
 # each case used.
 
 Set-StrictMode -Version Latest
@@ -76,8 +76,27 @@ $realEngine = $env:PARALLAX_STUDIO_LIBMPV -and (Test-Path -LiteralPath $env:PARA
 $engine = if ($realEngine) { $env:PARALLAX_STUDIO_LIBMPV } else { $engineOnly }
 
 # Each case: Name, Action (scriptblock receiving fixture path), ExpectRules (any of).
-$replaceTarget = 'dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'
-if (-not (Test-Path -LiteralPath (Join-Path $fixture $replaceTarget))) { $replaceTarget = 'dvd-host/coreclr.dll' }
+$replaceTarget = 'WebView2Loader.dll'
+# Real runtime files come from the runtime that the developer's SDK needs anyway.
+$shared = Join-Path $env:ProgramFiles 'dotnet\shared'
+function Get-RuntimeSample([string]$Framework, [string]$Name) {
+    $sample = Get-ChildItem -LiteralPath (Join-Path $shared $Framework) -Directory | Where-Object Name -Match '^10\.0\.\d+$' |
+        Sort-Object { [version]$_.Name } | ForEach-Object { Join-Path $_.FullName $Name } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Last 1
+    if (-not $sample) { throw "No $Name in an installed .NET 10 runtime." }
+    $sample
+}
+$coreclr = Get-RuntimeSample 'Microsoft.NETCore.App' 'coreclr.dll'
+# The same native file with one byte appended: its checksum is unknown, its version information is not.
+$coreclrChanged = Join-Path $FixtureRoot 'coreclr-changed.bin'
+[IO.File]::WriteAllBytes($coreclrChanged, [byte[]]([IO.File]::ReadAllBytes($coreclr) + [byte]0))
+$text = [Text.UTF8Encoding]::new($false)
+$appConfig = [IO.File]::ReadAllText((Join-Path $StageDir 'ParallaxStudio.App.runtimeconfig.json'))
+$selfContainedConfig = Join-Path $FixtureRoot 'self-contained.runtimeconfig.json'
+[IO.File]::WriteAllText($selfContainedConfig, ($appConfig -replace '"frameworks"', '"includedFrameworks"'), $text)
+$otherConfig = Join-Path $FixtureRoot 'roll-forward.runtimeconfig.json'
+[IO.File]::WriteAllText($otherConfig, ($appConfig -replace '"tfm"', '"rollForward": "LatestMajor", "tfm"'), $text)
+$packDeps = Join-Path $FixtureRoot 'runtimepack.deps.json'
+[IO.File]::WriteAllText($packDeps, ([IO.File]::ReadAllText((Join-Path $StageDir 'ParallaxStudio.App.deps.json')) -replace '"libraries": \{', '"libraries": { "runtimepack.Microsoft.NETCore.App.Runtime.win-x64/10.0.11": { "type": "runtimepack", "serviceable": false, "sha512": "" },'), $text)
 $cases = @(
     @{ Name = 'libmmbd.staged marker beside the app'; Add = 'libmmbd.staged'; From = $null; Text = "provider=C:\x\libmmbd64.dll`nsha256=00"; Expect = 'ProhibitedFileName' },
     @{ Name = 'libmmbd64.dll (MakeMKV LibMMBD)'; Add = 'libmmbd64.dll'; From = $providerBytes; Expect = 'ProhibitedFileName' },
@@ -87,7 +106,7 @@ $cases = @(
     @{ Name = 'upper-case LIBDVDCSS-2.DLL in dvd-probe'; Add = 'dvd-probe/LIBDVDCSS-2.DLL'; From = $(if ($dvdCss) { $dvdCss } else { $synthetic }); Expect = 'ProhibitedFileName' },
     @{ Name = 'makemkvcon64.exe'; Add = 'makemkvcon64.exe'; From = $synthetic; Expect = 'ProhibitedFileName' },
     @{ Name = 'LibMMBD renamed to an innocuous file name'; Add = 'ParallaxStudio.Codec.dll'; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'ProviderContentMarker' }) },
-    @{ Name = 'LibMMBD bytes substituted for an allowlisted runtime file'; Replace = $replaceTarget; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'RuntimePackHashMismatch' }) },
+    @{ Name = 'LibMMBD bytes substituted for an allowlisted native file'; Replace = $replaceTarget; From = $providerBytes; Expect = $(if ($libMmbd) { 'KnownProviderContent' } else { 'IdentityMismatch' }) },
     @{ Name = 'libmpv-2.dll beside the app'; Add = 'libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
     @{ Name = 'libmpv-2.dll in dvd-probe'; Add = 'dvd-probe/libmpv-2.dll'; From = $engine; Expect = 'ProhibitedFileName' },
     @{ Name = 'libmpv renamed to an innocuous file name'; Add = 'ParallaxStudio.Engine.dll'; From = $engine; Expect = $(if ($realEngine) { 'KnownProviderContent' } else { 'ProviderContentMarker' }) },
@@ -96,10 +115,24 @@ $cases = @(
     @{ Name = 'Unknown native binary of uncertain identity'; Add = 'helper-native.dll'; From = $synthetic; Expect = 'Unexplained' },
     @{ Name = 'Unexplained non-binary file'; Add = 'licenses/notes.txt'; From = $null; Text = 'extra'; Expect = 'Unexplained' },
     @{ Name = 'Debug symbols'; Add = 'ParallaxStudio.App.pdb'; From = $null; Text = 'pdb'; Expect = 'ProhibitedNamePattern' },
-    @{ Name = 'Parallax-owned managed DLL replaced by another managed DLL'; Replace = 'ParallaxStudio.Core.dll'; From = (Join-Path $StageDir 'System.Xml.dll'); Expect = 'IdentityMismatch' },
+    @{ Name = 'Parallax-owned managed DLL replaced by another managed DLL'; Replace = 'ParallaxStudio.Core.dll'; From = (Join-Path $StageDir 'ParallaxStudio.Infrastructure.dll'); Expect = 'IdentityMismatch' },
     @{ Name = 'DVD host launcher replaced by the DVD probe launcher'; Replace = 'dvd-host/ParallaxStudio.DvdPlaybackHost.exe'; From = (Join-Path $StageDir 'dvd-probe/ParallaxStudio.DvdProbe.exe'); Expect = 'IdentityMismatch' },
     @{ Name = 'Provider bytes appended to a packaged document'; Replace = 'README.md'; From = $readmeWithProvider; Expect = 'EmbeddedExecutable' },
     @{ Name = 'Packaged license text substituted'; Replace = 'licenses/webview2/LICENSE.txt'; From = (Join-Path $StageDir 'licenses/webview2/NOTICE.txt'); Expect = 'IdentityMismatch' },
+    @{ Name = 'Microsoft runtime file coreclr.dll'; Add = 'coreclr.dll'; From = (Get-RuntimeSample 'Microsoft.NETCore.App' 'coreclr.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Microsoft runtime file dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'; Add = 'dvd-host/Microsoft.DiaSymReader.Native.amd64.dll'; From = (Get-RuntimeSample 'Microsoft.NETCore.App' 'Microsoft.DiaSymReader.Native.amd64.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Microsoft runtime file PresentationNative_cor3.dll'; Add = 'PresentationNative_cor3.dll'; From = (Get-RuntimeSample 'Microsoft.WindowsDesktop.App' 'PresentationNative_cor3.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Microsoft runtime file vcruntime140_cor3.dll'; Add = 'vcruntime140_cor3.dll'; From = (Get-RuntimeSample 'Microsoft.WindowsDesktop.App' 'vcruntime140_cor3.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Microsoft runtime file wpfgfx_cor3.dll'; Add = 'wpfgfx_cor3.dll'; From = (Get-RuntimeSample 'Microsoft.WindowsDesktop.App' 'wpfgfx_cor3.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Microsoft runtime file D3DCompiler_47_cor3.dll'; Add = 'D3DCompiler_47_cor3.dll'; From = (Get-RuntimeSample 'Microsoft.WindowsDesktop.App' 'D3DCompiler_47_cor3.dll'); Expect = 'ProhibitedFileName' },
+    @{ Name = 'Runtime host library in dvd-probe'; Add = 'dvd-probe/hostfxr.dll'; From = $synthetic; Expect = 'RuntimeFile' },
+    @{ Name = 'Managed runtime assembly'; Add = 'System.Text.Json.dll'; From = (Get-RuntimeSample 'Microsoft.NETCore.App' 'System.Text.Json.dll'); Expect = 'RuntimeFile' },
+    @{ Name = 'Runtime file renamed (checksum)'; Add = 'ParallaxStudio.Runtime.dll'; From = $coreclr; Expect = 'RuntimeFile' },
+    @{ Name = 'Runtime file renamed and changed (version information)'; Add = 'ParallaxStudio.Runtime.dll'; From = $coreclrChanged; Expect = 'RuntimeFile' },
+    @{ Name = 'Self-contained runtimeconfig.json'; Replace = 'ParallaxStudio.App.runtimeconfig.json'; From = $selfContainedConfig; Expect = 'RuntimeBundled' },
+    @{ Name = 'deps.json with a runtime pack'; Replace = 'ParallaxStudio.App.deps.json'; From = $packDeps; Expect = 'RuntimeBundled' },
+    @{ Name = 'runtimeconfig.json that selects another runtime'; Replace = 'ParallaxStudio.App.runtimeconfig.json'; From = $otherConfig; Expect = 'UnexpectedFramework' },
+    @{ Name = 'WebView2 loader missing beside the application'; Remove = 'WebView2Loader.dll'; From = $null; Expect = 'RequiredFileMissing' },
     @{ Name = 'WebView2 SDK license removed'; Remove = 'licenses/webview2/LICENSE.txt'; From = $null; Expect = 'RequiredFileMissing' },
     @{ Name = 'Required DVD probe removed'; Remove = 'dvd-probe/ParallaxStudio.DvdProbe.exe'; From = $null; Expect = 'RequiredFileMissing' }
 )
