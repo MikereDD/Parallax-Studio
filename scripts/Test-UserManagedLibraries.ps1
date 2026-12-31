@@ -55,9 +55,11 @@ $build = Join-Path $root 'build.ps1'
 $solution = Join-Path $root 'ParallaxStudio.sln'
 $placed = [Collections.Generic.List[string]]::new()
 $previousProvider = $env:PARALLAX_STUDIO_LIBMMBD
-$provider = Join-Path ([IO.Path]::GetTempPath()) "px-provider-$PID-libmmbd64.dll"
+$work = Join-Path $root "artifacts\px-provider-$PID"   # the system's temporary folder can forbid deletion (F-REV-516-04)
+$provider = Join-Path $work 'libmmbd64.dll'
 try {
     # A provider the user installed elsewhere must be left where it is and not copied.
+    $null = New-Item -ItemType Directory -Path $work -Force
     [IO.File]::WriteAllText($provider, 'test file, not a library')
     $env:PARALLAX_STUDIO_LIBMMBD = $provider
     Invoke-Step 'build.ps1 adds no library' (Get-Libraries) { & $build -Configuration $Configuration }
@@ -86,7 +88,8 @@ try {
 }
 finally {
     $env:PARALLAX_STUDIO_LIBMMBD = $previousProvider
-    foreach ($path in @($placed) + $provider) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+    foreach ($path in @($placed) + $provider + $work) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+    foreach ($path in @($placed) + $provider) { if (Test-Path -LiteralPath $path) { Write-Warning "The test file could not be removed: $path" } }
 }
 
 if ($failures.Count -gt 0) { throw "User-managed library check failed: $($failures -join '; ')" }

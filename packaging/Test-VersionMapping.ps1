@@ -7,7 +7,7 @@ param(
 )
 
 # Regression test for the development-version to Windows file-version mapping. It builds nothing
-# and installs nothing; the metadata checks use a small synthetic source tree in the temp folder.
+# and installs nothing; the metadata checks use a small synthetic source tree under artifacts.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -16,7 +16,7 @@ if (-not $ModulePath) { $ModulePath = Join-Path $PSScriptRoot 'ParallaxPackaging
 Import-Module (Resolve-Path -LiteralPath $ModulePath).Path -Force
 $hasConverter = [bool](Get-Command ConvertTo-PxFileVersion -ErrorAction SilentlyContinue)
 
-$fixture = Join-Path ([IO.Path]::GetTempPath()) "px-version-$([guid]::NewGuid().ToString('N'))"
+$fixture = Join-Path (Split-Path -Parent $PSScriptRoot) "artifacts\px-version-$([guid]::NewGuid().ToString('N'))"
 $projects = 'ParallaxStudio.App', 'ParallaxStudio.DvdPlaybackHost', 'ParallaxStudio.DvdProbe'
 $utf8 = [Text.UTF8Encoding]::new($false)
 
@@ -172,7 +172,11 @@ try {
         "$($info.Version) = $($info.FileVersion)"
     }
 }
-finally { if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force } }
+finally {
+    # A folder that cannot be removed must not hide the result.
+    if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $fixture) { Write-Warning "The work folder could not be removed: $fixture" }
+}
 
 $failed = @($results | Where-Object { -not $_.passed })
 if ($ReportPath) {
