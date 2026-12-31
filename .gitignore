@@ -61,14 +61,14 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# Parallax native dependency bootstrap output
+# Local native libraries, and what the bootstrap of versions up to 1.0-dev.5.15 left behind
 native/.downloads/
 native/bootstrap.log
 native/*.dll
 native/*.pdb
 native-dependencies.lock.json
 
-# Keep native dependency documentation tracked
+# Keep the explanation of the folder tracked
 !native/README.md
 
 # Local release/staging scratch directories

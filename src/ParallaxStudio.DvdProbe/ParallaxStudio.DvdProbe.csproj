@@ -13,7 +13,4 @@
   <ItemGroup>
     <ProjectReference Include="..\ParallaxStudio.Infrastructure\ParallaxStudio.Infrastructure.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Include="..\..\native\libdvdcss-2.dll" Link="libdvdcss-2.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\native\libdvdcss-2.dll')" />
-  </ItemGroup>
 </Project>
