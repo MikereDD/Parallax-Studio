@@ -16,7 +16,7 @@ using ParallaxStudio.Core.Events;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Core.Services;
 
-internal static class ViewModelChecks
+internal static partial class ViewModelChecks
 {
     public static async Task<int> RunAsync(string[] args)
     {
@@ -29,7 +29,7 @@ internal static class ViewModelChecks
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
         var settings = new SettingsDouble();
-        var vm = new MainViewModel(playback, settings, new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, settings, new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         try
         {
             await vm.InitializeViewAsync();
@@ -266,7 +266,7 @@ internal static class ViewModelChecks
         var search = new TaskCompletionSource<System.Net.Http.HttpResponseMessage>();
         using var handler = new MetadataHandler(search.Task);
         using var http = new System.Net.Http.HttpClient(handler);
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(vm, new TmdbArtworkService(http, "test-token", fixture.DirectoryPath));
         try
@@ -301,7 +301,7 @@ internal static class ViewModelChecks
         using var http = new System.Net.Http.HttpClient(handler);
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         var field = typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!;
         field.SetValue(vm, new TmdbArtworkService(http, "test-token", fixture.DirectoryPath));
         try
@@ -349,7 +349,7 @@ internal static class ViewModelChecks
         check(!File.Exists(metadataPath), "Legacy regression must start with a poster and no metadata sidecar");
         var playback = DispatchProxy.Create<IPlaybackService, PlaybackDouble>();
         var backend = (PlaybackDouble)(object)playback;
-        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService());
+        var vm = new MainViewModel(playback, new SettingsDouble(), new ResumeDouble(), new DiscDouble(), new LoggerDouble(), new FilePickerService(), new ProtectionDouble());
         var field = typeof(MainViewModel).GetField("_tmdbArtworkService", BindingFlags.NonPublic | BindingFlags.Instance)!;
         field.SetValue(vm, service);
         try
@@ -425,6 +425,7 @@ internal static class ViewModelChecks
     {
         if (directory is not null) Directory.CreateDirectory(directory);
         vm.CinemaAutoExpand = false;
+        vm.PresentationLayout = ParallaxStudio.App.Presentation.PresentationLayout.Basic;
         backend.Tracks = Tracks("3840×2160 • 23.976 fps • HDR (PQ)", "truehd");
         backend.Publish(Playing(@"C:\presentation-fixture\The Long Way Home.mkv", "The Long Way Home") with { Position = TimeSpan.FromMinutes(23) });
         await vm.OpenPathAsync(@"C:\presentation-fixture\The Long Way Home.mkv");
@@ -463,7 +464,7 @@ internal static class ViewModelChecks
             vm.NowPlayingOverview = "A linguist is recruited to communicate with mysterious visitors. As the team studies their language, she must decide what to trust.";
             await LayoutAsync();
             check(section.Visibility == Visibility.Visible && plot.Text == vm.NowPlayingOverview, "Rendered plot must display the supplied overview");
-            check(plot.TextWrapping == TextWrapping.Wrap && plot.FontWeight == FontWeights.Normal, "Plot must use normal-weight wrapping text");
+            check(plot.TextWrapping == TextWrapping.Wrap && plot.FontWeight == FontWeights.SemiBold && plot.FontSize == 12, "Small plot text must wrap and be semibold");
             check(Equals(plot.Foreground, Application.Current.Resources["TextSecondaryBrush"]), "Plot foreground must use the current theme");
             SavePlot("Plot-normal");
             vm.NowPlayingOverview = string.Join(" ", Enumerable.Repeat("This long synthetic overview exercises wrapping, expansion, and the sidebar's scrolling layout without using personal media.", 12));
@@ -567,9 +568,25 @@ internal static class ViewModelChecks
     }
     private sealed class ResumeDouble : IResumeStore
     {
-        public Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default) => Task.FromResult<ResumeEntry?>(null);
-        public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default) => Task.CompletedTask;
-        public Task RemoveAsync(string path, CancellationToken token = default) => Task.CompletedTask;
+        public Dictionary<string, ResumeEntry> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public TaskCompletionSource? LookupEntered { get; set; }
+        public TaskCompletionSource? LookupGate { get; set; }
+        public async Task<ResumeEntry?> GetAsync(string path, CancellationToken token = default)
+        {
+            LookupEntered?.TrySetResult();
+            if (LookupGate is { } gate) await gate.Task.ConfigureAwait(false);
+            return Entries.TryGetValue(path, out var entry) ? entry : null;
+        }
+        public Task UpsertAsync(ResumeEntry entry, CancellationToken token = default)
+        {
+            Entries[entry.Path] = entry;
+            return Task.CompletedTask;
+        }
+        public Task RemoveAsync(string path, CancellationToken token = default)
+        {
+            Entries.Remove(path);
+            return Task.CompletedTask;
+        }
     }
     private sealed class DiscDouble : IDiscService
     {
@@ -591,11 +608,38 @@ public class PlaybackDouble : DispatchProxy
     public PlaybackSnapshot Snapshot { get; private set; } = PlaybackSnapshot.Disconnected();
     public IReadOnlyList<MediaTrack> Tracks { get; set; } = [];
     public Task<IReadOnlyList<MediaTrack>>? NextTrackRead { get; set; }
+    public Task? FileOpenBarrier { get; set; }
     public Exception? OpenFailure { get; set; }
+    public string? LastPlaybackError { get; set; }
     public int DiscoveryCalls { get; private set; }
     public IReadOnlyList<BluRayTitle> TitlesToReturn { get; set; } = [];
     public bool LibMmbdAvailable { get; set; }
-    public void Publish(PlaybackSnapshot snapshot) { Snapshot = snapshot; _changed?.Invoke(this, new(snapshot)); }
+    public int BluRayOpens { get; private set; }
+    public int BluRayTitleOpens { get; private set; }
+    public int DvdOpens { get; private set; }
+    public int DvdTitleOpens { get; private set; }
+    public int FileOpens { get; private set; }
+    public List<Uri> NetworkOpens { get; } = [];
+    public List<(string? Path, bool Hardware)> EngineConfigurations { get; } = [];
+    public bool IsInitialized { get; set; } = true;
+    public Func<string?, PlaybackBackendStatus> Engines { get; set; } = _ => new(false, "Presentation tests");
+    public int RelativeSeeks { get; private set; }
+    public int Stops { get; private set; }
+    public List<double> SeekPositions { get; } = [];
+    public List<CancellationToken> SeekTokens { get; } = [];
+    public TaskCompletionSource? SeekEntered { get; set; }
+    public TaskCompletionSource? SeekGate { get; set; }
+    public List<double> SubtitleLifts { get; } = [];
+    public TaskCompletionSource? SubtitleLiftGate { get; set; }
+    public Exception? SubtitleLiftFailure { get; set; }
+    public void Publish(PlaybackSnapshot snapshot)
+    {
+        Snapshot = snapshot.State == PlaybackState.Faulted && snapshot.FailureDetail == null
+            ? snapshot with { FailureDetail = LastPlaybackError } : snapshot;
+        _changed?.Invoke(this, new(Snapshot));
+    }
+    /// <summary>Raises an event that was queued before the current snapshot was published.</summary>
+    public void PublishStale(PlaybackSnapshot snapshot) => _changed?.Invoke(this, new(snapshot));
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)
@@ -603,12 +647,15 @@ public class PlaybackDouble : DispatchProxy
             case "add_StateChanged": _changed += (EventHandler<PlaybackStateChangedEventArgs>)args![0]!; return null;
             case "remove_StateChanged": _changed -= (EventHandler<PlaybackStateChangedEventArgs>)args![0]!; return null;
             case "get_Snapshot": return Snapshot;
-            case "get_IsInitialized": return true;
+            case "get_IsInitialized": return IsInitialized;
             case "get_BackendDescription": return "Presentation test double";
-            case "get_LastPlaybackError": return null;
+            case "get_LastPlaybackError": return LastPlaybackError;
             case "get_DiscDecryptionProvider": return "Test double";
             case "IsMakeMkvLibMmbdAvailable": return LibMmbdAvailable;
-            case "ProbeAsync": return Task.FromResult(new PlaybackBackendStatus(false, "Presentation tests"));
+            case "InitializeAsync": IsInitialized = true; return Task.CompletedTask;
+            case "ConfigureEngineAsync": EngineConfigurations.Add(((string?)args![0], (bool)args[1]!)); return Task.CompletedTask;
+            case "CheckEngineAsync": return Task.FromResult(Engines((string)args![0]!).Error);
+            case "ProbeAsync": return Task.FromResult(Engines(EngineConfigurations.Count > 0 ? EngineConfigurations[^1].Path : null));
             case "GetTracksAsync":
                 var pending = NextTrackRead;
                 NextTrackRead = null;
@@ -616,7 +663,29 @@ public class PlaybackDouble : DispatchProxy
             case "GetChaptersAsync": return Task.FromResult<IReadOnlyList<MediaChapter>>([]);
             case "GetBluRayTitlesAsync": case "GetDvdTitlesAsync":
                 DiscoveryCalls++; return Task.FromResult(TitlesToReturn);
-            case "OpenFileAsync": return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenNetworkAsync":
+                NetworkOpens.Add((Uri)args![0]!);
+                return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "SeekRelativeAsync": RelativeSeeks++; return Task.CompletedTask;
+            case "StopAsync": Stops++; return Task.CompletedTask;
+            case "OpenFileAsync": FileOpens++; return FileOpenBarrier ?? (OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure));
+            case "OpenBluRayAsync":
+                BluRayOpens++;
+                if (OpenFailure is not null) return Task.FromException(OpenFailure);
+                if (Snapshot.State == PlaybackState.Faulted) Snapshot = Snapshot with { FailureDetail = LastPlaybackError };
+                return Task.CompletedTask;
+            case "OpenBluRayTitleAsync": BluRayTitleOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenDvdAsync": DvdOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "SetMutedAsync": return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "OpenDvdTitleAsync": DvdTitleOpens++; return OpenFailure is null ? Task.CompletedTask : Task.FromException(OpenFailure);
+            case "SeekAbsoluteAsync":
+                if (args is { Length: >= 1 } && args[0] is double pos) SeekPositions.Add(pos);
+                if (args is { Length: >= 2 } && args[1] is CancellationToken seekToken) SeekTokens.Add(seekToken);
+                SeekEntered?.TrySetResult();
+                return SeekGate is { } gate ? gate.Task : Task.CompletedTask;
+            case "SetSubtitleLiftAsync":
+                SubtitleLifts.Add((double)args![0]!);
+                return SubtitleLiftFailure is not null ? Task.FromException(SubtitleLiftFailure) : SubtitleLiftGate?.Task ?? Task.CompletedTask;
             case "DisposeAsync": return ValueTask.CompletedTask;
             default:
                 if (method.ReturnType == typeof(Task)) return Task.CompletedTask;

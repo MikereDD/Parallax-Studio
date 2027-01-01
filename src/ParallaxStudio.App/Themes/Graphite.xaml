@@ -7,12 +7,15 @@
     <Color x:Key="BorderStrongColor">#626C79</Color>
     <Color x:Key="TextColor">#F2F4F6</Color>
     <Color x:Key="TextSecondaryColor">#BEC5CE</Color>
-    <Color x:Key="TextMutedColor">#858E9A</Color>
+    <Color x:Key="TextMutedColor">#8F97A2</Color>
     <Color x:Key="AccentColor">#C9D2DC</Color>
     <Color x:Key="AccentSecondaryColor">#8494A8</Color>
     <Color x:Key="AccentTextColor">#15181C</Color>
     <Color x:Key="GlowColor">#435064</Color>
     <Color x:Key="DangerColor">#E17178</Color>
+    <!-- Readable variants: small headings 4.5:1 on raised surfaces, control outlines 3:1. -->
+    <Color x:Key="EyebrowColor">#8494A8</Color>
+    <Color x:Key="ControlBorderColor">#656F7C</Color>
     <SolidColorBrush x:Key="WindowBrush" Color="{StaticResource WindowColor}" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="SurfaceRaisedBrush" Color="{StaticResource SurfaceRaisedColor}" />
@@ -27,6 +30,13 @@
     <SolidColorBrush x:Key="GlowBrush" Color="{StaticResource GlowColor}" />
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
     <SolidColorBrush x:Key="AccentTextBrush" Color="{StaticResource AccentTextColor}" />
+    <!-- Meanings. Views and controls use these instead of choosing palette colors. -->
+    <SolidColorBrush x:Key="EyebrowBrush" Color="{StaticResource EyebrowColor}" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="{StaticResource ControlBorderColor}" />
+    <SolidColorBrush x:Key="FocusRingBrush" Color="{StaticResource AccentColor}" />
+    <!-- Surface for controls over video. Text stays readable even over pure white. -->
+    <SolidColorBrush x:Key="OverlaySurfaceBrush" Color="{StaticResource WindowColor}" Opacity="0.86" />
+    <SolidColorBrush x:Key="OverlayBorderBrush" Color="{StaticResource TextColor}" Opacity="0.14" />
     <!-- Replace derived brushes with the palette, keeping all gradient stops in sync. -->
     <LinearGradientBrush x:Key="ShellBrush" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="{StaticResource SurfaceColor}" Offset="0" />

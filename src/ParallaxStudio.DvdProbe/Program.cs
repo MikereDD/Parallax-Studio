@@ -29,7 +29,7 @@ internal static class Program
         nint context = nint.Zero;
         try
         {
-            if (!library.TryLoad(out var loadError))
+            if (!library.TryLoad(args.ElementAtOrDefault(2), out var loadError))
             {
                 Console.Error.WriteLine(loadError ?? "libmpv could not be loaded.");
                 return ManagedFailure;

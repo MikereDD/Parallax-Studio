@@ -1,5 +1,3 @@
-# Parallax Studio
-
 <p align="center">
   <img src="src/ParallaxStudio.App/Assets/parallax-studio-icon-256.png" width="128" alt="Parallax Studio icon">
 </p>
@@ -7,206 +5,136 @@
 <h1 align="center">Parallax Studio</h1>
 
 <p align="center">
-  A premium Windows desktop video player in the <strong>Typezer∅ Studio Suite</strong>, built with C#, WPF, XAML, MVVM, and libmpv.
+  A free, open-source video player for Windows, for your files, discs and streams.<br>
+  Part of the <strong>Typezer∅ Studio Suite</strong>.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.0--dev.5.5.6-2d2d2d" alt="version 1.0-dev.5.5.6">
-  <img src="https://img.shields.io/badge/.NET-10-2d2d2d?logo=dotnet&logoColor=white" alt=".NET 10">
-  <img src="https://img.shields.io/badge/UI-WPF%20%2B%20XAML-2d2d2d" alt="WPF and XAML">
-  <img src="https://img.shields.io/badge/pattern-MVVM-2d2d2d" alt="MVVM">
-  <img src="https://img.shields.io/badge/backend-libmpv-2d2d2d" alt="libmpv">
+  <img src="docs/images/immersive.jpg" width="900" alt="A film playing in the Immersive layout. The picture fills the window; the introduction card with poster and title and the playback controls float over it.">
 </p>
 
-> **Development status:** active pre-release development. Local-file, Blu-ray, and DVD playback are functional, but the project is not yet a stable v1.0 release.
+> **Development preview.** Parallax Studio works, but it is not a stable 1.0 yet. It is tested on Windows 11 x64. Windows 10 and Windows on Arm are untested.
 
-Parallax Studio is a separate modern implementation of the original PowerShell/WinForms **Parallax** player. The classic application remains independent and is not replaced, modified, or used as a runtime dependency.
+## What it does
 
-## The screening-room experience
+- **Local video**, including 4K. Open or drop a file, choose audio, subtitles and chapters, and continue later where you stopped.
+- **Hardware-accelerated decoding** when your graphics hardware supports the format, software decoding otherwise.
+- **DVD, Blu-ray and 4K UHD Blu-ray discs**, with a title browser. [Please read the note on discs](#discs).
+- **Network media:** open a direct HTTP or HTTPS file, an HLS stream or live audio by its address.
+- **Streaming websites:** add the sites you use. Each opens inside Parallax Studio with a browser profile of its own, and you sign in on the site itself.
+- **Two layouts:** *Immersive* and *Basic*, plus fullscreen and a *Mini Player*. [See them below](#layouts-and-viewing-modes).
+- **Artwork and film information** from images beside your files or, if you want, from TMDB.
+- **Six dark themes**, three text sizes and a reduced-motion setting.
 
-Parallax Studio pairs a restrained cinematic shell with native video playback: dark layered surfaces, clear typography, quiet accents, and controls that give the picture room to breathe.
+## Layouts and viewing modes
 
-- **Cinema Mode:** Auto-Expand hides the sidebar during playback. Settings control its behavior when paused or stopped, and the sidebar can also be toggled manually.
-- **Fullscreen:** the cinema surface fills the window, with floating controls in a separate owned window above the native video surface. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds and the previous maximized state are restored on exit.
-- **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
-- **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
-- **Player Experience v2:** a cinematic idle screen, local-file resume, selectable 5/10/15/30-second seek intervals, optional volume persistence, and optional double-click fullscreen. By default, resume starts after 30 seconds of playback and discards positions within the last minute of a title.
-- **Appearance:** six themes—Dark Monochrome, OLED Black, Graphite, Midnight Indigo, Obsidian Gold, and Aurora Pulse—with Cadence, Precision, and Clear typography profiles. Appearance settings include reduced motion and comfortable/compact layout density.
-- **Optical intelligence:** automatic drive/disc-change detection, cancellable title discovery, Blu-ray playback through libmpv/libbluray, and isolated DVD playback with runtime-based title reconciliation.
+A **layout** decides where the controls are. Choose one in Settings or with the button at the top right; playback continues.
 
-The picture remains on a native mpv HWND. The WPF shell and floating fullscreen controls are arranged around that surface; playback is not copied into a WPF bitmap or processed through shell effects.
-
-### Local artwork
-
-Now Playing looks for images beside a local media file, including a same-basename image (for example, `Arrival.mkv` with `Arrival.jpg`) and shared folder art named `poster.jpg`, `folder.jpg`, or `cover.jpg`. Keep artwork beside the media to use it without an online account or metadata service. Missing or unreadable artwork falls back to the built-in presentation.
-
-### Online artwork with TMDB
-
-If no local artwork is available, Parallax can optionally use a cached or exact-match TMDB poster without blocking playback. The resolver order is local artwork → Parallax TMDB cache → TMDB lookup → built-in fallback. Optical media is never crawled for artwork, so disc playback does not compete with the poster resolver.
-
-TMDB application authentication uses the API Read Access Token from the `PARALLAX_TMDB_TOKEN` environment variable. The token is not stored in `settings.json` or source control. Downloaded posters are cached under `%LOCALAPPDATA%\ParallaxStudio\cache\artwork\tmdb\` when caching is enabled.
-
-Parallax deliberately refuses ambiguous title-only TMDB results instead of guessing between remakes or movie/TV collisions. A bracketed year such as `Blade Runner 2049 [2017]` is used to disambiguate exact matches.
-
-TMDB requires attribution. Parallax displays the notice `This product uses the TMDB API but is not endorsed or certified by TMDB.` in Settings/Credits. Before a public build enables this integration, add one of TMDB's approved logo assets unchanged to that Credits presentation.
-
-Embedded cover extraction from media containers is still outside this pass. Disc labels, title names, runtime, and stream details continue to depend on what the disc and playback backend expose; structural disc labels cannot supply authoritative episode names.
-
-## Requirements
-
-- Windows 10 or Windows 11, x64; the pinned libmpv package targets **x86-64-v3** CPUs
-- .NET 10 SDK
-- 7-Zip for native dependency bootstrap
-- a DVD/Blu-ray optical drive for disc playback
-- **MakeMKV installed locally** for the current protected Blu-ray/LibMMBD path and MakeMKV-assisted title discovery
-
-Visual Studio with the **.NET desktop development** workload is optional; the `dotnet` CLI and included PowerShell build script are sufficient.
-
-## Build and run
-
-The normal development command is:
-
-```powershell
-.\build.ps1 -Bootstrap -InstallBootstrapTools -Run
-```
-
-The bootstrap reads `native-dependencies.json` and stages the native runtime files. The pinned libmpv archive and libdvdcss package are checked against manifest SHA-256 values before extraction. Installed output hashes are recorded in `native-dependencies.lock.json` and verified by `scripts/Verify-NativeDependencies.ps1`. Optional dependency failures are reported separately from the required libmpv runtime. Normal builds can reuse the staged files without downloading them again.
-
-To build without bootstrapping:
-
-```powershell
-.\build.ps1 -Run
-```
-
-Or use the .NET CLI directly:
-
-```powershell
-dotnet restore .\ParallaxStudio.sln
-dotnet build .\ParallaxStudio.sln -c Debug
-dotnet run --project .\src\ParallaxStudio.App\ParallaxStudio.App.csproj
-```
-
-Stage native dependencies before using the direct CLI path; compilation alone does not download the playback engine. The direct CLI path also does not stage the isolated DVD playback host or the DvdProbe utility beside the app output — `build.ps1` copies them into `dvd-host\` and `dvd-probe\` under the app output, so DVD title mapping and isolated DVD playback require the `build.ps1` path (or an equivalent manual copy). When those components are missing, DVD features fail with an explicit missing-component error rather than silently misbehaving. To check the staged native files explicitly:
-
-```powershell
-.\scripts\Verify-NativeDependencies.ps1
-```
-
-See [TESTING.md](TESTING.md) for the UI, local playback, protected Blu-ray, and DVD regression checks.
-
-## Native playback dependencies
-
-Parallax Studio deliberately keeps third-party native runtime handling explicit.
-
-| Component | Role | Source/handling |
-|---|---|---|
-| `libmpv-2.dll` | Core playback engine | Pinned bootstrap dependency |
-| `libaacs.dll` | Standard AACS fallback | Optional pinned bootstrap dependency |
-| `libbdplus.dll` | Standard BD+ fallback | Optional pinned bootstrap dependency |
-| `libdvdcss-2.dll` | CSS-protected DVD support | Pinned libdvdcss 1.5.0 package |
-| MakeMKV `libmmbd64.dll` | Current protected Blu-ray compatibility provider | Detected from the user's local MakeMKV installation |
-| MakeMKV CLI (`makemkvcon64.exe` / `makemkvcon.exe`) | Blu-ray/DVD title discovery metadata | Detected from the user's local MakeMKV installation |
-
-### MakeMKV / LibMMBD integration
-
-Parallax Studio's source repository **does not download or bundle MakeMKV**. When MakeMKV is installed locally, `build.ps1` looks for `libmmbd64.dll` under the standard MakeMKV installation directories. For the local development build it:
-
-1. preserves bootstrapped standard providers as `libaacs.standard.dll` and `libbdplus.standard.dll` when present;
-2. copies the locally installed `libmmbd64.dll` into the build output;
-3. stages that same local file as runtime `libaacs.dll` and `libbdplus.dll`, which is the compatibility naming expected by the libbluray/libmpv disc path;
-4. verifies the staged files against the local provider with SHA-256 before launch;
-5. writes a `libmmbd.staged` marker (provider path and SHA-256) into the build output;
-6. reports the active disc-decryption provider in the application log.
-
-While the `libmmbd.staged` marker exists, a plain `dotnet build` leaves the staged LibMMBD aliases untouched; without the marker the build copies the standard `native\libaacs.dll`/`libbdplus.dll` into the output. `dotnet clean` removes the marker and the staged files, so the next build returns to the standard provider. Provider selection after every build path is therefore deterministic: `build.ps1` with MakeMKV found stages LibMMBD, everything else yields the standard provider. `scripts/Test-ProviderStaging.ps1 -Configuration <Debug|Release>` verifies which provider is staged and fails if the output contradicts the marker. If a later `build.ps1` run no longer finds MakeMKV, it removes the marker and restores the standard libraries instead of silently keeping a stale alias.
-
-Both `build.ps1` and the playback service honor `PARALLAX_STUDIO_LIBMMBD` first to point at a specific local `libmmbd64.dll` when the standard MakeMKV installation path is not appropriate. If the variable is set but the file does not exist, the build stops with a clear error instead of silently falling back to the standard locations.
-
-**Redistribution note:** the build output may contain files copied from the user's local MakeMKV installation. Do not treat those locally staged files as Parallax-owned redistributable dependencies. Packaging/public-release work must review the applicable third-party licenses and redistribution terms before including any such binary.
-
-See [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md), [native/README.md](native/README.md), and [THIRD_PARTY.md](THIRD_PARTY.md) for the implementation and dependency boundaries.
-
-## Optical media
-
-### Blu-ray
-
-Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. When MakeMKV LibMMBD is available, Parallax uses the locally installed provider for the protected-disc compatibility path. Standard `libaacs`/`libbdplus` remain available as a fallback path.
-
-### DVD
-
-DVD playback uses libmpv/libdvdnav with pinned `libdvdcss-2.dll` support for CSS-protected media. DVD playback is intentionally isolated in `ParallaxStudio.DvdPlaybackHost.exe` and controlled from the main application through a private named pipe. This process boundary prevents a native DVD backend failure from taking down the Parallax Studio UI.
-
-MakeMKV and libdvdnav do not always number DVD titles the same way. Parallax probes the full libdvdnav edition table and maps discovered MakeMKV entries by runtime. Uncertain entries are rejected instead of silently playing the wrong program. Title discovery and reconciliation may take several seconds; the shell keeps source/title context visible while navigation and stream metadata become available.
-
-Interactive DVD menus are not yet implemented.
-
-### Disc detection and navigation
-
-Ready Blu-ray and DVD sources appear automatically as drives change. Scans are serialized, and title discovery can be cancelled. The title browser presents disc-provided names, runtime, chapter counts, and likely main/bonus classifications where available. Opening an already populated browser reuses cached title metadata. An uncached title scan stops active optical playback first to avoid competing for the physical drive; selecting a title uses the existing Blu-ray or isolated DVD playback path.
-
-## Keyboard controls
-
-| Key | Action |
+| Layout | What it looks like |
 |---|---|
-| Space | Play/pause |
-| Left / Right | Seek by the configured interval |
-| Up / Down | Change volume by 5% |
-| M | Mute/unmute |
-| F | Toggle fullscreen |
-| Escape | Leave fullscreen, when enabled in Settings |
+| **Immersive** (default) | The picture fills the window. Controls and panels float over it and fade when idle |
+| **Basic** | Controls stay around the picture, with a side panel for information, audio, subtitles and chapters |
 
-Selectors, text fields, toggles, and sliders retain their own keyboard navigation.
+A **viewing mode** is temporary and works from either layout.
 
-## Branding
+| Viewing mode | What it looks like |
+|---|---|
+| **Fullscreen** (`F`) | The picture fills the screen, with floating controls in both layouts |
+| **Mini Player** (`P`) | A small window that can stay on top while you do something else |
 
-The current Parallax Studio mark combines a dark cinematic `P`, an inset play symbol, layered depth rings, and a film-strip element. Multi-resolution Windows and PNG assets live under `src/ParallaxStudio.App/Assets/`; the executable uses `parallax-studio.ico` and the WPF shell uses the matching raster family.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/basic.jpg" alt="The Basic layout: picture on the left, side panel with media details on the right, playback controls below."><br><sub>Basic layout</sub></td>
+    <td width="50%"><img src="docs/images/mini-player.jpg" alt="The Mini Player: a small window with the picture, pause button, position and volume."><br><sub>Mini Player</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/chapters.jpg" alt="The chapter list floating over the picture in the Immersive layout."><br><sub>Chapters in the Immersive layout</sub></td>
+    <td><img src="docs/images/start.png" alt="The start screen with the buttons Open video, Scan discs and Network stream."><br><sub>Start screen</sub></td>
+  </tr>
+</table>
 
-## Runtime data
+<sub>Screenshots of version 1.0-dev.5.16. The film and its poster were made for these pictures.</sub>
 
-Parallax Studio keeps its state separate from classic Parallax:
+## Before you start
 
-```text
-%LOCALAPPDATA%\ParallaxStudio\
-├── settings.json
-├── resume.json
-├── cache\
-└── logs\parallax-studio.log
+Parallax Studio needs two things that you install yourself. It does not include or download them.
+
+1. **Microsoft .NET 10 Desktop Runtime (x64)**, from <https://dotnet.microsoft.com/download/dotnet/10.0>. Installing it needs administrator rights.
+2. **The playback engine**, `libmpv-2.dll` from the official **mpv 0.42.0 GPL** build for **Windows x64**. Keep it in a folder of your choice and select it under **Settings**, **Playback engine**.
+
+Only this exact engine file is accepted. Its SHA-256 is `59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10`. Streaming websites and settings work without it.
+
+## Install
+
+Published versions are on the [releases page](https://github.com/MikereDD/Parallax-Studio/releases). If it is empty, nothing has been published yet; you can [build Parallax Studio from source](docs/BUILDING.md).
+
+- **Setup** (`ParallaxStudio-<version>-win-x64-Setup.exe`) installs for your user account without administrator rights. It upgrades an earlier version and keeps your settings.
+- **Portable** (`ParallaxStudio-<version>-win-x64-framework-dependent-portable.zip`): extract it **into a new, empty folder**, never over an older version, and run `ParallaxStudio.App.exe`.
+
+**Windows will probably warn you.** The files have no Windows publisher certificate, so SmartScreen can show an "unrecognized app" message, and Smart App Control can block them. Check the files before you decide to continue.
+
+### Check the files
+
+Each release has a list of checksums, `SHA256SUMS.txt`, and a signature (`.sig`) for every file. With OpenSSL and the [public key](docs/release-key/typezero-parallax-release-01.pem):
+
+```powershell
+Get-FileHash .\ParallaxStudio-<version>-win-x64-Setup.exe     # compare with SHA256SUMS.txt
+openssl dgst -sha256 -verify typezero-parallax-release-01.pem -signature SHA256SUMS.txt.sig SHA256SUMS.txt
 ```
 
-The persistent log is the first place to inspect native playback, disc discovery, LibMMBD detection, title reconciliation, and runtime failures.
+The second command must answer `Verified OK`. The SHA-256 fingerprint of the key `typezero-parallax-release-01` is
 
-## Solution layout
+`20924ded5849d9e56838a87e565b77d461c04df57e5e59c84daf8dedc53dfb7a`
 
-```text
-ParallaxStudio/
-├── docs/                                Optical-media and implementation notes
-├── native/                              Bootstrapped native runtime drop folder
-├── scripts/                             Native bootstrap/verification tooling
-├── src/
-│   ├── ParallaxStudio.App/              WPF UI, ViewModels, themes, HWND video host
-│   ├── ParallaxStudio.Core/             Playback/disc/track/resume models and contracts
-│   ├── ParallaxStudio.Infrastructure/   libmpv, disc discovery, persistence, logging
-│   ├── ParallaxStudio.DvdProbe/         Isolated DVD safety/runtime probe
-│   └── ParallaxStudio.DvdPlaybackHost/  Isolated DVD playback process
-├── ARCHITECTURE.md
-├── CHANGELOG.md
-├── ROADMAP.md
-├── TESTING.md
-├── THIRD_PARTY.md
-├── native-dependencies.json
-└── ParallaxStudio.sln
-```
+The signature shows that the file comes from the holder of this key. It is not a Windows certificate and does not stop the warning.
 
-## Project boundary
+## Discs
 
-Parallax Studio is an independent Typezer∅ Studio application. It does not share settings, resume state, or runtime files with the original PowerShell/WinForms Parallax. The original player remains the behavioral reference while functionality is ported and improved in focused vertical slices.
+Disc playback depends on the disc, the drive and software that you install yourself. **Parallax Studio contains no decryption software and does not promise that a particular disc plays.**
 
-## Development direction
+- Unprotected DVDs and Blu-rays need only the playback engine.
+- Parallax Studio can use an installed copy of MakeMKV to read title information and, for Blu-ray, its library. It does not include, download or copy MakeMKV. For a disc that looks protected, a notice in the application offers a button that opens the MakeMKV website; nothing opens unless you click it.
+- 4K UHD Blu-ray was confirmed with **one disc and one drive**. Other discs and drives may not work, and HDR output was not checked.
+- Protected DVDs are not qualified. DVD menus are not supported.
 
-The current polish/intelligence pass improves Now Playing, local artwork, metadata presentation, and appearance controls while retaining the established native playback boundaries. Further work includes validating the DVD title map across more publishers/discs, persistent verified mappings, richer metadata where available, packaging, and release infrastructure.
+You are responsible for having the right to use these components and for following the law where you live. Details: [docs/OPTICAL_MEDIA.md](docs/OPTICAL_MEDIA.md).
 
-See [ROADMAP.md](ROADMAP.md) for the staged plan and [CHANGELOG.md](CHANGELOG.md) for development history.
+## Streaming websites
+
+Parallax Studio shows the website as Microsoft Edge WebView2 does. It adds no access of its own: you need your own account, and a site can change or stop working at any time. Parallax Studio is not affiliated with, sponsored by or endorsed by any streaming provider.
+
+## TMDB
+
+Online artwork and film information are optional and off until you provide your own TMDB access token. [How to set it up](docs/USER_GUIDE.md#online-artwork-with-tmdb).
+
+> This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
+
+## Privacy
+
+- No account, no advertising, and no usage data is sent to the developer.
+- Settings, saved positions, the log and the browser profiles of your streaming websites stay on your computer, in `%LOCALAPPDATA%\ParallaxStudio`. The log can contain titles and disc names, so read it before you share it.
+- Parallax Studio contacts TMDB only when you have set it up, and otherwise only the addresses and websites you open. Those receive what a browser or player normally sends. Microsoft Edge WebView2, which shows the websites, can contact Microsoft by itself.
+
+## Known limits
+
+- Network streams: no MPEG-DASH, no redirects, no remote playlists and no HLS with WebVTT subtitles.
+- DVDs start slowly, and DVD video is always decoded in software.
+- A disc that the drive cannot read is reported with a misleading message, and closing Parallax Studio can hang while the drive is still trying.
+- There is no automatic update.
+
+## More
+
+| | |
+|---|---|
+| [User guide](docs/USER_GUIDE.md) | Layouts and viewing modes, keyboard, engine, artwork, TMDB, your data |
+| [Building](docs/BUILDING.md) | Requirements, commands, source layout |
+| [Optical media](docs/OPTICAL_MEDIA.md) | How discs are played, and what is not promised |
+| [Third parties](THIRD_PARTY.md) | Components, licenses, what is not included |
+| [Compliance](docs/COMPLIANCE.md) | Distribution rules, and legal questions that are still open |
+| [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md) | Plans and history |
+
+Questions and problems: [GitHub issues](https://github.com/MikereDD/Parallax-Studio/issues). Please remove titles, addresses and account names from logs first.
 
 ## License
 
-Parallax Studio's own source code is licensed under the [Apache License 2.0](LICENSE). Third-party native components remain governed by their respective upstream licenses; see [THIRD_PARTY.md](THIRD_PARTY.md).
+Parallax Studio's own source code is licensed under the [Apache License 2.0](LICENSE). Other components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md).

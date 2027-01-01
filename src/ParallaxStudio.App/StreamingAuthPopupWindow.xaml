@@ -1,0 +1,40 @@
+<Window Style="{StaticResource StudioWindow}" x:Class="ParallaxStudio.App.StreamingAuthPopupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Service popup"
+        Width="560" Height="700"
+        MinWidth="420" MinHeight="480"
+        WindowStyle="None" ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Closing="Window_Closing">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6" CornerRadius="0" GlassFrameThickness="0" UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+    <Border Background="{DynamicResource ShellBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Background="{DynamicResource SurfaceGradientBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Grid Margin="14,0,6,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText" Text="Popup" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                        <TextBlock x:Name="OriginText" Text="" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="&#xE8BB;" Style="{StaticResource CloseCaptionButton}" Height="40" Width="44"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close popup window" />
+                </Grid>
+            </Border>
+            <Grid x:Name="BrowserContainer" Grid.Row="1" Background="Black" />
+        </Grid>
+    </Border>
+</Window>

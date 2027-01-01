@@ -6,7 +6,7 @@ using ParallaxStudio.App.Services;
 
 namespace ParallaxStudio.TmdbArtwork.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static readonly byte[] TinyPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHxcCAk+Uzr4AAAAASUVORK5CYII=");
@@ -52,7 +52,7 @@ internal static class Program
             ("legacy backfill refuses ambiguous and inexact candidates", LegacyBackfillRefusesCandidatesAsync),
             ("unavailable legacy backfill preserves cached artwork", LegacyBackfillUnavailableAsync),
             ("legacy runtime backfill isolates metadata and preserves bytes", LegacyRuntimeBackfillAsync)
-        };
+        }.Concat(RetentionChecks).ToArray();
 
         var failed = 0;
         foreach (var check in checks)

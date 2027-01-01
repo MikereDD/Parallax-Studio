@@ -1,0 +1,104 @@
+<UserControl x:Class="ParallaxStudio.App.Views.TopBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+             xmlns:views="clr-namespace:ParallaxStudio.App.Views">
+    <!-- Sources, layout, settings and window buttons. Docked in the window or floating over video. -->
+    <Grid x:Name="Root" Height="54" Background="Transparent" MouseLeftButtonDown="Root_MouseLeftButtonDown">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" Margin="16,0,12,0" VerticalAlignment="Center" ToolTip="{Binding AppTitle}">
+            <Image Source="/ParallaxStudio.App;component/Assets/parallax-studio-icon-256.png" Width="28" Height="28" RenderOptions.BitmapScalingMode="HighQuality" />
+            <TextBlock x:Name="AppName" Text="Parallax Studio" Style="{StaticResource TitleText}" Margin="10,0,0,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button Style="{StaticResource BarButton}" Command="{Binding OpenCommand}" ToolTip="Open a video file" AutomationProperties.Name="Open video">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8B7;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="Open" Margin="8,0,0,0" VerticalAlignment="Center" Tag="Label" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" x:Name="DiscButton" Click="DiscButton_Click" ToolTip="Blu-ray and DVD drives" AutomationProperties.Name="Discs">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE958;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="Disc" Margin="8,0,0,0" VerticalAlignment="Center" Tag="Label" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" Command="{Binding OpenNetworkStreamCommand}" ToolTip="Open a network stream (Ctrl+U)" AutomationProperties.Name="Open network stream" AutomationProperties.AcceleratorKey="Ctrl+U">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE774;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="Network" Margin="8,0,0,0" VerticalAlignment="Center" Tag="Label" />
+                </StackPanel>
+            </Button>
+            <Button Style="{StaticResource BarButton}" x:Name="ServicesButton" Click="ServicesButton_Click" ToolTip="My streaming services" AutomationProperties.Name="Streaming services">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE7F4;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="Services" Margin="8,0,0,0" VerticalAlignment="Center" Tag="Label" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button x:Name="LayoutButton" Command="{Binding ToggleLayoutCommand}" ToolTip="Switch between Immersive and Basic" AutomationProperties.Name="{Binding OtherLayoutName, StringFormat=Switch to {0}}">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource BarButton}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsFullscreen}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                            <DataTrigger Binding="{Binding IsStreamingServiceActive}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8A0;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding OtherLayoutName}" Margin="8,0,0,0" VerticalAlignment="Center" Tag="Label" />
+                </StackPanel>
+            </Button>
+            <Button Command="{Binding ToggleSidebarCommand}" ToolTip="Show or hide the side panel" AutomationProperties.Name="Show or hide the side panel">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource BarIconButton}">
+                        <Setter Property="Content" Value="&#xE90D;" />
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding PresentationLayout}" Value="Basic" />
+                                    <Condition Binding="{Binding IsFullscreen}" Value="False" />
+                                    <Condition Binding="{Binding IsStreamingServiceActive}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button Content="&#xE713;" Style="{StaticResource BarIconButton}" Command="{Binding ToggleSettingsCommand}" ToolTip="Settings" AutomationProperties.Name="Open settings" Margin="0,0,8,0" />
+        </StackPanel>
+        <StackPanel Grid.Column="4" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <StackPanel.Resources>
+                <Style x:Key="InWindow" TargetType="StackPanel"><Style.Triggers><DataTrigger Binding="{Binding IsFullscreen}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers></Style>
+                <Style x:Key="InFullscreen" TargetType="Button" BasedOn="{StaticResource BarButton}"><Setter Property="Visibility" Value="Collapsed" /><Style.Triggers><DataTrigger Binding="{Binding IsFullscreen}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers></Style>
+            </StackPanel.Resources>
+            <StackPanel Orientation="Horizontal" Style="{StaticResource InWindow}">
+                <Button Content="&#xE921;" Style="{StaticResource CaptionButton}" Height="54" Click="Minimize_Click" ToolTip="Minimize" AutomationProperties.Name="Minimize" />
+                <Button Content="&#xE922;" Style="{StaticResource CaptionButton}" Height="54" Click="Maximize_Click" ToolTip="Maximize or restore" AutomationProperties.Name="Maximize or restore" />
+                <Button Content="&#xE8BB;" Style="{StaticResource CloseCaptionButton}" Height="54" Click="Close_Click" ToolTip="Close" AutomationProperties.Name="Close" />
+            </StackPanel>
+            <Button Style="{StaticResource InFullscreen}" Command="{Binding ToggleFullscreenCommand}" ToolTip="Leave fullscreen (F)" AutomationProperties.Name="Leave fullscreen" Margin="0,0,12,0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE73F;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="15" VerticalAlignment="Center" />
+                    <TextBlock Text="Leave fullscreen" Margin="8,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </StackPanel>
+        <Popup x:Name="DiscMenu" PlacementTarget="{Binding ElementName=DiscButton}" Placement="Custom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="None" Closed="Menu_Closed" PreviewKeyDown="Menu_PreviewKeyDown" ButtonBase.Click="Menu_Click">
+            <Border Style="{StaticResource MenuSurface}" Width="{DynamicResource StudioSidebarWidth}"><ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto" Focusable="False"><views:DiscsView /></ScrollViewer></Border>
+        </Popup>
+        <Popup x:Name="ServicesMenu" PlacementTarget="{Binding ElementName=ServicesButton}" Placement="Custom" StaysOpen="False" AllowsTransparency="True" PopupAnimation="None" Closed="Menu_Closed" PreviewKeyDown="Menu_PreviewKeyDown" ButtonBase.Click="Menu_Click">
+            <Border Style="{StaticResource MenuSurface}" Width="{DynamicResource StudioSidebarWidth}"><ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto" Focusable="False"><views:ServicesView /></ScrollViewer></Border>
+        </Popup>
+    </Grid>
+</UserControl>

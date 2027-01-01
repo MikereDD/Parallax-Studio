@@ -2,7 +2,11 @@ namespace ParallaxStudio.Core.Models;
 
 public sealed class AppSettings
 {
-    public int SchemaVersion { get; set; } = 6;
+    /// <summary>7 adds presentation, Mini Player and media reveal choices; 8 adds the playback engine and
+    /// video decoding. Older files load with their defaults.</summary>
+    public const int CurrentSchemaVersion = 8;
+
+    public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public double Volume { get; set; } = 68;
     public string? LastOpenDirectory { get; set; }
     public double WindowWidth { get; set; } = 1380;
@@ -21,9 +25,13 @@ public sealed class AppSettings
     public bool CacheOnlineArtwork { get; set; } = true;
 
     // Cinema behavior
-    public bool CinemaAutoExpand { get; set; } = true;
+    public bool CinemaAutoExpand { get; set; }
     public bool RestoreSidebarWhenPlaybackStops { get; set; } = true;
     public bool ShowSidebarWhenPaused { get; set; }
+
+    // Playback engine. The user supplies libmpv; decoding is "Automatic" or "Software".
+    public string? PlaybackEnginePath { get; set; }
+    public string VideoDecoding { get; set; } = "Automatic";
 
     // Playback behavior
     public bool ResumePlayback { get; set; } = true;
@@ -42,4 +50,14 @@ public sealed class AppSettings
 
     // Window behavior
     public bool RememberWindowGeometry { get; set; } = true;
+
+    // Presentation. The layout is "Immersive" or "Basic".
+    public string PresentationLayout { get; set; } = "Immersive";
+    public bool MiniPlayerAlwaysOnTop { get; set; } = true;
+    // The height follows from the video's shape, so only the width is kept.
+    public double MiniPlayerWidth { get; set; } = 480;
+    public double? MiniPlayerLeft { get; set; }
+    public double? MiniPlayerTop { get; set; }
+    public bool MediaRevealEnabled { get; set; } = true;
+    public int MediaRevealSeconds { get; set; } = 6;
 }

@@ -1,0 +1,20 @@
+<Project>
+  <!-- Optical playback libraries are managed by the user. No project builds or copies them. A user
+       can keep one beside the application, and no build or clean command may delete it.
+       build.ps1 reads the same list. -->
+  <PropertyGroup>
+    <UserManagedLibraries>libmpv-2.dll;mpv-2.dll;libaacs.dll;libaacs.standard.dll;libbdplus.dll;libbdplus.standard.dll;libmmbd.dll;libmmbd64.dll;libmmbd.staged;libdvdcss.dll;libdvdcss-2.dll;keydb.cfg</UserManagedLibraries>
+  </PropertyGroup>
+  <!-- Versions up to 1.0-dev.5.15 copied such libraries during the build and listed them in
+       FileListAbsolute.txt. MSBuild deletes what that list names when it cleans, and when a build
+       no longer produces it, even if the user has replaced the file since. Take them off the list. -->
+  <Target Name="KeepUserManagedLibraries" BeforeTargets="_CleanGetCurrentAndPriorFileWrites;CoreClean" Condition="Exists('$(IntermediateOutputPath)$(CleanFile)')">
+    <ReadLinesFromFile File="$(IntermediateOutputPath)$(CleanFile)">
+      <Output TaskParameter="Lines" ItemName="_ListedFile" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_ListedFile Remove="@(_ListedFile)" Condition="$([System.String]::Copy(';$(UserManagedLibraries);').ToLowerInvariant().Contains(';$([System.String]::Copy('%(Filename)%(Extension)').ToLowerInvariant());'))" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)$(CleanFile)" Lines="@(_ListedFile)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

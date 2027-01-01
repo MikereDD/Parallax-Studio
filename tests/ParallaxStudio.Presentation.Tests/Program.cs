@@ -29,7 +29,13 @@ internal static class Program
 
     private static async Task<int> RunAsync(string[] args)
     {
+        if (args.Contains("--outcomes"))
+        {
+            Console.WriteLine($"Outcome checks: {await ViewModelChecks.RunOutcomeChecksAsync()} passed.");
+            return 0;
+        }
         var tests = new TestRun();
+        await tests.RunGroupAsync("Request outcome isolation", ViewModelChecks.RunOutcomeChecksAsync);
         var artwork = new LocalArtworkService();
 
         await tests.RunAsync("Missing, remote, mpv, and relative sources have no artwork", async () =>
@@ -214,6 +220,42 @@ internal static class Program
         });
 
         await tests.RunGroupAsync("Playback presentation races and UI checks", () => ViewModelChecks.RunAsync(args));
+        await tests.RunGroupAsync("Blu-ray provider notice checks", ViewModelChecks.RunProviderNoticeAsync);
+        await tests.RunGroupAsync("Network stream checks", () => ViewModelChecks.RunNetworkStreamChecksAsync(args));
+        foreach (var floating in new[] { false, true })
+        {
+            var place = floating ? "fullscreen controls" : "main window";
+            await tests.RunGroupAsync($"Timeline handle click, {place}", () => ViewModelChecks.RunHandleClickChecksAsync(floating));
+            await tests.RunGroupAsync($"Timeline handle drag, {place}", () => ViewModelChecks.RunHandleDragChecksAsync(floating));
+        }
+        tests.Run("Fullscreen and maximized bounds across taskbars, monitors and scaling", ViewModelChecks.FullscreenGeometryChecks);
+        await tests.RunGroupAsync("Fullscreen window limits", ViewModelChecks.RunFullscreenWindowChecksAsync);
+        tests.Run("Streaming service URL, local-HTTP, and profile ID policy", ViewModelChecks.StreamingServiceUrlChecks);
+        await tests.RunGroupAsync("Streaming services library, profiles, and surface switching", ViewModelChecks.RunStreamingServiceChecksAsync);
+        tests.Run("Presentation layout and window shape rules", ViewModelChecks.PresentationStateChecks);
+        tests.Run("Window placement across real monitors", ViewModelChecks.WindowPlacementChecks);
+        await tests.RunGroupAsync("Settings from the previous version", ViewModelChecks.RunSettingsMigrationChecksAsync);
+        await tests.RunGroupAsync("Choosing the playback engine", ViewModelChecks.RunEngineChecksAsync);
+        await tests.RunGroupAsync("Choosing the engine from the message", ViewModelChecks.RunEngineNoticeChecksAsync);
+        await tests.RunGroupAsync("Deleting TMDB data", ViewModelChecks.RunTmdbDataChecksAsync);
+        await tests.RunGroupAsync("TMDB logo and notice", ViewModelChecks.RunTmdbCreditsChecksAsync);
+        await tests.RunGroupAsync("Presentation changes in the real window", ViewModelChecks.RunPresentationWindowChecksAsync);
+        await tests.RunAsync("Closing while discs are scanned", ViewModelChecks.ClosingDuringDiscScanChecks);
+        tests.Run("When controls over video show and hide", ViewModelChecks.OverlayRuleChecks);
+        await tests.RunGroupAsync("Layouts, pages, Escape and problems", ViewModelChecks.RunPresentationStateFlowChecksAsync);
+        await tests.RunGroupAsync("Overlay windows over the video", ViewModelChecks.RunOverlayWindowChecksAsync);
+        await tests.RunGroupAsync("Keyboard across overlay windows", ViewModelChecks.RunOverlayKeyboardChecksAsync);
+        tests.Run("When a film is introduced", ViewModelChecks.MediaRevealRuleChecks);
+        await tests.RunGroupAsync("Introducing films, discs and streams", ViewModelChecks.RunMediaRevealFlowChecksAsync);
+        tests.Run("Mini Player size and place, picture shape", ViewModelChecks.MiniPlayerGeometryChecks);
+        await tests.RunGroupAsync("Mini Player window", ViewModelChecks.RunMiniPlayerWindowChecksAsync);
+        await tests.RunGroupAsync("Subtitles above floating controls", ViewModelChecks.RunSubtitleLiftChecksAsync);
+        tests.Run("Theme meanings and contrast", ViewModelChecks.ThemeMeaningChecks);
+        await tests.RunGroupAsync("Text sizes in every window", ViewModelChecks.RunTypographyChecksAsync);
+        tests.Run("Themed message dialog", ViewModelChecks.MessageDialogChecks);
+        await tests.RunGroupAsync("Opening a service saves the film position (N1)", ViewModelChecks.RunServiceSavesResumePositionChecksAsync);
+        await tests.RunGroupAsync("Newer media wins over an opening service (N2)", ViewModelChecks.RunServiceYieldsToNewerOpenChecksAsync);
+        await tests.RunGroupAsync("WebView2 live security and lifecycle checks", ViewModelChecks.RunWebView2SecurityChecksAsync);
         return tests.Finish();
     }
 

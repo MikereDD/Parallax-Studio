@@ -4,28 +4,25 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Controls.Primitives;
-using System.Windows.Controls;
+using System.Windows.Shell;
 using System.Windows.Threading;
-using System.Windows.Media;
 using ParallaxStudio.App.Common;
 using ParallaxStudio.App.Interop;
+using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.ViewModels;
+using ParallaxStudio.App.Views;
 
 namespace ParallaxStudio.App;
 
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel;
-    private const uint MonitorDefaultToNearest = 2;
-    private WindowState _stateBeforeFullscreen = WindowState.Normal;
-    private Rect _boundsBeforeFullscreen;
-    private bool _isTimelineKeyboardScrubbing;
-    private readonly DispatcherTimer _fullscreenUiTimer;
-    private FullscreenControlsWindow? _fullscreenControlsWindow;
-    private NativePoint _lastCursorPoint;
-    private DateTime _lastFullscreenActivityUtc;
-    private bool _fullscreenCursorHidden;
+    private readonly PresentationController _presentation;
+    private readonly OverlayManager _overlays;
+    private readonly TransportBar _transport = new();
+    private readonly PlaybackOptionsView _panel = new() { ShowsInfo = true };
+    private SettingsView? _settings;
+    private bool _arranging;
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".mkv", ".mp4", ".m4v", ".avi", ".mov", ".wmv", ".webm", ".ts", ".m2ts", ".mts", ".mpg", ".mpeg"
@@ -37,25 +34,38 @@ public partial class MainWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         DataContext = viewModel;
-        _viewModel.ToggleFullscreenRequested += OnToggleFullscreenRequested;
+        _presentation = new PresentationController(this, viewModel.Presentation);
+        _viewModel.Presentation.ShapeChanged += OnWindowShapeChanged;
         _viewModel.CinemaSettingsChanged += OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged += OnMediaPresentationChanged;
-        _fullscreenUiTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(120)
-        };
-        _fullscreenUiTimer.Tick += FullscreenUiTimer_Tick;
+        _viewModel.StreamingServiceActivationRequested += OnStreamingServiceActivationRequested;
+        _viewModel.StreamingServiceClosed += OnStreamingServiceClosed;
+        StreamingServiceHost.HtmlFullscreenChanged += OnStreamingHtmlFullscreenChanged;
+        StreamingServiceHost.FullscreenToggleRequested += (_, _) => _viewModel.ToggleFullscreenCommand.Execute(null);
+        StreamingServiceHost.CloseRequested += (_, _) => _viewModel.CloseStreamingService();
+        StreamingServiceHost.FailureShown += (_, _) => LeaveMiniForMessage();
+        StreamingServiceHost.StatusReported += (_, message) => _viewModel.ReportStreamingServiceStatus(message);
+        DockedTopBar.Host = this;
+        _overlays = new OverlayManager(this, Stage, viewModel);
+        _overlays.PointerVisibilityChanged += visible => Cursor = VideoHost.Cursor = visible ? Cursors.Arrow : Cursors.None;
+        _overlays.SubtitleLiftChanged += viewModel.SetSubtitleLift;
+        _viewModel.PropertyChanged += OnViewModelChanged;
+        IsVisibleChanged += (_, _) => RefreshPresentation();
+        Activated += (_, _) => KeepKeyboard();
+        SizeChanged += (_, _) => { if (_viewModel.IsMiniPlayer) FitCaption(); };
         SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(hwnd)?.AddHook(WindowProc);
         };
+        RefreshPresentation();
     }
 
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         await _viewModel.InitializeViewAsync();
         RestoreWindowGeometry();
+        RefreshPresentation();
     }
 
     private async void VideoHost_HandleCreated(object? sender, VideoHandleCreatedEventArgs e)
@@ -69,9 +79,33 @@ public partial class MainWindow : Window
 
     private void UpdateVideoSurfaceVisibility()
     {
-        VideoHost.Visibility = _viewModel.HasActiveMedia
+        var streamingActive = _viewModel.IsStreamingServiceActive;
+        VideoHost.Visibility = _viewModel.HasActiveMedia && !streamingActive
             ? Visibility.Visible
             : Visibility.Collapsed;
+        StreamingServiceHost.Visibility = streamingActive
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private async void OnStreamingServiceActivationRequested(object? sender, StreamingServiceActivationEventArgs e)
+    {
+        UpdateVideoSurfaceVisibility();
+        StreamingServiceHost.SetShape(_viewModel.Presentation.Shape);
+        await StreamingServiceHost.OpenServiceAsync(e.Service, e.ProfileDirectory);
+    }
+
+    private void OnStreamingServiceClosed(object? sender, EventArgs e)
+    {
+        StreamingServiceHost.CloseService();
+        UpdateVideoSurfaceVisibility();
+    }
+
+    private void OnStreamingHtmlFullscreenChanged(object? sender, bool isHtmlFullscreen)
+    {
+        // In the Mini Player the page's own fullscreen fills the small window, which is what is wanted there.
+        if (!_viewModel.IsStreamingServiceActive || _viewModel.IsMiniPlayer) return;
+        _viewModel.SetFullscreen(isHtmlFullscreen);
     }
 
     private void VideoHost_DoubleClicked(object? sender, EventArgs e)
@@ -84,245 +118,177 @@ public partial class MainWindow : Window
     {
         if (!_viewModel.RememberWindowGeometry) return;
         var settings = _viewModel.GetWindowSettings();
-        Width = Math.Max(MinWidth, settings.WindowWidth);
-        Height = Math.Max(MinHeight, settings.WindowHeight);
-
-        if (settings.WindowLeft is double left && settings.WindowTop is double top &&
-            IsVisibleOnAnyScreen(left, top, Width, Height))
-        {
-            Left = left;
-            Top = top;
-        }
-
-        if (settings.IsMaximized) WindowState = WindowState.Maximized;
-    }
-
-    private static bool IsVisibleOnAnyScreen(double left, double top, double width, double height)
-    {
-        var candidate = new Rect(left, top, Math.Max(1, width), Math.Max(1, height));
-        var virtualDesktop = new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
-        return virtualDesktop.IntersectsWith(candidate);
+        var size = new Size(settings.WindowWidth, settings.WindowHeight);
+        WindowPlacement? saved = settings.WindowLeft is double left && settings.WindowTop is double top
+            ? new(new Rect(new Point(left, top), size), settings.IsMaximized)
+            : null;
+        _presentation.Restore(saved, size);
+        if (saved is null && settings.IsMaximized) WindowState = WindowState.Maximized;
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
-        _fullscreenUiTimer.Stop();
-        SetFullscreenCursorVisible(true);
-        if (_fullscreenControlsWindow is not null)
-        {
-            _fullscreenControlsWindow.Close();
-            _fullscreenControlsWindow = null;
-        }
-        _viewModel.ToggleFullscreenRequested -= OnToggleFullscreenRequested;
+        _overlays.Dispose();
+        _viewModel.PropertyChanged -= OnViewModelChanged;
+        _viewModel.Presentation.ShapeChanged -= OnWindowShapeChanged;
         _viewModel.CinemaSettingsChanged -= OnCinemaSettingsChanged;
         _viewModel.MediaPresentationChanged -= OnMediaPresentationChanged;
+        _viewModel.StreamingServiceActivationRequested -= OnStreamingServiceActivationRequested;
+        _viewModel.StreamingServiceClosed -= OnStreamingServiceClosed;
+        StreamingServiceHost.DisposeHost();
 
+        if (_viewModel.IsMiniPlayer) CaptureMini();
         if (_viewModel.RememberWindowGeometry)
         {
-            var bounds = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-            _viewModel.CaptureWindowState(
-                bounds.Width,
-                bounds.Height,
-                bounds.Left,
-                bounds.Top,
-                WindowState == WindowState.Maximized);
+            var normal = _presentation.NormalPlacement;
+            _viewModel.CaptureWindowState(normal.Bounds.Width, normal.Bounds.Height, normal.Bounds.Left, normal.Bounds.Top, normal.IsMaximized);
         }
     }
 
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton != MouseButton.Left) return;
-        if (e.ClickCount == 2)
-        {
-            ToggleMaximize();
-            return;
-        }
-        DragMove();
-    }
+    internal bool IsInFullscreen => _viewModel.IsFullscreen;
+    internal OverlayManager Overlays => _overlays;
+    internal TransportBar DockedTransport => _transport;
 
-    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-    private void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
-
-    private void ToggleMaximize() =>
+    internal void ToggleMaximize() =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
-    private void OnToggleFullscreenRequested(object? sender, EventArgs e)
+    private void OnWindowShapeChanged(object? sender, WindowShapeChangedEventArgs e)
     {
-        if (_viewModel.IsFullscreen) EnterFullscreen();
-        else ExitFullscreen();
-    }
-
-    private void EnterFullscreen()
-    {
-        _stateBeforeFullscreen = WindowState;
-        _boundsBeforeFullscreen = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
-        _viewModel.IsTracksPanelOpen = false;
-
-        var monitorBounds = GetActiveMonitorBounds();
-        TitleBarRow.Height = new GridLength(0);
-        SidebarColumn.Width = new GridLength(0);
-        MainContentGrid.Margin = new Thickness(0);
-        VideoBorder.Margin = new Thickness(0);
-        WindowState = WindowState.Normal;
-        ResizeMode = ResizeMode.NoResize;
-        Left = monitorBounds.Left;
-        Top = monitorBounds.Top;
-        Width = monitorBounds.Width;
-        Height = monitorBounds.Height;
-        Topmost = true;
-
-        GetCursorPos(out _lastCursorPoint);
-        _lastFullscreenActivityUtc = DateTime.UtcNow;
-        SetFullscreenCursorVisible(true);
-        _fullscreenUiTimer.Start();
-        RefreshFullscreenUiState(showControls: true);
-    }
-
-    private void ExitFullscreen()
-    {
-        _fullscreenUiTimer.Stop();
-        HideFullscreenControls();
-        SetFullscreenCursorVisible(true);
-
-        // Temporarily remove the native HWND video surface while WPF restores the
-        // normal grid. This prevents the fullscreen-sized child window from
-        // painting over the sidebar until its host receives the new bounds.
-        VideoHost.Visibility = Visibility.Collapsed;
-
-        Topmost = false;
-        ResizeMode = ResizeMode.CanResize;
-        TitleBarRow.Height = new GridLength(48);
-        SidebarColumn.Width = GridLength.Auto;
-        MainContentGrid.Margin = new Thickness(20, 18, 20, 12);
-        VideoBorder.Margin = new Thickness(0, 0, 14, 0);
-
-        WindowState = WindowState.Normal;
-        Left = _boundsBeforeFullscreen.Left;
-        Top = _boundsBeforeFullscreen.Top;
-        Width = _boundsBeforeFullscreen.Width;
-        Height = _boundsBeforeFullscreen.Height;
-
-        if (_stateBeforeFullscreen == WindowState.Maximized)
+        if (e.Previous == WindowShape.Mini) CaptureMini();
+        var mini = e.Current == WindowShape.Mini;
+        VideoHost.IsPointerPassedOn = mini;
+        if (e.Current == WindowShape.Fullscreen) _presentation.EnterFullscreen(e.Previous);
+        else if (mini) EnterMini(e.Previous);
+        else
         {
-            WindowState = WindowState.Maximized;
+            if (e.Previous == WindowShape.Fullscreen && _viewModel.IsStreamingServiceActive) _ = StreamingServiceHost.ExitHtmlFullscreenAsync();
+            _presentation.ReturnToNormal();
         }
 
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-        {
-            MainContentGrid.InvalidateMeasure();
-            MainContentGrid.InvalidateArrange();
-            VideoBorder.InvalidateMeasure();
-            VideoBorder.InvalidateArrange();
-            UpdateLayout();
+        FitCaption();
+        AfterShapeChange(e.Current);
+    }
 
+    // The whole picture moves the Mini Player, except its lower edge: Windows looks for the title bar before
+    // the lower resize border. Buttons are excepted where they are declared.
+    private void FitCaption()
+    {
+        var chrome = WindowChrome.GetWindowChrome(this);
+        chrome.CaptionHeight = _viewModel.IsMiniPlayer ? Math.Max(0, Height - chrome.ResizeBorderThickness.Top - chrome.ResizeBorderThickness.Bottom) : 54;
+    }
+
+    private void CaptureMini()
+    {
+        var (place, length) = _presentation.MiniPlacement;
+        _viewModel.CaptureMiniPlacement(place, length);
+    }
+
+    private void EnterMini(WindowShape previous)
+    {
+        var settings = _viewModel.GetWindowSettings();
+        Point? place = settings.MiniPlayerLeft is double left && settings.MiniPlayerTop is double top ? new Point(left, top) : null;
+        var (aspect, extra) = MiniShape();
+        _presentation.EnterMini(previous, aspect, extra, settings.MiniPlayerWidth, place, settings.MiniPlayerAlwaysOnTop);
+    }
+
+    // Beside a service page a few pixels stay free, because the page would otherwise take the window's edges.
+    private const double ServiceEdge = 5;
+
+    // The shape of a provider's picture is not known, and the page is not asked for it.
+    private (double Aspect, double Extra) MiniShape() => _viewModel.IsStreamingServiceActive
+        ? (MiniPlayerGeometry.DefaultAspect, MiniPlayerBar.BarHeight + ServiceEdge - 2 * ServiceEdge / MiniPlayerGeometry.DefaultAspect)
+        : (_viewModel.DisplayAspect, 0);
+
+    private void LeaveMiniForMessage()
+    {
+        if (_viewModel.IsMiniPlayer && _viewModel.IsStreamingServiceActive) _viewModel.ToggleMiniPlayer();
+    }
+
+    private void AfterShapeChange(WindowShape shape)
+    {
+        StreamingServiceHost.SetShape(shape);
+        RefreshPresentation();
+        // One pass now, so the video takes its new place without a frame in the old one.
+        UpdateLayout();
+        _overlays.BringToFront();
+        _overlays.RevealBars();
+        _overlays.Place();
+    }
+
+    private void OnCinemaSettingsChanged(object? sender, EventArgs e) => _overlays.ApplySettings();
+
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.IsOverlayPresentation) or nameof(MainViewModel.IsSidePanelVisible) or nameof(MainViewModel.IsSettingsPanelOpen) or nameof(MainViewModel.HasNotice))
+            RefreshPresentation();
+        if (e.PropertyName == nameof(MainViewModel.HasNotice) && _viewModel.HasNotice) LeaveMiniForMessage();
+        else if (e.PropertyName == nameof(MainViewModel.DisplayAspect) && _viewModel.IsMiniPlayer && !_viewModel.IsStreamingServiceActive) _presentation.ReshapeMini(_viewModel.DisplayAspect, 0);
+        else if (e.PropertyName == nameof(MainViewModel.IsMiniPlayerOnTop) && _viewModel.IsMiniPlayer)
+        {
+            _presentation.SetMiniOnTop(_viewModel.IsMiniPlayerOnTop);
+            _overlays.BringToFront();
+        }
+    }
+
+    /// <summary>
+    /// Arranges the one set of controls around the video, or hands them to the overlays. The video
+    /// surface only changes size: it is never removed, recreated or covered.
+    /// </summary>
+    internal void RefreshPresentation()
+    {
+        if (_arranging) return;
+        _arranging = true;
+        try
+        {
+            var fullscreen = _viewModel.IsFullscreen;
+            var mini = _viewModel.IsMiniPlayer;
+            var docked = !_viewModel.IsOverlayPresentation && !fullscreen && !mini;
+            var basic = _viewModel.PresentationLayout == PresentationLayout.Basic && !_viewModel.IsStreamingServiceActive;
+            static Visibility When(bool condition) => condition ? Visibility.Visible : Visibility.Collapsed;
+
+            _presentation.SetMinimum(_viewModel.PresentationLayout);
+            TopBarFrame.Visibility = When(docked);
+            DockedNotice.Visibility = When(docked && _viewModel.HasNotice);
+            TransportDeck.Visibility = When(docked && basic);
+            TransportHost.Content = docked && basic ? _transport : null;
+
+            var panel = docked && _viewModel.IsSidePanelVisible;
+            var settings = panel && _viewModel.IsSettingsPanelOpen;
+            SidePanel.Visibility = When(panel);
+            SidePanel.SetResourceReference(WidthProperty, settings ? "StudioSettingsWidth" : "StudioSidebarWidth");
+            SidePanel.Margin = new Thickness(0, 14, 14, basic ? 0 : 14);
+            SettingsHeader.Visibility = When(settings);
+            SidePanelHost.Content = !panel ? null : settings ? _settings ??= new SettingsView() : _panel;
+            Stage.Margin = docked && basic ? new Thickness(14, 14, 14, 0) : docked && panel ? new Thickness(0, 0, 14, 0)
+                : mini && _viewModel.IsStreamingServiceActive ? new Thickness(ServiceEdge, 0, ServiceEdge, ServiceEdge) : default;
+
+            VideoHost.ResizableWindow = docked || fullscreen || WindowState != WindowState.Normal ? 0 : new WindowInteropHelper(this).Handle;
             UpdateVideoSurfaceVisibility();
-            VideoHost.InvalidateMeasure();
-            VideoHost.InvalidateArrange();
-            UpdateLayout();
-        }));
-    }
-
-    private void OnCinemaSettingsChanged(object? sender, EventArgs e)
-    {
-        if (!_viewModel.IsFullscreen) return;
-        _lastFullscreenActivityUtc = DateTime.UtcNow;
-        SetFullscreenCursorVisible(true);
-        RefreshFullscreenUiState(showControls: true);
-    }
-
-    private void FullscreenUiTimer_Tick(object? sender, EventArgs e)
-    {
-        if (!_viewModel.IsFullscreen) return;
-
-        if (GetCursorPos(out var cursorPoint) &&
-            (cursorPoint.X != _lastCursorPoint.X || cursorPoint.Y != _lastCursorPoint.Y))
-        {
-            _lastCursorPoint = cursorPoint;
-            _lastFullscreenActivityUtc = DateTime.UtcNow;
-            SetFullscreenCursorVisible(true);
-            if (_viewModel.FullscreenHideTransport && _viewModel.FullscreenShowControlsOnMouseMove)
-                ShowFullscreenControls();
         }
+        finally { _arranging = false; }
 
-        var idleFor = DateTime.UtcNow - _lastFullscreenActivityUtc;
-        if (idleFor < TimeSpan.FromSeconds(_viewModel.FullscreenControlsAutoHideSeconds)) return;
-
-        if (_viewModel.FullscreenHideTransport) HideFullscreenControls();
-        if (_viewModel.FullscreenCursorAutoHide) SetFullscreenCursorVisible(false);
+        _overlays.SetActive(_viewModel.IsOverlayPresentation, _viewModel.IsMiniPlayer);
+        KeepKeyboard();
     }
 
-    private void RefreshFullscreenUiState(bool showControls)
+    // The control that opened a film is often one that has just left this window. WPF then keeps the
+    // focus on something nobody can see, and no shortcut works until the user clicks.
+    private void KeepKeyboard()
     {
-        if (!_viewModel.IsFullscreen) return;
-
-        if (!_viewModel.FullscreenHideTransport || !_viewModel.FullscreenShowControlsOnMouseMove)
+        if (!IsActive || StreamingServiceHost.IsVisible) return;
+        if (Keyboard.FocusedElement is UIElement { IsVisible: true } focused && focused != this && !_overlays.IsActive) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
-            HideFullscreenControls();
-            return;
-        }
-
-        if (showControls) ShowFullscreenControls();
+            if (IsActive && !ComponentDispatcher.IsThreadModal && !StreamingServiceHost.IsVisible &&
+                (_overlays.IsActive || Keyboard.FocusedElement is not UIElement { IsVisible: true })) Keyboard.Focus(this);
+        });
     }
 
-    private void ShowFullscreenControls()
+    internal void AcceptDrops(Window window)
     {
-        if (!_viewModel.IsFullscreen || !_viewModel.FullscreenHideTransport) return;
-
-        _fullscreenControlsWindow ??= new FullscreenControlsWindow(_viewModel)
-        {
-            Owner = this
-        };
-
-        var width = Math.Min(960, Math.Max(620, ActualWidth - 80));
-        _fullscreenControlsWindow.Width = width;
-        _fullscreenControlsWindow.Left = Left + Math.Max(20, (ActualWidth - width) / 2);
-        _fullscreenControlsWindow.Top = Top + Math.Max(20, ActualHeight - _fullscreenControlsWindow.Height - 24);
-
-        if (!_fullscreenControlsWindow.IsVisible) _fullscreenControlsWindow.Show();
+        window.DragOver += Window_DragOver;
+        window.Drop += Window_Drop;
     }
-
-    private void HideFullscreenControls()
-    {
-        if (_fullscreenControlsWindow?.IsVisible == true)
-            _fullscreenControlsWindow.Hide();
-    }
-
-    private void SetFullscreenCursorVisible(bool visible)
-    {
-        if (_fullscreenCursorHidden == !visible) return;
-        _fullscreenCursorHidden = !visible;
-        var cursor = visible ? Cursors.Arrow : Cursors.None;
-        Cursor = cursor;
-        VideoHost.Cursor = cursor;
-    }
-
-    private Rect GetActiveMonitorBounds()
-    {
-        var windowHandle = new WindowInteropHelper(this).Handle;
-        var monitor = MonitorFromWindow(windowHandle, MonitorDefaultToNearest);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-
-        if (monitor != nint.Zero && GetMonitorInfo(monitor, ref info))
-        {
-            return new Rect(
-                info.Monitor.Left,
-                info.Monitor.Top,
-                info.Monitor.Right - info.Monitor.Left,
-                info.Monitor.Bottom - info.Monitor.Top);
-        }
-
-        return new Rect(
-            SystemParameters.VirtualScreenLeft,
-            SystemParameters.VirtualScreenTop,
-            SystemParameters.VirtualScreenWidth,
-            SystemParameters.VirtualScreenHeight);
-    }
-
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
@@ -348,119 +314,71 @@ public partial class MainWindow : Window
         return path is not null;
     }
 
-    private async void TimelineSlider_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void Window_KeyDown(object sender, KeyEventArgs e) => e.Handled = HandleKey(e, fromOverlay: false);
+
+    // Tab would otherwise find nothing: the controls are in other windows.
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is not Slider slider || slider.ActualWidth <= 0) return;
-        // Let the thumb receive the press so its existing drag events can scrub.
-        if (IsWithin<Thumb>(e.OriginalSource as DependencyObject)) return;
-        if (slider.Template.FindName("PART_Track", slider) is not Track track) return;
-        var target = Math.Clamp(track.ValueFromPoint(e.GetPosition(track)), slider.Minimum, slider.Maximum);
-        e.Handled = true;
-        _viewModel.ScrubPosition = target;
-        await _viewModel.CommitSeekAsync(target);
+        if (e.Key == Key.Tab && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift && _overlays.IsActive)
+            e.Handled = _overlays.FocusRegion(OverlayRegion.Bottom);
     }
 
-    private void TimelineSlider_PreviewKeyDown(object sender, KeyEventArgs e)
+    internal bool HandleKey(KeyEventArgs e, bool fromOverlay)
     {
-        if (!IsTimelineNavigationKey(e.Key)) return;
-        _isTimelineKeyboardScrubbing = true;
-        _viewModel.IsScrubbing = true;
-    }
-
-    private async void TimelineSlider_KeyUp(object sender, KeyEventArgs e)
-    {
-        if (IsTimelineNavigationKey(e.Key)) await CommitKeyboardSeekAsync();
-    }
-
-    private async void TimelineSlider_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) =>
-        await CommitKeyboardSeekAsync();
-
-    private async Task CommitKeyboardSeekAsync()
-    {
-        if (!_isTimelineKeyboardScrubbing) return;
-        _isTimelineKeyboardScrubbing = false;
-        var target = _viewModel.ScrubPosition;
-        _viewModel.IsScrubbing = false;
-        await _viewModel.CommitSeekAsync(target);
-    }
-
-    private static bool IsTimelineNavigationKey(Key key) =>
-        key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown;
-
-    private void TimelineSlider_DragStarted(object sender, DragStartedEventArgs e) => _viewModel.IsScrubbing = true;
-
-    private async void TimelineSlider_DragCompleted(object sender, DragCompletedEventArgs e)
-    {
-        _viewModel.IsScrubbing = false;
-        await _viewModel.CommitSeekAsync(_viewModel.ScrubPosition);
-    }
-
-
-    private async void AudioTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaTrack track })
-            await _viewModel.SelectAudioTrackAsync(track);
-    }
-
-    private async void SubtitleTracks_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaTrack track })
-            await _viewModel.SelectSubtitleTrackAsync(track);
-    }
-
-    private async void Chapters_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_viewModel.IsRefreshingMediaNavigation) return;
-        if (sender is ListBox { SelectedItem: ParallaxStudio.Core.Models.MediaChapter chapter })
-            await _viewModel.SelectChapterAsync(chapter);
-    }
-
-    private void Window_KeyDown(object sender, KeyEventArgs e)
-    {
-        // Selectors keep their arrow keys and type-to-select letters (including F/M).
-        if (IsWithin<ComboBox>(e.OriginalSource as DependencyObject) ||
-            IsWithin<ComboBoxItem>(e.OriginalSource as DependencyObject) ||
-            IsWithin<TextBoxBase>(e.OriginalSource as DependencyObject) ||
-            IsWithin<CheckBox>(e.OriginalSource as DependencyObject) ||
-            IsWithin<Slider>(e.OriginalSource as DependencyObject)) return;
-
-        e.Handled = TransportKeyboardShortcuts.TryHandle(_viewModel, e.Key);
-    }
-
-    private static bool IsWithin<T>(DependencyObject? source) where T : DependencyObject
-    {
-        while (source is not null)
+        if (e.Key == Key.Escape && (DockedTopBar.CloseMenu() || _overlays.CloseMenu())) return true;
+        if (_viewModel.IsStreamingServiceActive)
         {
-            if (source is T) return true;
-            source = source is Visual ? VisualTreeHelper.GetParent(source) : LogicalTreeHelper.GetParent(source);
+            if (_viewModel.IsMiniPlayer) return e.Key is Key.Escape or Key.P && _viewModel.ToggleMiniPlayer();
+            if (!_viewModel.IsFullscreen || (e.Key != Key.F11 && (e.Key != Key.Escape || !_viewModel.EscapeExitsFullscreen)))
+                return e.Key == Key.Escape && _viewModel.TryStepBack();
+            _viewModel.ToggleFullscreenCommand.Execute(null);
+            return true;
         }
-        return false;
+
+        if (e.Key == Key.F6 && _overlays.IsActive) return _overlays.FocusNextRegion(Keyboard.Modifiers == ModifierKeys.Shift);
+        if (TransportKeyboardShortcuts.TryHandle(_viewModel, e)) return true;
+        if (e.Key != Key.Escape || !fromOverlay || !_overlays.HasFocus) return false;
+        _overlays.ReturnFocus();
+        return true;
     }
-    private const int WmGetMinMaxInfo = 0x0024;
+
+    private const int WmGetMinMaxInfo = 0x0024, WmSizing = 0x0214, WmCaptionDoubleClick = 0x00A3;
 
     private nint WindowProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
         if (msg == WmGetMinMaxInfo)
         {
-            ApplyMonitorWorkArea(hwnd, lParam);
+            ApplyMonitorLimits(hwnd, lParam, _viewModel.IsFullscreen);
             handled = true;
         }
+        else if (msg == WmSizing && _viewModel.IsMiniPlayer)
+        {
+            var sides = Marshal.PtrToStructure<NativeSides>(lParam);
+            var limited = _presentation.LimitMiniResize((int)wParam, new Rect(sides.Left, sides.Top, Math.Max(1, sides.Right - sides.Left), Math.Max(1, sides.Bottom - sides.Top)));
+            Marshal.StructureToPtr(new NativeSides { Left = (int)limited.Left, Top = (int)limited.Top, Right = (int)limited.Right, Bottom = (int)limited.Bottom }, lParam, false);
+            handled = true;
+            return 1;
+        }
+        else if (msg == WmCaptionDoubleClick && _viewModel.IsMiniPlayer)
+        {
+            // The picture counts as title bar here. A double click means what it means everywhere else.
+            if (_viewModel.DoubleClickFullscreen && !_viewModel.IsStreamingServiceActive) _viewModel.ToggleFullscreenCommand.Execute(null);
+            handled = true;
+        }
+
         return nint.Zero;
     }
 
-    private static void ApplyMonitorWorkArea(nint hwnd, nint lParam)
+    private static void ApplyMonitorLimits(nint hwnd, nint lParam, bool isFullscreen)
     {
-        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref info)) return;
+        if (Monitors.Nearest(hwnd) is not { } monitor) return;
 
         var minMax = Marshal.PtrToStructure<MinMaxInfo>(lParam);
-        minMax.MaxPosition.X = Math.Abs(info.WorkArea.Left - info.Monitor.Left);
-        minMax.MaxPosition.Y = Math.Abs(info.WorkArea.Top - info.Monitor.Top);
-        minMax.MaxSize.X = Math.Abs(info.WorkArea.Right - info.WorkArea.Left);
-        minMax.MaxSize.Y = Math.Abs(info.WorkArea.Bottom - info.WorkArea.Top);
+        var bounds = FullscreenGeometry.MaximumBounds(monitor.Bounds, monitor.WorkArea, isFullscreen);
+        minMax.MaxPosition.X = bounds.X;
+        minMax.MaxPosition.Y = bounds.Y;
+        minMax.MaxSize.X = bounds.Width;
+        minMax.MaxSize.Y = bounds.Height;
         minMax.MaxTrackSize = minMax.MaxSize;
         Marshal.StructureToPtr(minMax, lParam, true);
     }
@@ -473,6 +391,15 @@ public partial class MainWindow : Window
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct NativeSides
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct MinMaxInfo
     {
         public NativePoint Reserved;
@@ -481,34 +408,4 @@ public partial class MainWindow : Window
         public NativePoint MinTrackSize;
         public NativePoint MaxTrackSize;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
-    private struct MonitorInfo
-    {
-        public int Size;
-        public NativeRect Monitor;
-        public NativeRect WorkArea;
-        public uint Flags;
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out NativePoint point);
-
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint windowHandle, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo monitorInfo);
-
 }

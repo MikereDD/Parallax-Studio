@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.IO;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using ParallaxStudio.App.Common;
+using ParallaxStudio.App.Presentation;
 using ParallaxStudio.App.Services;
 using ParallaxStudio.Core;
 using ParallaxStudio.Core.Enums;
@@ -13,12 +16,23 @@ using ParallaxStudio.Core.Services;
 
 namespace ParallaxStudio.App.ViewModels;
 
-public sealed class MainViewModel : ObservableObject
+public sealed partial class MainViewModel : ObservableObject
 {
     private readonly IPlaybackService _playback;
     private readonly ISettingsService _settingsService;
     private readonly IResumeStore _resumeStore;
     private readonly IDiscService _discService;
+    private readonly IBluRayProtectionService _bluRayProtection;
+    private readonly IStreamingServiceStore? _streamingServiceStore;
+    private readonly HashSet<string> _providerNoticeDiscs = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BluRayProtectionReport> _lastBluRayProtection = new(StringComparer.Ordinal);
+    private string? _providerNoticeDiscKey;
+    // The current protected or unknown Blu-ray, so that a failed open of exactly that disc can
+    // be explained. Cleared by dismissal, confirmed playback or leaving the disc.
+    private ProviderAttempt? _providerAttempt;
+    private bool _isProviderNoticeVisible;
+    private string _providerNoticeMessage = string.Empty;
+    private string _providerNoticeDetail = string.Empty;
     private readonly IAppLogger _logger;
     private readonly FilePickerService _filePicker;
     private readonly AppSettings _settings = new();
@@ -35,10 +49,10 @@ public sealed class MainViewModel : ObservableObject
     private double _positionSeconds;
     private double _durationSeconds = 1;
     private bool _isTracksPanelOpen;
-    private bool _isFullscreen;
     private bool _isMuted;
     private bool _isScrubbing;
     private double _scrubPosition;
+    private bool _handleMoved;
     private string _selectedTheme = "Dark Monochrome";
     private string _selectedTypography = "Cadence";
     private double _subtitleDelay;
@@ -55,6 +69,9 @@ public sealed class MainViewModel : ObservableObject
     private Task? _discWatchTask;
     private string _discSnapshotKey = string.Empty;
     private readonly RelayCommand _cancelBluRayTitleDiscoveryCommand;
+    private readonly AsyncRelayCommand _seekBackCommand;
+    private readonly AsyncRelayCommand _seekForwardCommand;
+    private bool _canSeek = true;
     private bool _dvdReconciliationUiRefreshPending;
     private string _lastDvdReconciliationUiSource = string.Empty;
     private string? _lastTitleUnavailableMessage;
@@ -63,11 +80,13 @@ public sealed class MainViewModel : ObservableObject
     private bool _isCinemaSidebarHidden;
     private PlaybackState _currentPlaybackState = PlaybackState.Stopped;
     private bool? _sidebarHiddenOverride;
-    private string? _activeResumePath;
+    private sealed record ResumeOwner(string Path, long RequestId);
+    private ResumeOwner? _resumeOwner;
+    private ResumeOwner? _suspendedResumeOwner;
     private DateTimeOffset _lastResumePersistUtc = DateTimeOffset.MinValue;
     private bool _hasActiveMedia;
     private readonly LocalArtworkService _artworkService = new();
-    private readonly TmdbArtworkService _tmdbArtworkService = new();
+    private readonly TmdbArtworkService _tmdbArtworkService;
     private CancellationTokenSource? _artworkCancellation;
     private int _artworkLookupGeneration = -1;
     private string? _artworkLookupTitle;
@@ -78,6 +97,101 @@ public sealed class MainViewModel : ObservableObject
     private bool _isOverviewExpanded;
     private string? _presentationSource;
     private int _mediaGeneration;
+    // An intent starts before the first await. The service request id is known only after
+    // submission. Source paths alone cannot distinguish retries of the same file or disc.
+    private CancellationTokenSource? _playbackIntent;
+    private long? _presentedRequest;
+    private long _presentedNetworkEntry;
+    private string? _networkActivity;
+    private long _networkSeek;
+    private DiscKind? _presentedKind;
+    private string? _pendingFileResumePath;
+    private long? _pendingFileRequestId;
+    private CancellationToken _pendingFileIntent;
+
+    private void ClearPendingFileCompletion()
+    {
+        _pendingFileResumePath = null;
+        _pendingFileRequestId = null;
+        _pendingFileIntent = default;
+    }
+
+    private CancellationToken BeginIntent(bool replacing = false)
+    {
+        if (replacing)
+        {
+            ClearProblem();
+            if (IsStreamingServiceActive) CloseStreamingService();
+        }
+
+        var previous = _playbackIntent;
+        var next = new CancellationTokenSource();
+        _playbackIntent = next;
+        _presentedRequest = null;
+        _networkSeek++;
+        // Keep a completed file owner in reserve across overlapping open attempts.
+        // It cannot write, clear an entry, or participate in Stop/shutdown while suspended.
+        var previousOwner = _resumeOwner ?? _suspendedResumeOwner;
+        _suspendedResumeOwner = replacing && previousOwner is not null && StillPlaying(previousOwner, _playback.Snapshot)
+            ? previousOwner : null;
+        _resumeOwner = null;
+        ClearPendingFileCompletion();
+        previous?.Cancel();
+        previous?.Dispose();
+        return next.Token;
+    }
+
+    private static bool StillPlaying(ResumeOwner owner, PlaybackSnapshot snapshot) =>
+        owner.RequestId == snapshot.RequestId && snapshot.State is PlaybackState.Playing or PlaybackState.Paused &&
+        snapshot.FailureDetail is null && string.Equals(owner.Path, snapshot.Source, StringComparison.OrdinalIgnoreCase);
+
+    private void RestoreAfterRefusal(CancellationToken intent)
+    {
+        if (_shutdown || intent.IsCancellationRequested || _suspendedResumeOwner is not { } owner) return;
+        _suspendedResumeOwner = null;
+        if (StillPlaying(owner, _playback.Snapshot))
+            _resumeOwner = owner;
+    }
+
+    private void BindOutcome(DiscKind? kind)
+    {
+        _suspendedResumeOwner = null;
+        _presentedKind = kind;
+        _presentedRequest = _playback.Snapshot.RequestId;
+    }
+
+    private bool PresentTerminal(PlaybackSnapshot snapshot)
+    {
+        if (_presentedRequest != snapshot.RequestId) return true;
+        if (snapshot.State == PlaybackState.Faulted ||
+            (snapshot.State == PlaybackState.Stopped && snapshot.FailureDetail is not null))
+        {
+            ReportProblem(snapshot.Network is not null
+                ? snapshot.FailureDetail ?? "The stream could not be opened. Open the Parallax Studio log for details."
+                : _presentedKind switch
+            {
+                DiscKind.BluRay => FormatBluRayFailure(snapshot.FailureDetail),
+                DiscKind.Dvd => FormatDvdFailure(snapshot.FailureDetail),
+                _ => snapshot.FailureDetail is { Length: > 0 } detail
+                    ? $"File loading failed: {detail}"
+                    : "File loading failed. Open the Parallax Studio log for details."
+            });
+            return true;
+        }
+        if (snapshot.State == PlaybackState.Stopped)
+        {
+            StatusText = snapshot.Network?.Ending switch
+            {
+                NetworkStreamEnding.Finished => "Playback finished.",
+                NetworkStreamEnding.EndedEarly => "Playback stopped before the end. The connection may have been lost.",
+                NetworkStreamEnding.Ended => "The stream ended.",
+                _ => "Playback stopped."
+            };
+            return true;
+        }
+        return snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused);
+    }
+
     private int _automaticRefreshGeneration = -1;
     private IReadOnlyList<MediaTrack> _presentationTracks = [];
     private IReadOnlyList<MediaChapter> _presentationChapters = [];
@@ -93,8 +207,15 @@ public sealed class MainViewModel : ObservableObject
         IResumeStore resumeStore,
         IDiscService discService,
         IAppLogger logger,
-        FilePickerService filePicker)
+        FilePickerService filePicker,
+        IBluRayProtectionService bluRayProtection,
+        IStreamingServiceStore? streamingServiceStore = null,
+        TmdbArtworkService? tmdbArtwork = null)
     {
+        // Only the application passes the service that owns the user's cache.
+        _tmdbArtworkService = tmdbArtwork ?? TmdbArtworkService.CreateInert();
+        _bluRayProtection = bluRayProtection;
+        _streamingServiceStore = streamingServiceStore;
         _playback = playback;
         _settingsService = settingsService;
         _resumeStore = resumeStore;
@@ -109,6 +230,9 @@ public sealed class MainViewModel : ObservableObject
             () => IsBluRayTitleDiscoveryBusy);
 
         OpenCommand = new AsyncRelayCommand(OpenAsync);
+        OpenNetworkStreamCommand = new AsyncRelayCommand(OpenNetworkStreamAsync);
+        DismissProviderNoticeCommand = new RelayCommand(HideProviderNotice);
+        OpenMakeMkvWebsiteCommand = new RelayCommand(OpenMakeMkvWebsite);
         ScanDiscsCommand = new AsyncRelayCommand(ScanDiscsAsync);
         PlayDiscCommand = new AsyncRelayCommand<DiscSource>(PlayDiscAsync, disc => disc is { IsReady: true } && (disc.Kind == DiscKind.BluRay || disc.Kind == DiscKind.Dvd));
         BrowseDiscTitlesCommand = new AsyncRelayCommand<DiscSource>(BrowseDiscTitlesAsync, disc => disc is { IsReady: true } && (disc.Kind == DiscKind.BluRay || disc.Kind == DiscKind.Dvd));
@@ -117,9 +241,9 @@ public sealed class MainViewModel : ObservableObject
         ToggleBluRayPanelCommand = new RelayCommand(ToggleBluRayPanel);
         PlayPauseCommand = new AsyncRelayCommand(PlayPauseAsync);
         StopCommand = new AsyncRelayCommand(StopAsync);
-        SeekBackCommand = new AsyncRelayCommand(() => SeekAsync(-SeekStepSeconds));
-        SeekForwardCommand = new AsyncRelayCommand(() => SeekAsync(SeekStepSeconds));
-        ToggleTracksCommand = new AsyncRelayCommand(ToggleTracksAsync);
+        SeekBackCommand = _seekBackCommand = new AsyncRelayCommand(() => SeekAsync(-SeekStepSeconds), () => CanSeek);
+        SeekForwardCommand = _seekForwardCommand = new AsyncRelayCommand(() => SeekAsync(SeekStepSeconds), () => CanSeek);
+        ToggleTracksCommand = new RelayCommand(ToggleTracks);
         ToggleFullscreenCommand = new RelayCommand(ToggleFullscreen);
         ToggleSettingsCommand = new RelayCommand(ToggleSettingsPanel);
         ToggleSidebarCommand = new RelayCommand(ToggleSidebarVisibility);
@@ -130,9 +254,13 @@ public sealed class MainViewModel : ObservableObject
         PreviousChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(-1));
         NextChapterCommand = new AsyncRelayCommand(() => MoveChapterAsync(1));
         ToggleOverviewCommand = new RelayCommand(() => IsOverviewExpanded = !IsOverviewExpanded);
+        InitializeStreamingServiceCommands();
+        InitializePresentation();
+        InitializeMedia();
+        InitializeEngine();
+        InitializeTmdb();
     }
 
-    public event EventHandler? ToggleFullscreenRequested;
     public event EventHandler? CinemaSettingsChanged;
     public event EventHandler? MediaPresentationChanged;
 
@@ -200,6 +328,7 @@ public sealed class MainViewModel : ObservableObject
     }
     public IReadOnlyList<string> ThemeNames => StudioAppearanceService.Themes;
     public IReadOnlyList<string> TypographyNames => StudioAppearanceService.TypographyProfiles;
+    public IReadOnlyList<string> TextSizes => StudioAppearanceService.TextSizes;
     public IReadOnlyList<string> InterfaceDensities => StudioAppearanceService.InterfaceDensities;
     public IReadOnlyList<int> FullscreenControlTimeoutOptions { get; } = [2, 3, 4, 5, 8];
     public IReadOnlyList<int> SeekStepOptions { get; } = [5, 10, 15, 30];
@@ -207,6 +336,9 @@ public sealed class MainViewModel : ObservableObject
     public string SeekForwardToolTip => $"Forward {SeekStepSeconds} seconds (→)";
 
     public ICommand OpenCommand { get; }
+    public ICommand OpenNetworkStreamCommand { get; }
+    public ICommand DismissProviderNoticeCommand { get; }
+    public ICommand OpenMakeMkvWebsiteCommand { get; }
     public ICommand ScanDiscsCommand { get; }
     public ICommand PlayDiscCommand { get; }
     public ICommand BrowseDiscTitlesCommand { get; }
@@ -279,11 +411,14 @@ public sealed class MainViewModel : ObservableObject
         {
             if (!SetProperty(ref _hasActiveMedia, value)) return;
             OnPropertyChanged(nameof(EmptyStateVisibility));
+            if (!value) Reveal.End();
+            NotifyArrangement();
             MediaPresentationChanged?.Invoke(this, EventArgs.Empty);
+            LeaveMiniWithoutMedia();
         }
     }
 
-    public Visibility EmptyStateVisibility => HasActiveMedia ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility EmptyStateVisibility => HasActiveMedia || IsStreamingServiceActive ? Visibility.Collapsed : Visibility.Visible;
 
     public double PositionSeconds
     {
@@ -294,7 +429,10 @@ public sealed class MainViewModel : ObservableObject
     public double ScrubPosition
     {
         get => _scrubPosition;
-        set => SetProperty(ref _scrubPosition, Math.Clamp(value, 0, DurationSeconds));
+        set
+        {
+            if (SetProperty(ref _scrubPosition, Math.Clamp(value, 0, DurationSeconds))) _handleMoved = true;
+        }
     }
 
     public bool IsScrubbing
@@ -312,6 +450,21 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(MuteGlyph));
         }
     }
+
+    /// <summary>False only while the current network stream cannot be sought, or is not yet known to allow it.</summary>
+    public bool CanSeek
+    {
+        get => _canSeek;
+        private set
+        {
+            if (!SetProperty(ref _canSeek, value)) return;
+            OnPropertyChanged(nameof(TimelineToolTip));
+            _seekBackCommand.RaiseCanExecuteChanged();
+            _seekForwardCommand.RaiseCanExecuteChanged();
+        }
+    }
+
+    public string TimelineToolTip => CanSeek ? "Click or drag to seek" : "Seeking is not available for this stream";
 
     public double DurationSeconds
     {
@@ -351,6 +504,20 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public string SelectedTextSize
+    {
+        get => _settings.TextSize;
+        set
+        {
+            var normalized = StudioAppearanceService.NormalizeTextSize(value);
+            if (_settings.TextSize == normalized) return;
+            _settings.TextSize = normalized;
+            StudioAppearanceService.ApplyTypography(_selectedTypography, normalized);
+            OnPropertyChanged();
+            QueueSettingsSave();
+        }
+    }
+
     public string PlayPauseText
     {
         get => _playPauseText;
@@ -377,31 +544,45 @@ public sealed class MainViewModel : ObservableObject
     public bool IsTracksPanelOpen
     {
         get => _isTracksPanelOpen;
-        set => SetProperty(ref _isTracksPanelOpen, value);
+        set
+        {
+            if (SetProperty(ref _isTracksPanelOpen, value)) OnSideFlagChanged(value, IsTracksPage(SidePage), _lastTracksPage);
+        }
     }
 
     public bool IsBluRayPanelOpen
     {
         get => _isBluRayPanelOpen;
-        set => SetProperty(ref _isBluRayPanelOpen, value);
+        set
+        {
+            if (SetProperty(ref _isBluRayPanelOpen, value)) OnSideFlagChanged(value, SidePage == SidePage.Titles, SidePage.Titles);
+        }
     }
 
     public bool IsFullscreen
     {
-        get => _isFullscreen;
-        private set => SetProperty(ref _isFullscreen, value);
+        get => Presentation.IsFullscreen;
     }
 
     public bool IsSettingsPanelOpen
     {
         get => _isSettingsPanelOpen;
-        set => SetProperty(ref _isSettingsPanelOpen, value);
+        set
+        {
+            if (!SetProperty(ref _isSettingsPanelOpen, value)) return;
+            OnPropertyChanged(nameof(IsOptionsOpen));
+            if (!IsOptionsOpen) IsOptionsPinned = false;
+            NotifyArrangement();
+        }
     }
 
     public bool IsCinemaSidebarHidden
     {
         get => _isCinemaSidebarHidden;
-        private set => SetProperty(ref _isCinemaSidebarHidden, value);
+        private set
+        {
+            if (SetProperty(ref _isCinemaSidebarHidden, value)) NotifyArrangement();
+        }
     }
 
     public bool CinemaAutoExpand
@@ -497,7 +678,9 @@ public sealed class MainViewModel : ObservableObject
         {
             if (_settings.OnlineArtworkEnabled == value) return;
             _settings.OnlineArtworkEnabled = value;
+            if (value) _tmdbArtworkService.RetryAccess();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(OnlineArtworkStatus));
             QueueSettingsSave();
             RestartArtworkLookup();
         }
@@ -563,8 +746,15 @@ public sealed class MainViewModel : ObservableObject
         if (_initialized) return;
         _initialized = true;
 
-        var loaded = await _settingsService.LoadAsync();
-        CopySettings(loaded, _settings);
+        try
+        {
+            CopySettings(await _settingsService.LoadAsync(), _settings);
+        }
+        finally
+        {
+            _settingsLoaded.TrySetResult();
+        }
+        Presentation.Layout = PresentationState.ParseLayout(_settings.PresentationLayout);
         _volume = _settings.RememberVolume ? _settings.Volume : 68;
         _selectedTheme = _settings.ThemeName;
         _selectedTypography = _settings.TypographyProfile;
@@ -575,6 +765,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(Volume));
         OnPropertyChanged(nameof(SelectedTheme));
         OnPropertyChanged(nameof(SelectedTypography));
+        OnPropertyChanged(nameof(SelectedTextSize));
         OnPropertyChanged(nameof(CinemaAutoExpand));
         OnPropertyChanged(nameof(RestoreSidebarWhenPlaybackStops));
         OnPropertyChanged(nameof(ShowSidebarWhenPaused));
@@ -582,6 +773,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(FullscreenShowControlsOnMouseMove));
         OnPropertyChanged(nameof(FullscreenControlsAutoHideSeconds));
         OnPropertyChanged(nameof(FullscreenCursorAutoHide));
+        NotifyMediaSettings();
         OnPropertyChanged(nameof(EscapeExitsFullscreen));
         OnPropertyChanged(nameof(RememberWindowGeometry));
         OnPropertyChanged(nameof(ReduceMotion));
@@ -589,6 +781,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(OnlineArtworkEnabled));
         OnPropertyChanged(nameof(CacheOnlineArtwork));
         OnPropertyChanged(nameof(OnlineArtworkStatus));
+        OnPropertyChanged(nameof(VideoDecoding));
         OnPropertyChanged(nameof(ResumePlayback));
         OnPropertyChanged(nameof(SeekStepSeconds));
         OnPropertyChanged(nameof(SeekBackToolTip));
@@ -596,38 +789,12 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(RememberVolume));
         OnPropertyChanged(nameof(DoubleClickFullscreen));
         UpdateCinemaSidebarState();
+        _ = RemoveExpiredTmdbDataAsync();
 
         StatusText = "Player shell ready. Waiting for the native video surface.";
+        await LoadStreamingServicesAsync();
         await ScanDiscsAsync();
         _discWatchTask = WatchOpticalDiscsAsync(_discWatchCancellation.Token);
-    }
-
-    public async Task AttachVideoAsync(nint handle)
-    {
-        try
-        {
-            StatusText = "Checking the libmpv backend...";
-            var backend = await _playback.ProbeAsync();
-            BackendText = backend.Description;
-
-            if (!backend.IsAvailable)
-            {
-                StatusText = "libmpv-2.dll is missing. Copy it into the native folder, rebuild, and relaunch.";
-                await _logger.WarningAsync(backend.Error ?? StatusText);
-                return;
-            }
-
-            await _playback.InitializeAsync(handle);
-            await _playback.SetVolumeAsync(Volume);
-            BackendText = _playback.BackendDescription;
-            StatusText = "libmpv connected. Open a local video to test the foundation build.";
-        }
-        catch (Exception ex)
-        {
-            BackendText = "libmpv unavailable";
-            StatusText = ex.Message;
-            await _logger.ErrorAsync("Could not attach libmpv to the WPF video surface.", ex);
-        }
     }
 
     public void CaptureWindowState(double width, double height, double left, double top, bool isMaximized)
@@ -645,6 +812,9 @@ public sealed class MainViewModel : ObservableObject
     {
         if (_shutdown) return;
         _shutdown = true;
+        ClearPendingFileCompletion();
+        _playbackIntent?.Cancel();
+        _playbackIntent?.Dispose();
 
         // Detach before disposal so the polling thread can never block waiting
         // for the WPF dispatcher while the UI thread is shutting down.
@@ -665,7 +835,7 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
-        await PersistResumeCheckpointAsync(force: true).ConfigureAwait(false);
+        await PersistResumeCheckpointAsync(_resumeOwner, _playback.Snapshot, force: true).ConfigureAwait(false);
         if (_settings.RememberVolume)
             _settings.Volume = Volume;
         await PersistSettingsAsync().ConfigureAwait(false);
@@ -683,40 +853,161 @@ public sealed class MainViewModel : ObservableObject
 
     public async Task OpenPathAsync(string path)
     {
+        var intent = BeginIntent(replacing: true);
         try
         {
             CancelBluRayTitleDiscovery();
+            HideProviderNotice();
             _activeDisc = null;
             IsBluRayPanelOpen = false;
             BluRayTitles.Clear();
             SelectedBluRayTitle = null;
             BluRayTitleSummary = "Select a Blu-ray or DVD to discover titles, episodes, playlists, and extras.";
             _settings.LastOpenDirectory = Path.GetDirectoryName(path);
-            _activeResumePath = Path.GetFullPath(path);
-            _lastResumePersistUtc = DateTimeOffset.MinValue;
+            var resumePath = Path.GetFullPath(path);
             StatusText = $"Opening {Path.GetFileName(path)}...";
-            await _playback.OpenFileAsync(path);
-            StatusText = "Playback active. Reading tracks, subtitles, and chapters...";
-            await RefreshMediaNavigationWithRetryAsync(10, 300);
-            var resumedAt = await TryResumeFileAsync(_activeResumePath);
-            StatusText = resumedAt is double seconds
-                ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
-                : "Playback active. Tracks, subtitles, and chapters are ready.";
+            await _playback.OpenFileAsync(path, intent);
+            if (intent.IsCancellationRequested) return;
+            BindOutcome(null);
+            await RefreshMediaNavigationWithRetryAsync(10, 300, intent);
+            if (intent.IsCancellationRequested) return;
+            var snapshot = _playback.Snapshot;
+            if (snapshot.State == PlaybackState.Loading && _presentedRequest == snapshot.RequestId)
+            {
+                _pendingFileResumePath = resumePath;
+                _pendingFileRequestId = snapshot.RequestId;
+                _pendingFileIntent = intent;
+                return;
+            }
+            if (PresentTerminal(snapshot)) return;
+            await CompleteFileOpenAsync(resumePath, snapshot.RequestId, intent);
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = "File open cancelled.";
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, ex.Message);
             await _logger.ErrorAsync($"Could not open media: {path}", ex);
         }
     }
 
+    /// <summary>Asks for a stream address; returns null when the user cancels.</summary>
+    internal Func<Uri?> NetworkAddressPrompt { get; set; } = OpenNetworkStreamWindow.Prompt;
 
-    private async Task ToggleTracksAsync()
+    private async Task OpenNetworkStreamAsync()
+    {
+        if (NetworkAddressPrompt() is { } address) await OpenNetworkAsync(address);
+    }
+
+    public async Task OpenNetworkAsync(Uri address)
+    {
+        var intent = BeginIntent(replacing: true);
+        try
+        {
+            CancelBluRayTitleDiscovery();
+            HideProviderNotice();
+            _activeDisc = null;
+            IsBluRayPanelOpen = false;
+            BluRayTitles.Clear();
+            SelectedBluRayTitle = null;
+            BluRayTitleSummary = "Select a Blu-ray or DVD to discover titles, episodes, playlists, and extras.";
+            _networkActivity = null;
+            StatusText = $"Connecting to {address.Host}...";
+            await _playback.OpenNetworkAsync(address, intent);
+            if (intent.IsCancellationRequested) return;
+            // No resume owner: positions of network streams are never saved. Loading continues in the
+            // background, so Stop and another open stay available.
+            BindOutcome(null);
+            PresentNetworkActivity(_playback.Snapshot);
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Stream open cancelled.";
+        }
+        catch (Exception ex)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, NetworkMediaUrl.Redact(ex.Message));
+            await _logger.ErrorAsync($"Could not open {NetworkMediaUrl.SourceLabel(address.OriginalString)}", ex);
+        }
+    }
+
+    // Reports loading, buffering, playing and the outcome of a stream once per change, so that other
+    // status messages stay readable in between.
+    private void PresentNetworkActivity(PlaybackSnapshot snapshot)
+    {
+        if (snapshot.Network is not { } stream || _presentedRequest != snapshot.RequestId)
+        {
+            _networkActivity = null;
+            return;
+        }
+
+        var activity = snapshot.State switch
+        {
+            PlaybackState.Loading => $"Connecting to {snapshot.Title}...",
+            PlaybackState.Playing when stream.IsBuffering => "Buffering...",
+            PlaybackState.Playing => "Stream playing.",
+            PlaybackState.Paused => "Stream paused.",
+            _ => null
+        };
+        if (activity is null)
+        {
+            _networkActivity = null;
+            PresentTerminal(snapshot);
+        }
+        else if (activity != _networkActivity)
+        {
+            _networkActivity = activity;
+            StatusText = activity;
+        }
+    }
+
+    private async Task CompleteFileOpenAsync(string resumePath, long requestId, CancellationToken intent)
+    {
+        try
+        {
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId) return;
+            await RefreshMediaNavigationAsync();
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
+            var resumedAt = await TryResumeFileAsync(resumePath, intent);
+            if (_shutdown || intent.IsCancellationRequested || _presentedRequest != requestId || PresentTerminal(_playback.Snapshot)) return;
+            // A poll can still belong to the departing file while OpenFileAsync waits.
+            // Enable checkpoints only after the owning open has consumed its saved position.
+            _resumeOwner = new ResumeOwner(resumePath, requestId);
+            _lastResumePersistUtc = DateTimeOffset.MinValue;
+            StatusText = resumedAt is double seconds
+                ? $"Playback resumed at {FormatTime(TimeSpan.FromSeconds(seconds))}. Tracks, subtitles, and chapters are ready."
+                : "Playback active. Tracks, subtitles, and chapters are ready.";
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_shutdown && !intent.IsCancellationRequested && _presentedRequest == requestId)
+                StatusText = "File open cancelled.";
+        }
+        catch (Exception ex)
+        {
+            if (!_shutdown && !intent.IsCancellationRequested && _presentedRequest == requestId)
+                ReportProblem(ex.Message);
+            await _logger.ErrorAsync($"Could not complete media open: {resumePath}", ex);
+        }
+    }
+
+
+    private void ToggleTracks()
     {
         IsSettingsPanelOpen = false;
         IsTracksPanelOpen = !IsTracksPanelOpen;
-        if (!IsTracksPanelOpen) return;
+        // Not awaited: a second press must close the panel while its contents are still loading.
+        if (IsTracksPanelOpen) _ = RefreshOpenedTracksAsync();
+    }
 
+    private async Task RefreshOpenedTracksAsync()
+    {
         // The native video host and libmpv can finish restoring asynchronously after
         // fullscreen. Refresh until the complete navigation snapshot is available.
         await Task.Delay(75);
@@ -734,7 +1025,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -749,13 +1040,19 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
     public async Task SelectChapterAsync(MediaChapter? chapter)
     {
         if (chapter is null) return;
+        if (!CanSeek)
+        {
+            StatusText = "This stream does not support seeking.";
+            return;
+        }
+
         try
         {
             await _playback.SelectChapterAsync(chapter.Index);
@@ -765,21 +1062,166 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
+    }
+
+    /// <summary>The timeline handle was pressed. Playback no longer moves it until it is released.</summary>
+    public void BeginHandleDrag()
+    {
+        IsScrubbing = true;
+        _handleMoved = false;
+    }
+
+    /// <summary>
+    /// The timeline handle was released. A press without movement is not a seek: there is nothing to
+    /// arrive at, so a network stream could never confirm it.
+    /// </summary>
+    public Task CompleteHandleDragAsync()
+    {
+        IsScrubbing = false;
+        return _handleMoved ? CommitSeekAsync(ScrubPosition) : Task.CompletedTask;
     }
 
     public async Task CommitSeekAsync(double seconds)
     {
+        if (!CanSeek)
+        {
+            ScrubPosition = 0;
+            return;
+        }
+
         try
         {
+            var before = _playback.Snapshot;
             await _playback.SeekAbsoluteAsync(seconds);
-            StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(seconds))}.";
+            if (before.Network is not null)
+            {
+                var target = before.Duration > TimeSpan.Zero
+                    ? Math.Clamp(seconds, 0, before.Duration.TotalSeconds)
+                    : Math.Max(0, seconds);
+                ConfirmNetworkSeek(before, target);
+            }
+            else StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(seconds))}.";
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
+    }
+
+    // The engine accepts seeks that a server then does not deliver. Success is reported only when
+    // playback shows actual seek movement onto the target, not ordinary linear progression. Runs
+    // detached so that further seeks and Stop stay available.
+    private async void ConfirmNetworkSeek(PlaybackSnapshot before, double target)
+    {
+        var seek = ++_networkSeek;
+        var confirmation = new NetworkSeekConfirmation(before, target);
+        StatusText = $"Seeking to {FormatTime(TimeSpan.FromSeconds(target))}...";
+        var lastTick = Stopwatch.GetTimestamp();
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            await Task.Delay(250);
+            var tick = Stopwatch.GetTimestamp();
+            var dt = Stopwatch.GetElapsedTime(lastTick, tick).TotalSeconds;
+            lastTick = tick;
+            var now = _playback.Snapshot;
+            if (_shutdown || seek != _networkSeek || now.RequestId != before.RequestId ||
+                now.Network?.Entry != before.Network?.Entry || now.State is not (PlaybackState.Playing or PlaybackState.Paused)) return;
+            if (confirmation.Observe(now, dt))
+            {
+                StatusText = $"Seeked to {FormatTime(TimeSpan.FromSeconds(target))}.";
+                return;
+            }
+        }
+
+        StatusText = confirmation.ReachedWithoutJump
+            ? $"Seek to {FormatTime(TimeSpan.FromSeconds(target))} could not be confirmed."
+            : "The stream did not reach the requested position.";
+    }
+
+    /// <summary>
+    /// Evaluates settled playback samples after a network seek to distinguish genuine seek movement
+    /// from normal linear playback across pause states, buffering, and playback speeds.
+    /// </summary>
+    internal sealed class NetworkSeekConfirmation
+    {
+        private const double ArrivalToleranceSeconds = 2.0;
+        private const double MinForwardJumpSeconds = 1.0;
+        private const double MinBackwardJumpSeconds = 0.75;
+        private const double MaxJumpThresholdSeconds = 2.0;
+
+        private readonly double _target;
+        private readonly double _delta;
+        private double _settledPosition;
+        private bool _wasPlayingSettled;
+
+        public NetworkSeekConfirmation(PlaybackSnapshot before, double target)
+        {
+            _target = target;
+            _settledPosition = before.Position.TotalSeconds;
+            _delta = target - _settledPosition;
+            _wasPlayingSettled = IsPlayingSettled(before);
+        }
+
+        /// <summary>True when playback reached the target window without confirmed seek movement.</summary>
+        public bool ReachedWithoutJump { get; private set; }
+
+        public bool Observe(PlaybackSnapshot now, double elapsedSinceLastSampleSeconds)
+        {
+            if (now.Network is { IsSeeking: true } or { IsBuffering: true })
+            {
+                _wasPlayingSettled = false;
+                return false;
+            }
+
+            var position = now.Position.TotalSeconds;
+            var dt = Math.Max(0, elapsedSinceLastSampleSeconds);
+            var speed = EffectiveSpeed(now.Network?.PlaybackSpeed);
+            var playingNow = now.State == PlaybackState.Playing;
+            var expectedAdvance = _wasPlayingSettled && playingNow ? speed * dt : 0;
+
+            var inArrivalWindow = position >= _target - ArrivalToleranceSeconds &&
+                position <= _target + ArrivalToleranceSeconds + (playingNow ? speed * Math.Max(dt, 0.25) : 0);
+
+            if (inArrivalWindow)
+            {
+                if (HasConfirmedJump(position, expectedAdvance))
+                    return true;
+                ReachedWithoutJump = true;
+            }
+
+            _settledPosition = position;
+            _wasPlayingSettled = playingNow;
+            return false;
+        }
+
+        private bool HasConfirmedJump(double position, double expectedAdvance)
+        {
+            var absDelta = Math.Abs(_delta);
+            if (_delta > 0)
+            {
+                var threshold = Math.Clamp(absDelta * 0.5, MinForwardJumpSeconds, MaxJumpThresholdSeconds);
+                var excessForward = (position - _settledPosition) - expectedAdvance;
+                return excessForward >= threshold;
+            }
+
+            if (_delta < 0)
+            {
+                var threshold = Math.Clamp(absDelta * 0.5, MinBackwardJumpSeconds, MaxJumpThresholdSeconds);
+                var excessBackward = (_settledPosition + expectedAdvance) - position;
+                return position < _settledPosition - 0.25 && excessBackward >= threshold;
+            }
+
+            return false;
+        }
+
+        private static bool IsPlayingSettled(PlaybackSnapshot snapshot) =>
+            snapshot.State == PlaybackState.Playing &&
+            snapshot.Network is not ({ IsSeeking: true } or { IsBuffering: true });
+
+        private static double EffectiveSpeed(double? speed) =>
+            speed is double value && double.IsFinite(value) && value > 0 ? value : 1.0;
     }
 
     private async Task<bool> RefreshMediaNavigationAsync()
@@ -839,21 +1281,21 @@ public sealed class MainViewModel : ObservableObject
         return tracks.Count > 0 || chapters.Count > 0;
     }
 
-    private async Task<bool> RefreshMediaNavigationWithRetryAsync(int attempts = 120, int delayMilliseconds = 500)
+    private async Task<bool> RefreshMediaNavigationWithRetryAsync(int attempts = 120, int delayMilliseconds = 500, CancellationToken intent = default)
     {
         var generation = _mediaGeneration;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
-            if (_shutdown || generation != _mediaGeneration) return false;
+            if (_shutdown || intent.IsCancellationRequested || generation != _mediaGeneration) return false;
             if (_playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped) return false;
             if (_playback.Snapshot.State == PlaybackState.Loading)
             {
-                await Task.Delay(delayMilliseconds);
+                await Task.Delay(delayMilliseconds, intent);
                 continue;
             }
 
             if (await RefreshMediaNavigationAsync()) return true;
-            await Task.Delay(delayMilliseconds);
+            await Task.Delay(delayMilliseconds, intent);
         }
         return false;
     }
@@ -871,7 +1313,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -905,59 +1347,60 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
     private async Task PlayDiscAsync(DiscSource? disc)
     {
         if (disc is null) return;
+        var intent = BeginIntent(replacing: true);
         try
         {
             CancelBluRayTitleDiscovery();
             _activeDisc = disc;
-            _activeResumePath = null;
             StatusText = $"Opening {disc.KindLabel} from {disc.DriveRoot}...";
             IsTracksPanelOpen = false;
             IsBluRayPanelOpen = false;
 
             if (disc.Kind == DiscKind.BluRay)
             {
-                if (!EnsureAacsConfigurationReady())
-                    return;
-                await _playback.OpenBluRayAsync(disc);
+                await EvaluateBluRayProtectionAsync(disc, intent: intent);
+                if (intent.IsCancellationRequested) return;
+                await _playback.OpenBluRayAsync(disc, intent);
+                if (intent.IsCancellationRequested) return;
                 StatusText = "Blu-ray main feature is loading...";
             }
             else if (disc.Kind == DiscKind.Dvd)
             {
-                await _playback.OpenDvdAsync(disc);
+                HideProviderNotice();
+                await _playback.OpenDvdAsync(disc, intent);
+                if (intent.IsCancellationRequested) return;
                 StatusText = "DVD longest title is loading...";
             }
             else
             {
-                StatusText = "This optical-disc type is not yet playable.";
+                RestoreAfterRefusal(intent);
+                ReportProblem("This optical-disc type is not yet playable.");
                 return;
             }
 
-            var navigationReady = await RefreshMediaNavigationWithRetryAsync();
-            if (_playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped)
-            {
-                StatusText = disc.Kind == DiscKind.BluRay
-                    ? FormatBluRayFailure(_playback.LastPlaybackError)
-                    : FormatDvdFailure(_playback.LastPlaybackError);
-            }
-            else
-            {
-                StatusText = navigationReady
+            BindOutcome(disc.Kind);
+            var navigationReady = await RefreshMediaNavigationWithRetryAsync(intent: intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
+            StatusText = navigationReady
                     ? $"{disc.KindLabel} playback active. Audio, subtitles, and chapters are ready in Tracks."
                     : $"{disc.KindLabel} playback active. Media details are still loading. Open Tracks & chapters to refresh if they do not appear.";
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Disc open cancelled.";
         }
         catch (Exception ex)
         {
-            StatusText = disc.Kind == DiscKind.BluRay
-                ? "Blu-ray could not be opened. The disc may require AACS keys or unsupported protection."
-                : "DVD could not be opened. Check libdvdcss availability and the playback log.";
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, $"{disc.KindLabel} could not be opened. Open the Parallax Studio log for details.");
             await _logger.ErrorAsync($"Could not open {disc.KindLabel} from {disc.DriveRoot}", ex);
         }
     }
@@ -973,17 +1416,22 @@ public sealed class MainViewModel : ObservableObject
             string.Equals(GetDiscIdentity(_activeDisc), GetDiscIdentity(disc), StringComparison.Ordinal);
 
         _activeDisc = disc;
+        var cachedBrowser = sameDisc && BluRayTitles.Count > 0;
+
+        // Provider capability is re-evaluated on every browse, including a cached reopen (PX-B03).
+        // The cached reopen reuses the disc's earlier classification, so it never touches the drive.
+        if (disc.Kind == DiscKind.BluRay)
+            await EvaluateBluRayProtectionAsync(disc, reuseClassification: cachedBrowser);
+        else
+            HideProviderNotice();
 
         // Reopening a completed browser is instant and never touches the physical drive.
-        if (sameDisc && BluRayTitles.Count > 0)
+        if (cachedBrowser)
         {
             StatusText = $"Using cached title metadata for {CleanDiscDisplayName(disc)}.";
             await RefreshBluRayTitlesAsync(cancellationToken: CancellationToken.None);
             return;
         }
-
-        if (disc.Kind == DiscKind.BluRay && !EnsureAacsConfigurationReady())
-            return;
 
         var discPlaybackActive = (_playback.Snapshot.Source?.StartsWith("Blu-ray disc", StringComparison.OrdinalIgnoreCase) == true ||
                                   _playback.Snapshot.Source?.StartsWith("DVD disc", StringComparison.OrdinalIgnoreCase) == true) &&
@@ -992,8 +1440,10 @@ public sealed class MainViewModel : ObservableObject
         if (discPlaybackActive)
         {
             StatusText = "Stopping disc playback before title discovery to prevent optical-drive contention...";
-            await _playback.StopAsync();
+            var stopping = BeginIntent();
+            await _playback.StopAsync(stopping);
             await Task.Delay(500);
+            if (stopping.IsCancellationRequested) return;
         }
 
         CancelBluRayTitleDiscovery();
@@ -1022,7 +1472,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = $"{disc.KindLabel} titles could not be read. Check the playback log for details.";
+            ReportProblem($"{disc.KindLabel} titles could not be read. Check the playback log for details.");
             BluRayTitleSummary = "Title discovery failed. The playback log contains the discovery details.";
             await _logger.ErrorAsync($"Could not browse {disc.KindLabel} titles from {disc.DriveRoot}", ex);
         }
@@ -1048,46 +1498,54 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        var disc = _activeDisc;
+        var intent = BeginIntent(replacing: true);
         CancelBluRayTitleDiscovery();
 
         try
         {
             SelectedBluRayTitle = title;
-            _activeResumePath = null;
-            if (_activeDisc.Kind == DiscKind.Dvd)
+            if (disc.Kind == DiscKind.Dvd)
             {
                 _lastDvdReconciliationUiSource = string.Empty;
                 _dvdReconciliationUiRefreshPending = false;
             }
-            StatusText = $"Switching to {_activeDisc.KindLabel} title {title.DisplayNumber}...";
+            StatusText = $"Switching to {disc.KindLabel} title {title.DisplayNumber}...";
             BluRayTitleSummary = $"Loading Title {title.DisplayNumber} — {title.DurationText}. Track and chapter metadata will refresh automatically.";
 
-            if (_activeDisc.Kind == DiscKind.BluRay)
-                await _playback.OpenBluRayTitleAsync(_activeDisc, title.Index);
-            else if (_activeDisc.Kind == DiscKind.Dvd)
-                await _playback.OpenDvdTitleAsync(_activeDisc, title.Index);
+            if (disc.Kind == DiscKind.BluRay)
+                await _playback.OpenBluRayTitleAsync(disc, title.Index, intent);
+            else if (disc.Kind == DiscKind.Dvd)
+                await _playback.OpenDvdTitleAsync(disc, title.Index, intent);
             else
                 throw new InvalidOperationException("This optical-disc type does not support direct title playback.");
 
-            await RefreshMediaNavigationWithRetryAsync();
-            await RefreshBluRayTitlesWithRetryAsync(title.Index); // uses the per-disc cache; no physical rescan
+            if (intent.IsCancellationRequested) return;
+            BindOutcome(disc.Kind);
+            await RefreshMediaNavigationWithRetryAsync(intent: intent);
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
+            await RefreshBluRayTitlesWithRetryAsync(title.Index, intent); // uses the per-disc cache; no physical rescan
+            if (intent.IsCancellationRequested || PresentTerminal(_playback.Snapshot)) return;
             var activeTitle = BluRayTitles.FirstOrDefault(item => item.IsActive);
-            if (_activeDisc.Kind == DiscKind.Dvd && activeTitle is not null)
+            if (disc.Kind == DiscKind.Dvd && activeTitle is not null)
                 SelectedBluRayTitle = activeTitle;
 
-            StatusText = _playback.Snapshot.State is PlaybackState.Faulted or PlaybackState.Stopped
-                ? _activeDisc.Kind == DiscKind.BluRay
-                    ? FormatBluRayFailure(_playback.LastPlaybackError)
-                    : FormatDvdFailure(_playback.LastPlaybackError)
-                : _activeDisc.Kind == DiscKind.Dvd && activeTitle is not null && activeTitle.Index != title.Index
+            StatusText = disc.Kind == DiscKind.Dvd && activeTitle is not null && activeTitle.Index != title.Index
                     ? $"DVD playback matched the loaded program to title {activeTitle.DisplayNumber} at {activeTitle.DurationText} using runtime and chapter data."
-                    : $"{_activeDisc.KindLabel} title {(activeTitle?.DisplayNumber ?? title.DisplayNumber)} is playing. Tracks, subtitles, chapters, duration, and timeline were refreshed.";
+                    : $"{disc.KindLabel} title {(activeTitle?.DisplayNumber ?? title.DisplayNumber)} is playing. Tracks, subtitles, chapters, duration, and timeline were refreshed.";
+        }
+        catch (OperationCanceledException)
+        {
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Title open cancelled.";
         }
         catch (OpticalTitleUnavailableException ex)
         {
+            RestoreAfterRefusal(intent);
+            if (intent.IsCancellationRequested) return;
             // An explained refusal (for example an ambiguous DVD title map), not a playback
             // failure: show the reason, keep current playback, and log it once per message.
-            StatusText = $"{_activeDisc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}";
+            ReportProblem($"{disc.KindLabel} title {title.DisplayNumber} was not started. {ex.Message}");
             BluRayTitleSummary = StatusText;
             if (!string.Equals(_lastTitleUnavailableMessage, ex.Message, StringComparison.Ordinal))
             {
@@ -1097,46 +1555,204 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = $"{_activeDisc.KindLabel} title {title.DisplayNumber} could not be opened.";
+            RestoreAfterRefusal(intent);
+            if (!intent.IsCancellationRequested) ReportOpenProblem(ex, $"{disc.KindLabel} title {title.DisplayNumber} could not be opened.");
             await _logger.ErrorAsync(StatusText, ex);
         }
     }
 
-    private bool EnsureAacsConfigurationReady()
+    public const string MakeMkvWebsiteUrl = "https://www.makemkv.com/";
+    private const string ProviderNoticeTitleText = "Blu-ray playback may be limited";
+    private const string ProviderNoticeAvailability = "Protected Blu-ray discs may not play. Unprotected Blu-rays and other supported media remain available.";
+
+    public string ProviderNoticeTitle => ProviderNoticeTitleText;
+    public string MakeMkvWebsite => MakeMkvWebsiteUrl;
+
+    public bool IsProviderNoticeVisible
     {
-        if (_playback.IsMakeMkvLibMmbdAvailable())
+        get => _isProviderNoticeVisible;
+        private set
         {
-            StatusText = $"Protected Blu-ray provider ready: {_playback.DiscDecryptionProvider}.";
-            return true;
+            if (SetProperty(ref _isProviderNoticeVisible, value)) OnPropertyChanged(nameof(HasNotice));
         }
-
-        var keyDb = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "aacs",
-            "KEYDB.cfg");
-
-        string? message = null;
-        if (!File.Exists(keyDb))
-        {
-            message = $"KEYDB.cfg was not found.\n\nExpected location:\n{keyDb}\n\nAdd valid AACS configuration for a Blu-ray you own, then try again.";
-            StatusText = $"Protected Blu-ray requires AACS configuration. KEYDB.cfg was not found at {keyDb}.";
-        }
-        else if (new FileInfo(keyDb).Length == 0)
-        {
-            message = $"KEYDB.cfg was found, but it is empty.\n\nLocation:\n{keyDb}\n\nAdd valid AACS configuration for a Blu-ray you own, then try again.";
-            StatusText = "KEYDB.cfg was found, but it is empty. This protected Blu-ray needs matching AACS configuration.";
-        }
-
-        if (message is null)
-            return true;
-
-        MessageBox.Show(
-            message,
-            "Protected Blu-ray cannot be opened",
-            MessageBoxButton.OK,
-            MessageBoxImage.Warning);
-        return false;
     }
+
+    public string ProviderNoticeMessage
+    {
+        get => _providerNoticeMessage;
+        private set => SetProperty(ref _providerNoticeMessage, value);
+    }
+
+    public string ProviderNoticeDetail
+    {
+        get => _providerNoticeDetail;
+        private set => SetProperty(ref _providerNoticeDetail, value);
+    }
+
+    /// <summary>Number of times the notice has been raised in this session (test seam).</summary>
+    internal int ProviderNoticeShowCount { get; private set; }
+
+    /// <summary>Opens a URL in the user's browser. Only ever invoked from an explicit click.</summary>
+    internal Action<Uri> ExternalLinkLauncher { get; set; } =
+        uri => Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+
+    /// <summary>
+    /// Decides, without blocking, whether a Blu-ray attempt needs the protected-disc notice.
+    /// Playback and title browsing are always attempted afterwards: KEYDB.cfg and LibMMBD are
+    /// optional, unprotected discs need neither, and failures are reported by normal playback
+    /// error handling. The notice is raised at most once per physical disc per session.
+    /// </summary>
+    private async Task EvaluateBluRayProtectionAsync(DiscSource disc, bool reuseClassification = false, CancellationToken intent = default)
+    {
+        BluRayProtectionReport protection;
+        LibMmbdProviderReport provider;
+        var discKey = GetDiscIdentity(disc);
+        _providerAttempt = null;
+        try
+        {
+            // A cached title-browser reopen must not touch the drive: it reuses this disc's earlier
+            // classification. Provider capability is always re-inspected (static file checks only).
+            protection = reuseClassification && _lastBluRayProtection.TryGetValue(discKey, out var cached)
+                ? cached
+                : _bluRayProtection.ClassifyDisc(disc);
+            _lastBluRayProtection[discKey] = protection;
+            provider = _bluRayProtection.InspectProvider();
+        }
+        catch (Exception ex)
+        {
+            HideProviderNotice();
+            await _logger.WarningAsync($"Blu-ray protection check failed; continuing without it: {ex.Message}");
+            return;
+        }
+
+        await _logger.InfoAsync($"Blu-ray protection: {protection.Protection} ({protection.Reason}). Provider: {provider.State}: {provider.Summary}.");
+
+        if (intent.IsCancellationRequested) return;
+        var key = protection.DiscIdentityKey ?? discKey;
+        var detail = protection.Protection == BluRayProtection.Protected
+            ? "This disc has an AACS directory, so it is likely protected."
+            : $"This disc's protection could not be determined ({protection.Reason}).";
+
+        if (provider.IsStaged)
+        {
+            // Staged is static evidence. It avoids a warning in advance, but only the runtime
+            // observation can show whether this disc plays (see ApplyBluRayRuntime).
+            HideProviderNotice();
+            if (protection.Protection != BluRayProtection.Unprotected)
+            {
+                _providerAttempt = new(
+                    key,
+                    provider.StagedDiffersFromInstalled
+                        ? $"{detail} The provider beside Parallax Studio differs from the installed MakeMKV version. This is diagnostic information, not a confirmed cause."
+                        : detail,
+                    "A LibMMBD provider is present beside Parallax Studio, but the disc did not load.");
+                StatusText = "Blu-ray provider found beside Parallax Studio. Opening disc...";
+            }
+            return;
+        }
+
+        if (protection.Protection == BluRayProtection.Unprotected)
+        {
+            HideProviderNotice();
+            return;
+        }
+
+        var message = provider.State switch
+        {
+            LibMmbdProviderState.PresentButUnusable =>
+                $"A LibMMBD provider was found but cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}). {ProviderNoticeAvailability}",
+            LibMmbdProviderState.StaticallyCompatible =>
+                // Not beside the application is not a verdict: libbluray may find an installed provider by itself.
+                $"A MakeMKV LibMMBD provider is installed. Whether this disc can use it is not confirmed yet. {ProviderNoticeAvailability}",
+            _ => $"A compatible LibMMBD provider was not detected. {ProviderNoticeAvailability}"
+        };
+        RaiseOrUpdateProviderNotice(key, message, $"{detail} This notice closes by itself once playback is confirmed.");
+        _providerAttempt = new(key, detail, provider.State switch
+        {
+            LibMmbdProviderState.PresentButUnusable =>
+                $"The LibMMBD provider that was found cannot be used ({provider.Problems.FirstOrDefault() ?? "static checks failed"}).",
+            LibMmbdProviderState.StaticallyCompatible =>
+                "A MakeMKV LibMMBD provider is installed, but this attempt did not succeed.",
+            _ => "No compatible LibMMBD provider was detected."
+        });
+    }
+
+    private void RaiseOrUpdateProviderNotice(string key, string message, string detail)
+    {
+        if (!_providerNoticeDiscs.Add(key))
+        {
+            // Already raised for this disc in this session (title changes, browser reopen, replay):
+            // never raise it again, but keep a still-visible notice truthful when the provider
+            // state has changed since it appeared (PX-B03). A dismissed notice stays dismissed.
+            if (IsProviderNoticeVisible && string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
+            {
+                ProviderNoticeMessage = message;
+                ProviderNoticeDetail = detail;
+            }
+            else if (!string.Equals(_providerNoticeDiscKey, key, StringComparison.Ordinal))
+            {
+                HideProviderNotice();
+            }
+            return;
+        }
+
+        ProviderNoticeMessage = message;
+        ProviderNoticeDetail = detail;
+        _providerNoticeDiscKey = key;
+        ProviderNoticeShowCount++;
+        IsProviderNoticeVisible = true;
+    }
+
+    /// <summary>
+    /// Applies runtime evidence to the notice. Only the newest observation counts, so an event
+    /// queued by an earlier load cannot act, and it must name the same disc as the notice.
+    /// Anything less than confirmed playback leaves the notice as it is. The confirmation holds
+    /// for this disc in this session and is never saved.
+    /// </summary>
+    private void ApplyBluRayRuntime()
+    {
+        var observed = _playback.Snapshot.BluRayRuntime;
+        if (observed.DiscKey is null) return;
+
+        if (observed.State == BluRayRuntimeState.PlaybackConfirmed)
+        {
+            // The disc played, so a later title that fails to open is not a provider question.
+            if (string.Equals(_providerAttempt?.DiscKey, observed.DiscKey, StringComparison.Ordinal))
+                _providerAttempt = null;
+            if (!IsProviderNoticeVisible || !string.Equals(_providerNoticeDiscKey, observed.DiscKey, StringComparison.Ordinal)) return;
+            HideProviderNotice();
+            _ = _logger.InfoAsync("Blu-ray notice cleared: playback with an identified provider was confirmed for this disc in this session.");
+        }
+        else if (observed.State == BluRayRuntimeState.ProviderLoaded)
+        {
+            // Only an open notice is updated; a loaded provider never raises one.
+            if (IsProviderNoticeVisible && string.Equals(_providerNoticeDiscKey, observed.DiscKey, StringComparison.Ordinal))
+                ProviderNoticeMessage = "A LibMMBD provider is loaded for this disc. Clean playback is not confirmed yet.";
+        }
+        else if (observed.State == BluRayRuntimeState.LoadFailed &&
+                 _providerAttempt is { } attempt &&
+                 string.Equals(attempt.DiscKey, observed.DiscKey, StringComparison.Ordinal))
+        {
+            // Raises the first notice for a staged provider, updates an open one, and leaves a
+            // dismissed one dismissed.
+            _providerAttempt = null;
+            RaiseOrUpdateProviderNotice(
+                attempt.DiscKey,
+                $"This Blu-ray could not be opened. {attempt.FailureContext} Unprotected Blu-rays and other supported media remain available.",
+                attempt.Detail);
+        }
+    }
+
+    private sealed record ProviderAttempt(string DiscKey, string Detail, string FailureContext);
+
+    private void HideProviderNotice()
+    {
+        _providerAttempt = null;
+        _providerNoticeDiscKey = null;
+        IsProviderNoticeVisible = false;
+    }
+
+    private void OpenMakeMkvWebsite() => ExternalLinkLauncher(new Uri(MakeMkvWebsiteUrl));
 
     private static string FormatBluRayFailure(string? error)
     {
@@ -1153,13 +1769,13 @@ public sealed class MainViewModel : ObservableObject
         return $"Blu-ray loading failed: {error}";
     }
 
-    private static string FormatDvdFailure(string? error)
+    internal static string FormatDvdFailure(string? error)
     {
         if (string.IsNullOrWhiteSpace(error))
             return "DVD loading failed. Open the Parallax Studio log for details.";
         if (error.Contains("css", StringComparison.OrdinalIgnoreCase) ||
             error.Contains("encrypted", StringComparison.OrdinalIgnoreCase))
-            return "Protected DVD could not be opened. Verify that libdvdcss-2.dll is present in the app output.";
+            return "This DVD appears to be protected and could not be opened. Playback of protected DVDs is not guaranteed. Open the Parallax Studio log for details.";
         if (error.Contains("region", StringComparison.OrdinalIgnoreCase))
             return "DVD loading failed because the drive or disc reported a region restriction.";
         return $"DVD loading failed: {error}";
@@ -1304,7 +1920,8 @@ public sealed class MainViewModel : ObservableObject
             var dispatcher = Application.Current?.Dispatcher;
             if (dispatcher is not null && !dispatcher.CheckAccess())
             {
-                await dispatcher.InvokeAsync(() => ApplyDiscSnapshot(discs, snapshotKey, isAutomatic));
+                // Shutdown waits for this on the UI thread, so cancelling must also withdraw what is queued there.
+                await dispatcher.InvokeAsync(() => ApplyDiscSnapshot(discs, snapshotKey, isAutomatic), DispatcherPriority.Normal, cancellationToken);
             }
             else
             {
@@ -1316,7 +1933,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (!isAutomatic) StatusText = "Optical-drive scan failed.";
+            if (!isAutomatic) ReportProblem("Optical-drive scan failed.");
             await _logger.ErrorAsync("Optical-drive scan failed.", ex, cancellationToken);
         }
         finally
@@ -1405,21 +2022,26 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
     private async Task StopAsync()
     {
+        var owner = _resumeOwner;
+        var snapshot = _playback.Snapshot;
+        var intent = BeginIntent();
+        _providerAttempt = null;
         try
         {
-            await PersistResumeCheckpointAsync(force: true);
-            await _playback.StopAsync();
-            StatusText = "Playback stopped.";
+            await PersistResumeCheckpointAsync(owner, snapshot, force: true);
+            if (intent.IsCancellationRequested) return;
+            await _playback.StopAsync(intent);
+            if (!intent.IsCancellationRequested) StatusText = "Playback stopped.";
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            if (!intent.IsCancellationRequested) ReportProblem(ex.Message);
         }
     }
 
@@ -1427,12 +2049,15 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
+            var before = _playback.Snapshot;
             await _playback.SeekRelativeAsync(seconds);
-            StatusText = $"Seeked {(seconds < 0 ? "back" : "forward")} {Math.Abs(seconds):0} seconds.";
+            if (before.Network is not null)
+                ConfirmNetworkSeek(before, Math.Clamp(before.Position.TotalSeconds + seconds, 0, before.Duration.TotalSeconds));
+            else StatusText = $"Seeked {(seconds < 0 ? "back" : "forward")} {Math.Abs(seconds):0} seconds.";
         }
         catch (Exception ex)
         {
-            StatusText = ex.Message;
+            ReportProblem(ex.Message);
         }
     }
 
@@ -1451,12 +2076,6 @@ public sealed class MainViewModel : ObservableObject
     private void ToggleSettingsPanel()
     {
         IsSettingsPanelOpen = !IsSettingsPanelOpen;
-        if (IsSettingsPanelOpen)
-        {
-            IsTracksPanelOpen = false;
-            if (IsBluRayPanelOpen && IsBluRayTitleDiscoveryBusy) CancelBluRayTitleDiscovery();
-            IsBluRayPanelOpen = false;
-        }
     }
 
     private void ToggleSidebarVisibility()
@@ -1468,12 +2087,8 @@ public sealed class MainViewModel : ObservableObject
 
     private void ToggleFullscreen()
     {
-        IsSettingsPanelOpen = false;
-        IsTracksPanelOpen = false;
-        if (IsBluRayPanelOpen && IsBluRayTitleDiscoveryBusy) CancelBluRayTitleDiscovery();
-        IsBluRayPanelOpen = false;
-        IsFullscreen = !IsFullscreen;
-        ToggleFullscreenRequested?.Invoke(this, EventArgs.Empty);
+        CloseSideRegions(keepPinned: PresentationLayout == PresentationLayout.Immersive);
+        Presentation.ToggleFullscreen();
     }
 
     private void UpdateCinemaSidebarState()
@@ -1550,14 +2165,53 @@ public sealed class MainViewModel : ObservableObject
         void Apply()
         {
             var snapshot = e.Snapshot;
-            if (!string.Equals(snapshot.Source, _playback.Snapshot.Source, StringComparison.Ordinal)) return;
+            if (_shutdown || snapshot != _playback.Snapshot) return;
+            if (_suspendedResumeOwner is { } suspended && !StillPlaying(suspended, snapshot))
+                _suspendedResumeOwner = null;
+            if (_presentedRequest == snapshot.RequestId)
+            {
+                if (snapshot.State == PlaybackState.Faulted || snapshot.FailureDetail is not null)
+                {
+                    ClearPendingFileCompletion();
+                    PresentTerminal(snapshot);
+                }
+                else if (snapshot.State == PlaybackState.Stopped)
+                {
+                    ClearPendingFileCompletion();
+                    PresentTerminal(snapshot);
+                }
+                else if (_pendingFileRequestId == snapshot.RequestId &&
+                         _pendingFileResumePath is { } pendingResumePath &&
+                         snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+                {
+                    var pendingIntent = _pendingFileIntent;
+                    ClearPendingFileCompletion();
+                    if (!pendingIntent.IsCancellationRequested)
+                        _ = CompleteFileOpenAsync(pendingResumePath, snapshot.RequestId, pendingIntent);
+                }
+                else if (_currentPlaybackState == PlaybackState.Faulted && snapshot.State == PlaybackState.Playing)
+                {
+                    StatusText = "Playback active.";
+                }
+            }
+            PresentNetworkActivity(snapshot);
+            var networkEntry = snapshot.Network?.Entry ?? 0;
             if (snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused &&
                 (!string.Equals(_presentationSource, snapshot.Source, StringComparison.Ordinal) ||
+                 // Two streams from one server have the same source text.
+                 (networkEntry != 0 && networkEntry != _presentedNetworkEntry) ||
                  (snapshot.State == PlaybackState.Loading && _currentPlaybackState != PlaybackState.Loading)))
                 ResetMediaPresentation(snapshot.Source);
+            _presentedNetworkEntry = networkEntry;
             HasActiveMedia = snapshot.State is PlaybackState.Loading or PlaybackState.Playing or PlaybackState.Paused;
-            NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
-            SourceText = HasActiveMedia ? MediaPresentation.SourceSummary(snapshot.Source) : "Open a video to begin";
+            if (snapshot.DisplayAspect > 0) DisplayAspect = snapshot.DisplayAspect;
+            // Where no card can appear, the chance has passed. It must not appear later in the film.
+            if (snapshot.State == PlaybackState.Playing && !IsOverlayPresentation) Reveal.End();
+            if (!IsStreamingServiceActive || HasActiveMedia)
+            {
+                NowPlayingTitle = HasActiveMedia ? snapshot.Title : "Nothing playing";
+                SourceText = HasActiveMedia ? MediaPresentation.SourceSummary(snapshot.Source) : "Open a video to begin";
+            }
             var artworkSourceIsOptical = MediaPresentation.SourceKind(snapshot.Source) is "Blu-ray" or "DVD";
             var artworkIdentityChanged =
                 _artworkLookupGeneration != _mediaGeneration ||
@@ -1569,7 +2223,7 @@ public sealed class MainViewModel : ObservableObject
                  _artworkLookupDuration <= TimeSpan.Zero &&
                  snapshot.Duration > TimeSpan.Zero);
 
-            if (HasActiveMedia && artworkIdentityChanged)
+            if (HasActiveMedia && artworkIdentityChanged && snapshot.Network is null)
             {
                 // Optical metadata can refine the provisional disc label after load.
                 // Restart artwork once when the authoritative title changes.
@@ -1580,6 +2234,7 @@ public sealed class MainViewModel : ObservableObject
                     _artworkCancellation = new CancellationTokenSource();
                     Artwork = null;
                     NowPlayingOverview = string.Empty;
+                    ClearIdentity();
                     IsOverviewExpanded = false;
                 }
 
@@ -1604,11 +2259,14 @@ public sealed class MainViewModel : ObservableObject
                 MetadataStatus = "Open media to see its details.";
                 MediaDetailsText = MetadataStatus;
             }
+            ApplyBluRayRuntime();
             PositionText = FormatTime(snapshot.Position);
-            DurationText = FormatTime(snapshot.Duration);
+            var hasLength = snapshot.Network is null or { HasFixedDuration: true };
+            DurationText = hasLength ? FormatTime(snapshot.Duration) : "--:--";
             PositionSeconds = snapshot.Position.TotalSeconds;
             DurationSeconds = snapshot.Duration.TotalSeconds;
-            if (!IsScrubbing) ScrubPosition = snapshot.Position.TotalSeconds;
+            CanSeek = snapshot.Network is null or { CanSeek: true };
+            if (!IsScrubbing || !CanSeek) ScrubPosition = hasLength ? snapshot.Position.TotalSeconds : 0;
             IsMuted = snapshot.IsMuted;
             // Loading shows "Pause": the backend was left unpaused, so playback will begin
             // once the load completes and pausing is the action the button would take.
@@ -1648,18 +2306,20 @@ public sealed class MainViewModel : ObservableObject
                 _ = RefreshBluRayTitlesAsync(cancellationToken: CancellationToken.None);
             }
 
-            if (_activeResumePath is not null &&
-                snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+            if (_resumeOwner is { } owner && owner.RequestId == snapshot.RequestId)
             {
-                _ = PersistResumeCheckpointAsync(force: snapshot.State == PlaybackState.Paused);
-            }
-            else if (_activeResumePath is not null &&
-                     _settings.ResumePlayback &&
-                     snapshot.State == PlaybackState.Stopped &&
-                     snapshot.Duration > TimeSpan.Zero &&
-                     snapshot.Position >= snapshot.Duration - TimeSpan.FromSeconds(_settings.ResumeCompletionThresholdSeconds))
-            {
-                _ = _resumeStore.RemoveAsync(_activeResumePath);
+                if (snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted)
+                {
+                    _resumeOwner = null;
+                    if (_settings.ResumePlayback && snapshot.State == PlaybackState.Stopped &&
+                        snapshot.FailureDetail is null && snapshot.Network is null && snapshot.Duration > TimeSpan.Zero &&
+                        snapshot.Position >= snapshot.Duration - TimeSpan.FromSeconds(_settings.ResumeCompletionThresholdSeconds))
+                        _ = _resumeStore.RemoveAsync(owner.Path);
+                }
+                else if (snapshot.State is PlaybackState.Playing or PlaybackState.Paused)
+                {
+                    _ = PersistResumeCheckpointAsync(owner, snapshot, force: snapshot.State == PlaybackState.Paused);
+                }
             }
 
             // DVD reconciliation happens on the isolated playback polling thread just
@@ -1727,12 +2387,12 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<double?> TryResumeFileAsync(string path)
+    private async Task<double?> TryResumeFileAsync(string path, CancellationToken intent)
     {
-        if (!_settings.ResumePlayback) return null;
+        if (!_settings.ResumePlayback || _playback.Snapshot.Network is not null) return null;
 
         var entry = await _resumeStore.GetAsync(path).ConfigureAwait(false);
-        if (entry is null || entry.PositionSeconds < _settings.ResumeMinimumSeconds)
+        if (intent.IsCancellationRequested || entry is null || entry.PositionSeconds < _settings.ResumeMinimumSeconds)
             return null;
 
         var runtimeDuration = _playback.Snapshot.Duration.TotalSeconds;
@@ -1744,16 +2404,18 @@ public sealed class MainViewModel : ObservableObject
             return null;
         }
 
-        await _playback.SeekAbsoluteAsync(entry.PositionSeconds).ConfigureAwait(false);
+        await _playback.SeekAbsoluteAsync(entry.PositionSeconds, intent).ConfigureAwait(false);
         return entry.PositionSeconds;
     }
 
-    private async Task PersistResumeCheckpointAsync(bool force = false)
+    private async Task PersistResumeCheckpointAsync(ResumeOwner? owner, PlaybackSnapshot snapshot, bool force)
     {
-        var path = _activeResumePath;
-        if (!_settings.ResumePlayback || string.IsNullOrWhiteSpace(path)) return;
+        // A local playlist can lead to a network entry; its position says nothing about the local file.
+        if (snapshot.Network is not null) return;
+        if (!_settings.ResumePlayback || owner is null || owner.RequestId != snapshot.RequestId ||
+            snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused) || snapshot.FailureDetail is not null) return;
 
-        var snapshot = _playback.Snapshot;
+        var path = owner.Path;
         var position = snapshot.Position.TotalSeconds;
         var duration = snapshot.Duration.TotalSeconds;
         if (duration <= 0 || position < _settings.ResumeMinimumSeconds) return;
@@ -1801,17 +2463,20 @@ public sealed class MainViewModel : ObservableObject
         Artwork = null;
         NowPlayingOverview = string.Empty;
         IsOverviewExpanded = false;
+        ClearIdentity();
+        Reveal.Begin(RevealItem(_playback.Snapshot));
     }
 
     private void RestartArtworkLookup()
     {
-        if (!HasActiveMedia) return;
+        if (!HasActiveMedia || _playback.Snapshot.Network is not null) return;
 
         _artworkCancellation?.Cancel();
         _artworkCancellation?.Dispose();
         _artworkCancellation = new CancellationTokenSource();
         Artwork = null;
         NowPlayingOverview = string.Empty;
+        ClearIdentity();
         IsOverviewExpanded = false;
 
         var snapshot = _playback.Snapshot;
@@ -1836,6 +2501,9 @@ public sealed class MainViewModel : ObservableObject
         long artworkRequestId,
         CancellationToken cancellationToken)
     {
+        // Never derive an online lookup from the address or metadata of a network stream.
+        if (MediaPresentation.SourceKind(source) == MediaPresentation.NetworkKind) return;
+
         try
         {
             ImageSource? artwork = null;
@@ -1901,10 +2569,16 @@ public sealed class MainViewModel : ObservableObject
                 Artwork = artwork;
                 NowPlayingOverview = overview ?? string.Empty;
                 IsOverviewExpanded = false;
+                ApplyIdentity(tmdbResult);
+                OnPropertyChanged(nameof(OnlineArtworkStatus)); // A lookup can end with TMDB refusing the token.
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { await _logger.WarningAsync($"Artwork could not be loaded: {ex.Message}"); }
+        finally
+        {
+            if (generation == _mediaGeneration && artworkRequestId == _artworkRequestId) _areDetailsSettled = true;
+        }
     }
 
     private void UpdateMediaPresentation(PlaybackSnapshot snapshot)
@@ -1912,15 +2586,19 @@ public sealed class MainViewModel : ObservableObject
         NowPlayingStateText = snapshot.State switch
         {
             PlaybackState.Loading => "LOADING",
+            PlaybackState.Playing when snapshot.Network is { IsBuffering: true } => "BUFFERING",
             PlaybackState.Playing => "PLAYING",
             PlaybackState.Paused => "PAUSED",
             PlaybackState.Faulted => "UNAVAILABLE",
             _ => "READY"
         };
+        UpdateIdentityText(snapshot);
         var knownRuntime = HasActiveMedia && snapshot.Duration > TimeSpan.Zero;
         NowPlayingProgress = knownRuntime ? Math.Clamp(snapshot.Position.TotalSeconds / snapshot.Duration.TotalSeconds * 100, 0, 100) : 0;
         ProgressText = !HasActiveMedia ? "Ready for your next screening" : knownRuntime
-            ? $"{FormatTime(snapshot.Position)} / {FormatTime(snapshot.Duration)}" : "Reading runtime…";
+            ? $"{FormatTime(snapshot.Position)} / {FormatTime(snapshot.Duration)}"
+            : snapshot.Network is not null && snapshot.State is PlaybackState.Playing or PlaybackState.Paused
+                ? "Live or unknown length" : "Reading runtime…";
         RemainingText = knownRuntime ? $"{FormatTime(snapshot.Duration > snapshot.Position ? snapshot.Duration - snapshot.Position : TimeSpan.Zero)} left" : string.Empty;
         if (!HasActiveMedia) return;
         ReplaceIfChanged(MediaBadges, MediaPresentation.Badges(snapshot.Source, _presentationTracks));
@@ -1962,24 +2640,29 @@ public sealed class MainViewModel : ObservableObject
 
     private static void CopySettings(AppSettings source, AppSettings destination)
     {
-        destination.SchemaVersion = Math.Max(6, source.SchemaVersion);
+        destination.SchemaVersion = Math.Max(AppSettings.CurrentSchemaVersion, source.SchemaVersion);
         destination.Volume = Math.Clamp(source.Volume, 0, 100);
         destination.LastOpenDirectory = source.LastOpenDirectory;
-        destination.WindowWidth = source.WindowWidth;
-        destination.WindowHeight = source.WindowHeight;
-        destination.WindowLeft = source.WindowLeft;
-        destination.WindowTop = source.WindowTop;
+        // A damaged or hand-edited file must not stop the window from opening.
+        destination.WindowWidth = double.IsFinite(source.WindowWidth) && source.WindowWidth > 0 ? Math.Min(source.WindowWidth, 16384) : 1380;
+        destination.WindowHeight = double.IsFinite(source.WindowHeight) && source.WindowHeight > 0 ? Math.Min(source.WindowHeight, 16384) : 860;
+        destination.WindowLeft = source.WindowLeft is double left && double.IsFinite(left) ? left : null;
+        destination.WindowTop = source.WindowTop is double top && double.IsFinite(top) ? top : null;
         destination.IsMaximized = source.IsMaximized;
         destination.ThemeName = string.IsNullOrWhiteSpace(source.ThemeName) ? "Dark Monochrome" : source.ThemeName;
         destination.TypographyProfile = string.IsNullOrWhiteSpace(source.TypographyProfile) ? "Cadence" : source.TypographyProfile;
-        destination.TextSize = string.IsNullOrWhiteSpace(source.TextSize) ? "Standard" : source.TextSize;
+        destination.TextSize = StudioAppearanceService.NormalizeTextSize(source.TextSize);
         destination.ReduceMotion = source.ReduceMotion;
         destination.InterfaceDensity = source.InterfaceDensity == "Compact" ? "Compact" : "Comfortable";
         destination.OnlineArtworkEnabled = source.OnlineArtworkEnabled;
         destination.CacheOnlineArtwork = source.CacheOnlineArtwork;
-        destination.CinemaAutoExpand = source.CinemaAutoExpand;
+        // Basic keeps its panel open and Immersive gives video the whole window, so hiding the panel during
+        // playback is now a choice. It was on by default before version 7.
+        destination.CinemaAutoExpand = source.SchemaVersion >= 7 && source.CinemaAutoExpand;
         destination.RestoreSidebarWhenPlaybackStops = source.RestoreSidebarWhenPlaybackStops;
         destination.ShowSidebarWhenPaused = source.ShowSidebarWhenPaused;
+        destination.PlaybackEnginePath = string.IsNullOrWhiteSpace(source.PlaybackEnginePath) ? null : source.PlaybackEnginePath;
+        destination.VideoDecoding = source.VideoDecoding == SoftwareDecoding ? SoftwareDecoding : AutomaticDecoding;
         destination.ResumePlayback = source.ResumePlayback;
         destination.ResumeMinimumSeconds = Math.Clamp(source.ResumeMinimumSeconds, 5, 300);
         destination.ResumeCompletionThresholdSeconds = Math.Clamp(source.ResumeCompletionThresholdSeconds, 15, 600);
@@ -1992,5 +2675,12 @@ public sealed class MainViewModel : ObservableObject
         destination.FullscreenCursorAutoHide = source.FullscreenCursorAutoHide;
         destination.EscapeExitsFullscreen = source.EscapeExitsFullscreen;
         destination.RememberWindowGeometry = source.RememberWindowGeometry;
+        destination.PresentationLayout = PresentationState.ParseLayout(source.PresentationLayout).ToString();
+        destination.MiniPlayerAlwaysOnTop = source.MiniPlayerAlwaysOnTop;
+        destination.MiniPlayerWidth = double.IsFinite(source.MiniPlayerWidth) ? Math.Clamp(source.MiniPlayerWidth, 320, 3840) : 480;
+        destination.MiniPlayerLeft = source.MiniPlayerLeft;
+        destination.MiniPlayerTop = source.MiniPlayerTop;
+        destination.MediaRevealEnabled = source.MediaRevealEnabled;
+        destination.MediaRevealSeconds = Math.Clamp(source.MediaRevealSeconds, 3, 20);
     }
 }

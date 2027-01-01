@@ -1,0 +1,42 @@
+<UserControl x:Class="ParallaxStudio.App.Views.MediaRevealView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ParallaxStudio.App.Views"
+             Focusable="False">
+    <!-- Introduces a film once playback runs. It shows confirmed facts only and never takes the keyboard. -->
+    <Grid Background="Transparent" Cursor="Hand" MouseLeftButtonUp="Card_MouseLeftButtonUp" ToolTip="Open media information (I)">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <!-- Only a real picture is shown, never an empty frame. -->
+        <Border CornerRadius="{StaticResource StudioRadiusControl}" ClipToBounds="True" Width="130" Height="195" Margin="2,2,18,2" VerticalAlignment="Top">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Style.Triggers><DataTrigger Binding="{Binding Artwork}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Border.Background><ImageBrush ImageSource="{Binding Artwork}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" /></Border.Background>
+        </Border>
+        <StackPanel Grid.Column="1" Margin="2,2,0,2">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="&#xE8BB;" Style="{StaticResource BarIconButton}" Focusable="False" VerticalAlignment="Top" Margin="8,-4,-4,0" Command="{Binding DismissRevealCommand}" ToolTip="Dismiss (Esc)" AutomationProperties.Name="Dismiss" />
+                <TextBlock Text="{Binding MediaTitle}" FontFamily="{DynamicResource StudioDisplayFontFamily}" FontSize="{DynamicResource StudioFontHeading}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="84" />
+            </DockPanel>
+            <TextBlock Text="{Binding MediaFacts}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0" />
+            <TextBlock x:Name="Overview" Text="{Binding NowPlayingOverview}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" LineHeight="{Binding FontSize, RelativeSource={RelativeSource Self}, Converter={x:Static local:LineHeight.Comfortable}}" MaxHeight="{Binding LineHeight, RelativeSource={RelativeSource Self}, Converter={x:Static local:LineHeight.FiveLines}}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Margin="0,12,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers><DataTrigger Binding="{Binding NowPlayingOverview}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <ItemsControl ItemsSource="{Binding MediaBadges}" Margin="0,14,0,0" Focusable="False">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate><Border Style="{StaticResource BadgeBorder}" Margin="0,0,6,6"><TextBlock Text="{Binding}" Style="{StaticResource BadgeText}" /></Border></DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </Grid>
+</UserControl>

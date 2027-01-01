@@ -1,0 +1,60 @@
+<UserControl x:Class="ParallaxStudio.App.Views.NoticeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Problems stay until dismissed. The protected Blu-ray notice does not block playback. -->
+    <StackPanel>
+        <Border Padding="16,12" CornerRadius="{StaticResource StudioRadiusCard}" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" AutomationProperties.Name="Problem">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers><DataTrigger Binding="{Binding HasProblem}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="&#xE783;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="16" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" Margin="0,0,12,0" AutomationProperties.Name="Problem" />
+                <TextBlock Grid.Column="1" Text="{Binding ProblemText}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Assertive" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Button Content="Choose file" Command="{Binding ChooseEngineCommand}" ToolTip="Choose the playback engine file" Margin="0,0,8,0" AutomationProperties.Name="Choose the playback engine file">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource CommandButton}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers><DataTrigger Binding="{Binding IsEngineProblem}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissProblemCommand}" AutomationProperties.Name="Dismiss problem" />
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Border Padding="16,12" Margin="0,8,0,0" CornerRadius="{StaticResource StudioRadiusCard}" Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource ControlBorderBrush}" BorderThickness="1" AutomationProperties.Name="Blu-ray playback notice">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers><DataTrigger Binding="{Binding IsProviderNoticeVisible}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="&#xE7BA;" FontWeight="Normal" FontFamily="{DynamicResource StudioIconFontFamily}" FontSize="16" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Top" Margin="0,2,12,0" AutomationProperties.Name="Warning" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding ProviderNoticeTitle}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ProviderNoticeMessage}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ProviderNoticeDetail}" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top" Margin="16,0,0,0">
+                    <Button Content="Learn about MakeMKV" Style="{StaticResource CommandButton}" Command="{Binding OpenMakeMkvWebsiteCommand}" ToolTip="{Binding MakeMkvWebsite}" Margin="0,0,8,0" AutomationProperties.Name="Open the official MakeMKV website" />
+                    <Button Content="Dismiss" Style="{StaticResource CommandButton}" Command="{Binding DismissProviderNoticeCommand}" ToolTip="Hide this notice for this disc" AutomationProperties.Name="Dismiss Blu-ray notice" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>

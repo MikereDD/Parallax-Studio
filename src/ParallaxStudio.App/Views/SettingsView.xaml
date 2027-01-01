@@ -1,0 +1,195 @@
+<UserControl x:Class="ParallaxStudio.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources><ResourceDictionary Source="/ParallaxStudio.App;component/Assets/TmdbLogo.xaml" /></UserControl.Resources>
+    <!-- All settings. -->
+    <Grid>
+        <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,4,0">
+                <TextBlock Text="APPEARANCE" Style="{StaticResource EyebrowText}" Margin="0,0,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Layout" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Immersive puts controls over the video. Basic keeps them around it." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="176" VerticalAlignment="Center" ItemsSource="{Binding PresentationLayouts}" SelectedItem="{Binding PresentationLayout, Mode=TwoWay}" AutomationProperties.Name="Layout"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Theme" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Colors of every window." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="176" VerticalAlignment="Center" ItemsSource="{Binding ThemeNames}" SelectedItem="{Binding SelectedTheme, Mode=TwoWay}" AutomationProperties.Name="Studio theme"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Typeface" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Cadence, Precision or Clear." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="176" VerticalAlignment="Center" ItemsSource="{Binding TypographyNames}" SelectedItem="{Binding SelectedTypography, Mode=TwoWay}" AutomationProperties.Name="Typography profile"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Text size" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Scale all text in every window." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="176" VerticalAlignment="Center" ItemsSource="{Binding TextSizes}" SelectedItem="{Binding SelectedTextSize, Mode=TwoWay}" AutomationProperties.Name="Text size"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Interface density" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Comfortable spacing or a more compact panel and transport." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="176" VerticalAlignment="Center" ItemsSource="{Binding InterfaceDensities}" SelectedItem="{Binding InterfaceDensity, Mode=TwoWay}" AutomationProperties.Name="Interface density"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Reduce motion" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Use immediate control feedback without decorative transitions." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ReduceMotion, Mode=TwoWay}" AutomationProperties.Name="Reduce motion"/>
+                    </Grid>
+                </Border>
+                <TextBlock Text="BASIC LAYOUT" Style="{StaticResource EyebrowText}" Margin="0,0,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Hide the panel while playing" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Give the video the panel's space during playback." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding CinemaAutoExpand, Mode=TwoWay}" AutomationProperties.Name="Cinema Auto-Expand"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Show the panel when paused" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Bring a hidden panel back while playback is paused." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ShowSidebarWhenPaused, Mode=TwoWay}" AutomationProperties.Name="Show sidebar when paused"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Show the panel when playback stops" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Bring a hidden panel back after a film ends." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding RestoreSidebarWhenPlaybackStops, Mode=TwoWay}" AutomationProperties.Name="Restore sidebar when playback stops"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="PLAYBACK ENGINE" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Engine file (libmpv)" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Not included with Parallax Studio. Choose libmpv-2.dll from the official mpv 0.42.0 GPL build for Windows x64." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/><TextBlock Text="{Binding EngineStatus}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Choose file" Style="{StaticResource CommandButton}" VerticalAlignment="Center" Command="{Binding ChooseEngineCommand}" AutomationProperties.Name="Choose the playback engine file"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Video decoding" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Automatic uses the graphics hardware when it can and software otherwise." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <ComboBox Grid.Column="1" MinWidth="132" VerticalAlignment="Center" ItemsSource="{Binding VideoDecodingModes}" SelectedItem="{Binding VideoDecoding, Mode=TwoWay}" AutomationProperties.Name="Video decoding"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="PLAYBACK" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Resume playback" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Continue local files from the last meaningful position; near-finished titles start fresh." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding ResumePlayback, Mode=TwoWay}" AutomationProperties.Name="Resume playback"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Seek interval" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Set the jump used by the transport buttons and left/right arrow keys." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ComboBox MinWidth="78" ItemsSource="{Binding SeekStepOptions}" SelectedItem="{Binding SeekStepSeconds, Mode=TwoWay}" AutomationProperties.Name="Seek interval seconds"/><TextBlock Text="s" Foreground="{DynamicResource TextMutedBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Remember volume" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Restore the last volume on the next launch." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding RememberVolume, Mode=TwoWay}" AutomationProperties.Name="Remember volume"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Double-click for fullscreen" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Double-click the native video surface to enter or leave fullscreen." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding DoubleClickFullscreen, Mode=TwoWay}" AutomationProperties.Name="Double-click video for fullscreen"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="METADATA &amp; ARTWORK" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Online posters" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="After local artwork and cache, allow an exact-match TMDB poster lookup." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding OnlineArtworkEnabled, Mode=TwoWay}" AutomationProperties.Name="Enable online artwork"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Cache downloaded posters" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Keep TMDB posters and plots on this computer for up to 180 days." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding CacheOnlineArtwork, Mode=TwoWay}" AutomationProperties.Name="Cache online artwork"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="CREDITS / TMDB" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <StackPanel>
+                        <Image Source="{StaticResource TmdbLogo}" Height="14" HorizontalAlignment="Left" AutomationProperties.Name="TMDB logo"/>
+                        <TextBlock Text="This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB." Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        <TextBlock Text="{Binding OnlineArtworkStatus}" Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="TMDB data on this computer" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Delete all posters, plots and titles from TMDB and turn online posters off. Your own artwork stays." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <Button Grid.Column="1" Content="Delete TMDB data" Style="{StaticResource CommandButton}" VerticalAlignment="Center" Command="{Binding DeleteTmdbDataCommand}" AutomationProperties.Name="Delete TMDB data"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="CONTROLS OVER VIDEO" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Hide controls when idle" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="In Immersive and fullscreen. Turn off to keep the bars on screen." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding FullscreenHideTransport, Mode=TwoWay}" AutomationProperties.Name="Hide transport in fullscreen"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Show controls on mouse movement" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="The upper half shows sources, the lower half playback. Rest at a side for its panel." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding FullscreenShowControlsOnMouseMove, Mode=TwoWay}" AutomationProperties.Name="Show fullscreen controls on mouse movement"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Time before hiding" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Seconds without use before controls fade." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ComboBox MinWidth="78" ItemsSource="{Binding FullscreenControlTimeoutOptions}" SelectedItem="{Binding FullscreenControlsAutoHideSeconds, Mode=TwoWay}" AutomationProperties.Name="Fullscreen control auto-hide seconds"/><TextBlock Text="s" Foreground="{DynamicResource TextMutedBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Hide cursor when idle" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Remove the pointer once the controls have faded." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding FullscreenCursorAutoHide, Mode=TwoWay}" AutomationProperties.Name="Hide cursor in fullscreen"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Introduce what is playing" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="A short card with poster, title and plot when a film or disc starts. Press I to bring the information back." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding MediaRevealEnabled, Mode=TwoWay}" AutomationProperties.Name="Introduce what is playing"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Introduction time" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Seconds before the card fades. Pointing at it keeps it open." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><ComboBox MinWidth="78" ItemsSource="{Binding MediaRevealSecondOptions}" SelectedItem="{Binding MediaRevealSeconds, Mode=TwoWay}" AutomationProperties.Name="Introduction time"/><TextBlock Text="s" Foreground="{DynamicResource TextMutedBrush}" Margin="7,0,0,0" VerticalAlignment="Center"/></StackPanel>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Mini Player always on top" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Also changed by the pin in the Mini Player." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding IsMiniPlayerOnTop, Mode=TwoWay}" AutomationProperties.Name="Mini Player always on top"/>
+                    </Grid>
+                </Border>
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="ESC exits fullscreen" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Escape first closes an open panel, then leaves fullscreen." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding EscapeExitsFullscreen, Mode=TwoWay}" AutomationProperties.Name="Escape exits fullscreen"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="WINDOW" Style="{StaticResource EyebrowText}" Margin="0,12,0,9" />
+                <Border Style="{StaticResource SettingsRowBorder}">
+                    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,16,0"><TextBlock Text="Remember window position" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/><TextBlock Text="Restore the last size, position and maximized state on launch." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0"/></StackPanel>
+                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitch}" IsChecked="{Binding RememberWindowGeometry, Mode=TwoWay}" AutomationProperties.Name="Remember window position"/>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

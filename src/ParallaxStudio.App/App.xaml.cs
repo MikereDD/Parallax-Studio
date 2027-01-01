@@ -39,7 +39,10 @@ public partial class App : Application
             IPlaybackService playback = new MpvPlaybackService(_logger);
             var filePicker = new FilePickerService();
 
-            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker);
+            IBluRayProtectionService bluRayProtection = new BluRayProtectionService();
+            IStreamingServiceStore streamingServices = new JsonStreamingServiceStore(paths, _logger);
+
+            _mainViewModel = new MainViewModel(playback, settings, resume, discs, _logger, filePicker, bluRayProtection, streamingServices, new TmdbArtworkService());
             var window = new MainWindow(_mainViewModel);
             MainWindow = window;
 
@@ -86,8 +89,10 @@ public partial class App : Application
     private async void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         if (_logger is not null) await _logger.ErrorAsync("Unhandled UI exception.", e.Exception);
-        MessageBox.Show(e.Exception.Message, AppIdentity.Name, MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
+        try { StudioMessageDialog.Inform(MainWindow, "Something went wrong", e.Exception.Message); }
+        // The theme itself may be what failed.
+        catch (Exception) { MessageBox.Show(e.Exception.Message, AppIdentity.Name, MessageBoxButton.OK, MessageBoxImage.Error); }
     }
 
     private void OnDomainUnhandledException(object? sender, UnhandledExceptionEventArgs e)

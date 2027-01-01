@@ -1,0 +1,104 @@
+<UserControl x:Class="ParallaxStudio.App.Views.StreamingServiceHost"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ParallaxStudio.App.Views"
+             Background="Black">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border x:Name="MiniBarFrame" Background="{DynamicResource SurfaceRaisedBrush}" Visibility="Collapsed"><local:MiniPlayerBar x:Name="MiniBar" MuteRequested="MiniBar_MuteRequested" /></Border>
+        <Border x:Name="ServiceBar"
+                Grid.Row="0"
+                Background="{DynamicResource SurfaceRaisedBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BackButton" Content="&#xE72B;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            IsEnabled="False" Click="Back_Click" ToolTip="Back" AutomationProperties.Name="Back" Margin="0,0,6,0" />
+                    <Button x:Name="ForwardButton" Content="&#xE72A;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            IsEnabled="False" Click="Forward_Click" ToolTip="Forward" AutomationProperties.Name="Forward" Margin="0,0,6,0" />
+                    <Button x:Name="ReloadButton" Content="&#xE72C;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            Click="Reload_Click" ToolTip="Reload" AutomationProperties.Name="Reload service" Margin="0,0,6,0" />
+                    <Button x:Name="HomeButton" Content="&#xE80F;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            Click="Home_Click" ToolTip="Service home" AutomationProperties.Name="Service home" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="14,0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="ServiceNameText" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" Margin="0,0,10,0" />
+                        <TextBlock x:Name="OriginText" Foreground="{DynamicResource TextMutedBrush}" FontSize="{DynamicResource StudioFontCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock x:Name="StatusDetailText" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource BadgeBorder}" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="AudioStateText" Text="AUDIO: IDLE" Style="{StaticResource BadgeText}" />
+                    </Border>
+                    <Button x:Name="MuteButton" Content="&#xE767;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            IsEnabled="False" Click="Mute_Click" ToolTip="Mute or unmute service" AutomationProperties.Name="Mute or unmute service" Margin="0,0,6,0" />
+                    <Button x:Name="MiniButton" Content="&#xEE47;" Style="{StaticResource IconButton}" Width="32" Height="32" Command="{Binding ToggleMiniPlayerCommand}"
+                            ToolTip="Mini Player" AutomationProperties.Name="Show service in Mini Player" Margin="0,0,6,0" />
+                    <Button x:Name="FullscreenButton" Content="&#xE740;" Style="{StaticResource IconButton}" Width="32" Height="32"
+                            Click="Fullscreen_Click" ToolTip="Fullscreen" AutomationProperties.Name="Toggle service fullscreen" Margin="0,0,6,0" />
+                    <Button x:Name="CloseButton" Content="Close" Style="{StaticResource CommandButton}" Padding="12,6" MinHeight="32"
+                            Click="Close_Click" ToolTip="Close this service and return to Parallax" AutomationProperties.Name="Close streaming service" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" Background="Black">
+            <!-- WebView2 is instantiated lazily here only when a service is opened. -->
+            <Grid x:Name="BrowserHostGrid" />
+
+            <Border x:Name="MissingWebView2Panel"
+                    Visibility="Collapsed"
+                    Background="{DynamicResource SurfaceGradientBrush}"
+                    Padding="28">
+                <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceRaisedBrush}" Padding="28" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <StackPanel>
+                        <TextBlock Text="STREAMING SERVICES" Style="{StaticResource EyebrowText}" />
+                        <TextBlock Text="Microsoft Edge WebView2 Runtime is required" Style="{StaticResource HeadlineText}" FontSize="{DynamicResource StudioFontHeading}" TextWrapping="Wrap" Margin="0,8,0,12" />
+                        <TextBlock Text="WebView2 Runtime is not installed on this computer. Local videos, optical discs, and direct network streams remain fully available."
+                                   Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,0,0,20" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Get WebView2 Runtime" Style="{StaticResource PrimaryButton}" Click="OpenRuntimeDownload_Click" Margin="0,0,10,0" />
+                            <Button Content="Retry" Style="{StaticResource CommandButton}" Click="Retry_Click" Margin="0,0,10,0" />
+                            <Button Content="Close service" Style="{StaticResource CommandButton}" Click="Close_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+
+            <Border x:Name="BrowserFailurePanel"
+                    Visibility="Collapsed"
+                    Background="{DynamicResource SurfaceGradientBrush}"
+                    Padding="28">
+                <Border Style="{StaticResource PanelBorder}" Background="{DynamicResource SurfaceRaisedBrush}" Padding="28" MaxWidth="540" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <StackPanel>
+                        <TextBlock Text="STREAMING SERVICES" Style="{StaticResource EyebrowText}" />
+                        <TextBlock x:Name="FailureTitleText" Text="The embedded browser stopped" Style="{StaticResource HeadlineText}" FontSize="{DynamicResource StudioFontHeading}" TextWrapping="Wrap" Margin="0,8,0,12" />
+                        <TextBlock x:Name="FailureDetailText"
+                                   Text="Reload the service to reconnect with its existing profile, or close it. Local playback remains unaffected."
+                                   Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontBody}" TextWrapping="Wrap" Margin="0,0,0,20" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Reload service" Style="{StaticResource PrimaryButton}" Click="Retry_Click" Margin="0,0,10,0" />
+                            <Button Content="Close service" Style="{StaticResource CommandButton}" Click="Close_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

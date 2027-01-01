@@ -1,0 +1,136 @@
+<UserControl x:Class="ParallaxStudio.App.Views.PlaybackOptionsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:ParallaxStudio.App.Views">
+    <!-- The side panel: information, audio, subtitles, chapters and disc titles. -->
+    <UserControl.Resources>
+        <DataTemplate x:Key="TrackTemplate">
+            <Border>
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource MediaItemCard}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,10,0">
+                        <TextBlock Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SecondaryText}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,5,0,0" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SecondaryText}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                    <Border x:Name="StateBadge" Grid.Column="1" Style="{StaticResource AccentBadgeBorder}" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock Text="{Binding StateText}" Style="{StaticResource AccentBadgeText}" />
+                    </Border>
+                </Grid>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="StateBadge" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+        <TabControl x:Name="Pages" SelectionChanged="Pages_SelectionChanged" AutomationProperties.Name="Media navigation">
+            <TabItem x:Name="InfoPage" Header="Info">
+                <local:MediaInfoView />
+            </TabItem>
+            <TabItem x:Name="AudioPage" Header="Audio">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox Style="{StaticResource MediaListBox}" Tag="Audio tracks are still loading or were not reported by the disc." ItemsSource="{Binding AudioTracks}" ItemTemplate="{StaticResource TrackTemplate}" SelectionChanged="AudioTracks_SelectionChanged" AutomationProperties.Name="Audio tracks" />
+                    <TextBlock Grid.Row="1" Text="Switch audio streams without interrupting playback. Your current stream is marked ACTIVE." Style="{StaticResource BodyText}" FontSize="{DynamicResource StudioFontCaption}" Margin="0,12,0,0" />
+                </Grid>
+            </TabItem>
+            <TabItem x:Name="SubtitlesPage" Header="Subtitles">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox Style="{StaticResource MediaListBox}" Tag="No embedded subtitles were found. Load an external subtitle file below." ItemsSource="{Binding SubtitleTracks}" ItemTemplate="{StaticResource TrackTemplate}" SelectionChanged="SubtitleTracks_SelectionChanged" AutomationProperties.Name="Subtitle tracks" />
+                    <Button Grid.Row="1" Content="Load external subtitle" Style="{StaticResource CommandButton}" Command="{Binding LoadSubtitleCommand}" Margin="0,12,0,0" />
+                    <Grid Grid.Row="2" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Subtitle delay" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="−0.1" Style="{StaticResource CommandButton}" Command="{Binding SubtitleDelayBackCommand}" Padding="10,6" MinHeight="32" AutomationProperties.Name="Decrease subtitle delay" />
+                        <TextBlock Grid.Column="2" Text="{Binding SubtitleDelayText}" Foreground="{DynamicResource AccentBrush}" Margin="12,0" VerticalAlignment="Center" />
+                        <Button Grid.Column="3" Content="+0.1" Style="{StaticResource CommandButton}" Command="{Binding SubtitleDelayForwardCommand}" Padding="10,6" MinHeight="32" AutomationProperties.Name="Increase subtitle delay" />
+                    </Grid>
+                </Grid>
+            </TabItem>
+            <TabItem x:Name="ChaptersPage" Header="Chapters">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ListBox Style="{StaticResource MediaListBox}" Tag="This media does not contain chapter markers." ItemsSource="{Binding Chapters}" SelectionChanged="Chapters_SelectionChanged" AutomationProperties.Name="Chapters">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border>
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource MediaItemCard}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" MinWidth="72" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding TimeText}" Foreground="{DynamicResource AccentBrush}" FontFamily="{DynamicResource StudioMonoFontFamily}" FontSize="{DynamicResource StudioFontBody}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding PrimaryText}" Foreground="{DynamicResource TextBrush}" FontSize="{DynamicResource StudioFontBody}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" />
+                                        <Border Grid.Column="2" x:Name="NowBadge" Style="{StaticResource AccentBadgeBorder}" Visibility="Collapsed" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding StateText}" Style="{StaticResource AccentBadgeText}" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                        <Setter TargetName="NowBadge" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <UniformGrid Grid.Row="1" Columns="2" Margin="0,12,0,0">
+                        <Button Content="Previous chapter" Style="{StaticResource CommandButton}" Command="{Binding PreviousChapterCommand}" Margin="0,0,5,0" />
+                        <Button Content="Next chapter" Style="{StaticResource CommandButton}" Command="{Binding NextChapterCommand}" Margin="5,0,0,0" />
+                    </UniformGrid>
+                </Grid>
+            </TabItem>
+            <TabItem x:Name="TitlesPage" Header="Titles">
+                <local:DiscTitlesView />
+            </TabItem>
+        </TabControl>
+</UserControl>

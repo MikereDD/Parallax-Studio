@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 2,
+  "product": "Parallax Studio",
+  "artifactPrefix": "ParallaxStudio",
+  "runtime": "win-x64",
+  "targetFramework": "net10.0-windows",
+  "deployment": "FrameworkDependent",
+  "requiredRuntime": "Microsoft .NET 10 Desktop Runtime (x64)",
+  "frameworkVersion": "10.0.0",
+  "components": [
+    {
+      "id": "app",
+      "project": "src/ParallaxStudio.App/ParallaxStudio.App.csproj",
+      "assembly": "ParallaxStudio.App",
+      "stagePath": "",
+      "executable": "ParallaxStudio.App.exe",
+      "frameworks": [ "Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App" ]
+    },
+    {
+      "id": "dvd-host",
+      "project": "src/ParallaxStudio.DvdPlaybackHost/ParallaxStudio.DvdPlaybackHost.csproj",
+      "assembly": "ParallaxStudio.DvdPlaybackHost",
+      "stagePath": "dvd-host",
+      "executable": "ParallaxStudio.DvdPlaybackHost.exe",
+      "frameworks": [ "Microsoft.NETCore.App" ]
+    },
+    {
+      "id": "dvd-probe",
+      "project": "src/ParallaxStudio.DvdProbe/ParallaxStudio.DvdProbe.csproj",
+      "assembly": "ParallaxStudio.DvdProbe",
+      "stagePath": "dvd-probe",
+      "executable": "ParallaxStudio.DvdProbe.exe",
+      "frameworks": [ "Microsoft.NETCore.App" ]
+    }
+  ],
+  "rootDocuments": [
+    { "source": "LICENSE", "target": "LICENSE.txt" },
+    { "source": "README.md", "target": "README.md" },
+    { "source": "RELEASE-NOTES.md", "target": "RELEASE-NOTES.md" },
+    { "source": "THIRD_PARTY.md", "target": "THIRD-PARTY-NOTICES.md" },
+    { "source": "VERSION", "target": "VERSION" }
+  ],
+  "licenseDirectories": [
+    { "source": "packaging/licenses/dotnet-runtime", "target": "licenses/dotnet-runtime" },
+    { "source": "packaging/licenses/webview2", "target": "licenses/webview2" }
+  ],
+  "generatedRootFiles": [ "release-manifest.json" ],
+  "requiredFiles": [
+    "ParallaxStudio.App.exe",
+    "Microsoft.Web.WebView2.Core.dll",
+    "Microsoft.Web.WebView2.Wpf.dll",
+    "WebView2Loader.dll",
+    "dvd-host/ParallaxStudio.DvdPlaybackHost.exe",
+    "dvd-probe/ParallaxStudio.DvdProbe.exe",
+    "LICENSE.txt",
+    "THIRD-PARTY-NOTICES.md",
+    "VERSION",
+    "release-manifest.json",
+    "licenses/dotnet-runtime/LICENSE.TXT",
+    "licenses/dotnet-runtime/THIRD-PARTY-NOTICES.TXT",
+    "licenses/webview2/LICENSE.txt",
+    "licenses/webview2/NOTICE.txt"
+  ],
+  "prohibitedFileNames": [
+    "libmpv-2.dll",
+    "mpv-2.dll",
+    "libmmbd.staged",
+    "libmmbd64.dll",
+    "libmmbd.dll",
+    "libaacs.dll",
+    "libaacs.standard.dll",
+    "libbdplus.dll",
+    "libbdplus.standard.dll",
+    "libdvdcss-2.dll",
+    "libdvdcss.dll",
+    "makemkv.exe",
+    "makemkv64.exe",
+    "makemkvcon.exe",
+    "makemkvcon64.exe",
+    "keydb.cfg",
+    "coreclr.dll",
+    "microsoft.diasymreader.native.amd64.dll",
+    "presentationnative_cor3.dll",
+    "vcruntime140_cor3.dll",
+    "wpfgfx_cor3.dll",
+    "d3dcompiler_47_cor3.dll"
+  ],
+  "legacyFileList": "installer/legacy-self-contained-files.txt",
+  "runtimeOriginalNames": [ "coreclr.dll", "microsoft.diasymreader.native.amd64.dll", "presentationnative", "vcruntime140.dll", "wpfgfx", "d3dcompiler_47.dll", "hostfxr.dll", "hostpolicy.dll", "clrjit.dll" ],
+  "prohibitedNamePatterns": [ "*libmpv*", "*mmbd*", "*makemkv*", "*dvdcss*", "*aacs*", "*bdplus*", "*.staged", "*.pdb" ],
+  "nativeContentMarkers": [ "libmmbd", "MakeMKV", "makemkv", "GuinpinSoft", "dvdcss_open", "aacs_open", "bdplus_init", "mpv_create", "mpv_initialize", "mpv_client_api_version" ],
+  "prohibitedContentHashes": [
+    { "sha256": "59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10", "source": "libmpv accepted since 1.0-dev.5.13 (mpv 0.42.0 GPL x64)" },
+    { "sha256": "9197a10dd712a15d652ccb2e915f47e377605599bc9faa9a137bb8a1ef2bb6c4", "source": "libmpv in packages up to 1.0-dev.5.12" }
+  ],
+  "makeMkvInstallFolders": [ "%ProgramFiles(x86)%\\MakeMKV", "%ProgramFiles%\\MakeMKV" ],
+  "userDataFolder": "%LOCALAPPDATA%\\ParallaxStudio"
+}

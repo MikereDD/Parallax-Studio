@@ -2,10 +2,12 @@ using System.Globalization;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
+using ParallaxStudio.Core;
 using ParallaxStudio.Core.Enums;
 using ParallaxStudio.Core.Events;
 using ParallaxStudio.Core.Models;
 using ParallaxStudio.Core.Services;
+using ParallaxStudio.Infrastructure.Discs;
 
 namespace ParallaxStudio.Infrastructure.Playback;
 
@@ -58,14 +60,50 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private nint _videoWindowHandle;
 
     private readonly LibMpvLibrary _library = new();
+    private readonly Func<LoadedProviderModule> _loadedProvider = LoadedProviderProbe.Inspect;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _discDiscoveryGate = new(1, 1);
     private readonly CancellationTokenSource _pollCancellation = new();
     private nint _context;
+    // Set by ConfigureEngineAsync and read under _gate, except by the DVD paths, which only pass them on.
+    private string? _enginePath;
+    private bool _hardwareDecoding = true;
+    private string? _engineError;
+    private int _decodingReport; // polls left until the decoder of the current file is logged
     private Task? _pollTask;
     private bool _disposed;
     private bool _paused;
     private string? _discDecryptionProvider;
+    // Attributes libmpv events to playback requests, and collects runtime evidence for the
+    // current Blu-ray load. Both are used only while holding _gate.
+    private readonly PlaybackRequestTracker _requests = new();
+    private long _outcomeId;
+    private long _endedRequests; // changes whenever a request ends; read by the poll loop while logging
+    private readonly BluRayRuntimeObserver _bluRayObserver = new();
+    private BluRayRuntimeObservation _loggedBluRayRuntime = BluRayRuntimeObservation.None;
+
+    // ----- Network streams. All of this is used only while holding _gate. -----
+    private sealed class NetworkLoad(long entry)
+    {
+        public long Started { get; } = Stopwatch.GetTimestamp();
+        public NetworkTimeline Timeline { get; } = new();
+        public string? Refusal { get; init; }
+        public NetworkStreamState State { get; set; } = new(entry);
+    }
+
+    private NetworkPolicyGuard? _networkGuard;
+    private readonly NetworkMessageRedactor _networkRedactor = new();
+    // The current stream belongs to one request (or one playlist entry) and is dropped with it, so
+    // its loading deadline can never act on a newer request.
+    private NetworkLoad? _network;
+    // libmpv keeps "pause" across files. A stream that ended or was paused must not start the next source paused.
+    private bool _clearPause;
+
+    /// <summary>The time a stream may take until it is loaded. Only tests shorten it.</summary>
+    internal TimeSpan NetworkLoadLimit { get; set; } = TimeSpan.FromSeconds(45);
+
+    /// <summary>Test seam: extra engine options, for example null outputs or a fixture's certificate authority.</summary>
+    internal IReadOnlyDictionary<string, string> EngineOptionsForTesting { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Test seam: supplies the DVD host client (for example one pointing at a stub host).</summary>
     internal MpvPlaybackService(IAppLogger logger, Func<IAppLogger, DvdPlaybackHostClient> dvdHostFactory)
@@ -74,12 +112,63 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         _dvdHostFactory = dvdHostFactory ?? throw new ArgumentNullException(nameof(dvdHostFactory));
     }
 
+    /// <summary>Test seam: runs the real service, poll loop and event translation against
+    /// synthetic libmpv exports and a synthetic loaded-provider result.</summary>
+    internal MpvPlaybackService(IAppLogger logger, LibMpvLibrary library, Func<LoadedProviderModule> loadedProvider)
+        : this(logger)
+    {
+        _library = library;
+        _loadedProvider = loadedProvider;
+    }
+
     public event EventHandler<PlaybackStateChangedEventArgs>? StateChanged;
 
     public PlaybackSnapshot Snapshot { get; private set; } = PlaybackSnapshot.Disconnected();
     public bool IsInitialized => _context != nint.Zero;
     public string BackendDescription { get; private set; } = "libmpv not checked";
+    /// <summary>Cause of the current request's failure, or null when none is proven. Errors that
+    /// belong to an earlier request, or cannot be attributed, are only logged.</summary>
     public string? LastPlaybackError { get; private set; }
+
+    public async Task ConfigureEngineAsync(string? libraryPath, bool hardwareDecoding, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            _enginePath = libraryPath;
+            var changed = _hardwareDecoding != hardwareDecoding;
+            _hardwareDecoding = hardwareDecoding;
+            if (!changed || !IsInitialized) return;
+            _library.SetProperty(_context, "hwdec", HardwareDecodingMode(hardwareDecoding));
+            _decodingReport = DecodingReportDelay;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<string?> CheckEngineAsync(string libraryPath, CancellationToken cancellationToken = default) =>
+        Task.Run(() =>
+        {
+            using var file = MpvEngineFile.OpenVerified(libraryPath, out _, out var message);
+            return message;
+        }, cancellationToken);
+
+    /// <summary>"auto-safe" uses the hardware methods mpv trusts and falls back to software by itself.</summary>
+    internal static string HardwareDecodingMode(bool enabled) => enabled ? "auto-safe" : "no";
+
+    // About one second: before the first frames mpv does not know the decoder yet.
+    private const int DecodingReportDelay = 4;
+
+    // Runs under _gate.
+    private bool TryLoadEngine(out string? error)
+    {
+        var loaded = _library.TryLoad(_enginePath, out error);
+        _engineError = error;
+        return loaded;
+    }
 
     public async Task<PlaybackBackendStatus> ProbeAsync(CancellationToken cancellationToken = default)
     {
@@ -87,10 +176,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_library.TryLoad(out var error))
+            // Reading and checking the file takes a moment, so the caller's thread stays free.
+            var (loaded, error) = await Task.Run(() => (TryLoadEngine(out var reason), reason), CancellationToken.None).ConfigureAwait(false);
+            if (!loaded)
             {
-                BackendDescription = "libmpv missing";
-                return new PlaybackBackendStatus(false, BackendDescription, Error: error);
+                BackendDescription = "libmpv unavailable";
+                return new PlaybackBackendStatus(false, BackendDescription, Error: error, IsEngineSelected: _library.Problem != MpvEngineProblem.NotSelected);
             }
 
             BackendDescription = _library.GetClientApiVersion();
@@ -114,7 +205,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _dvdHost ??= _dvdHostFactory(logger);
             if (IsInitialized) return;
             ConfigureDiscDecryptionProvider();
-            if (!_library.TryLoad(out var loadError))
+            if (!TryLoadEngine(out var loadError))
             {
                 throw new FileNotFoundException(loadError, "libmpv-2.dll");
             }
@@ -130,7 +221,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 _library.SetOption(_context, "force-window", "no");
                 _library.SetOption(_context, "input-default-bindings", "no");
                 _library.SetOption(_context, "input-vo-keyboard", "no");
+                // By default libmpv runs an external downloader when an address fails to load.
+                _library.SetOption(_context, "ytdl", "no");
+                _library.SetOption(_context, "hwdec", HardwareDecodingMode(_hardwareDecoding));
+                foreach (var option in EngineOptionsForTesting) _library.SetOption(_context, option.Key, option.Value);
                 _library.Initialize(_context);
+                _networkGuard = new NetworkPolicyGuard(_library, _context, _networkRedactor);
                 _library.RequestLogMessages(_context, "info");
                 _library.SetProperty(_context, "volume", Snapshot.Volume.ToString("0.##", CultureInfo.InvariantCulture));
 
@@ -139,13 +235,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 _pollTask = PollPlaybackAsync(_pollCancellation.Token);
                 await logger.InfoAsync($"Initialized {BackendDescription} from {_library.LoadedPath}.", cancellationToken)
                     .ConfigureAwait(false);
-                await logger.InfoAsync($"Disc decryption provider: {_discDecryptionProvider ?? "plain libaacs/libbdplus fallback"}.", cancellationToken)
+                await logger.InfoAsync($"Disc decryption provider: {_discDecryptionProvider ?? "none identified"}.", cancellationToken)
                     .ConfigureAwait(false);
             }
             catch
             {
-                _library.TerminateDestroy(_context);
-                _context = nint.Zero;
+                DestroyEngine();
                 throw;
             }
         }
@@ -164,20 +259,74 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await StopDvdHostIfActiveAsync(cancellationToken).ConfigureAwait(false);
         await WithInitializedContextAsync(context =>
         {
+            EndPlaybackRequest();
             SetSnapshot(Snapshot with
             {
                 State = PlaybackState.Loading,
                 Source = fullPath,
                 Title = Path.GetFileNameWithoutExtension(fullPath),
                 Position = TimeSpan.Zero,
-                Duration = TimeSpan.Zero
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = _bluRayObserver.Reset()
             });
 
-            _library.Command(context, "loadfile", fullPath, "replace");
+            _requests.BeginFileRequest(LoadSource(context, fullPath));
             _paused = false;
         }, cancellationToken).ConfigureAwait(false);
 
         await logger.InfoAsync($"Opened media: {fullPath}", cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task OpenNetworkAsync(Uri address, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        // Checked again here, before current playback is touched. The policy guard repeats it for the engine.
+        if (!NetworkMediaUrl.TryCreate(address.OriginalString, out var valid, out var problem))
+            throw new ArgumentException(problem, nameof(address));
+        var target = NetworkMediaUrl.ToEngineAddress(valid!);
+        var label = NetworkMediaUrl.SourceLabel(target);
+
+        await StopDvdHostIfActiveAsync(cancellationToken).ConfigureAwait(false);
+        await WithInitializedContextAsync(context =>
+        {
+            EndPlaybackRequest();
+            _networkRedactor.Remember(target);
+            _network = new NetworkLoad(0);
+            _clearPause = true;
+            SetSnapshot(Snapshot with
+            {
+                State = PlaybackState.Loading,
+                Source = label,
+                Title = NetworkMediaUrl.Host(target),
+                Position = TimeSpan.Zero,
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = _bluRayObserver.Reset()
+            });
+
+            var entry = LoadSource(context, target);
+            // A stream is one entry. It must not become a playlist.
+            _requests.BeginRequest(entry);
+            _network = new NetworkLoad(entry ?? 0);
+            _paused = false;
+        }, cancellationToken).ConfigureAwait(false);
+
+        await logger.InfoAsync($"Opened {label}", cancellationToken).ConfigureAwait(false);
+    }
+
+    // The pause is cleared after the load command: keep-open pauses a finished file again, so
+    // clearing it before the load is unreliable.
+    private long? LoadSource(nint context, string source)
+    {
+        var entry = _library.LoadFile(context, source);
+        ClearNetworkPause(context);
+        return entry;
+    }
+
+    private void ClearNetworkPause(nint context)
+    {
+        if (!_clearPause) return;
+        _clearPause = false;
+        _library.SetProperty(context, "pause", "no");
     }
 
     public async Task OpenBluRayAsync(DiscSource disc, CancellationToken cancellationToken = default)
@@ -192,28 +341,30 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            RefreshDiscDecryptionProvider();
             var device = Path.GetPathRoot(disc.DriveRoot) ?? disc.DriveRoot;
             _activeBluRayDevice = device;
             _loadedBluRayCacheKey = EstablishDiscIdentity(disc);
             _activeBluRayTitleIndex = _bluRayTitleCache.TryGetValue(_loadedBluRayCacheKey, out var cachedBluRayTitles) && cachedBluRayTitles.Count > 0
                 ? cachedBluRayTitles.OrderByDescending(title => title.Duration).First().Index
                 : -1;
-            LastPlaybackError = null;
             await logger.InfoAsync($"Blu-ray request: source=bd://longest, device={device}, label={disc.DisplayName}.", cancellationToken).ConfigureAwait(false);
             await LogNativeDiscLibrariesAsync(cancellationToken).ConfigureAwait(false);
             await WithInitializedContextAsync(context =>
             {
+                EndPlaybackRequest();
                 SetSnapshot(Snapshot with
                 {
                     State = PlaybackState.Loading,
                     Source = $"Blu-ray disc • {device}",
                     Title = CleanDiscTitle(disc.DisplayName, device),
                     Position = TimeSpan.Zero,
-                    Duration = TimeSpan.Zero
+                    Duration = TimeSpan.Zero,
+                    BluRayRuntime = _bluRayObserver.BeginLoad(_loadedBluRayCacheKey)
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _library.Command(context, "loadfile", "bd://longest", "replace");
+                _requests.BeginRequest(LoadSource(context, "bd://longest"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -272,7 +423,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _activeBluRayEditionSelector = resolution.Selector;
             _bluRayVerificationPending = true;
             _bluRayVerificationSource = $"Blu-ray disc • {device} • title {titleIndex + 1}";
-            LastPlaybackError = null;
 
             await logger.InfoAsync(
                 $"Blu-ray title resolved: MakeMKV title {requested.DisplayNumber} ({DescribeBluRayTitle(requested)}) -> " +
@@ -281,17 +431,19 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
             await WithInitializedContextAsync(context =>
             {
+                EndPlaybackRequest();
                 SetSnapshot(Snapshot with
                 {
                     State = PlaybackState.Loading,
                     Source = _bluRayVerificationSource,
                     Title = $"{CleanDiscTitle(disc.DisplayName, device)} — Title {titleIndex + 1}",
                     Position = TimeSpan.Zero,
-                    Duration = TimeSpan.Zero
+                    Duration = TimeSpan.Zero,
+                    BluRayRuntime = _bluRayObserver.BeginLoad(cacheKey)
                 });
 
                 _library.SetProperty(context, "bluray-device", device);
-                _library.Command(context, "loadfile", $"bd://{resolution.Selector}", "replace");
+                _requests.BeginRequest(LoadSource(context, $"bd://{resolution.Selector}"));
                 _paused = false;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -345,7 +497,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         try
         {
             ConfigureDiscDecryptionProvider();
-            if (!_library.TryLoad(out var loadError))
+            if (!_library.TryLoad(_enginePath, out var loadError))
             {
                 throw new InvalidOperationException(loadError ?? "libmpv could not be loaded.");
             }
@@ -467,7 +619,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         var detail =
             $"requested MakeMKV title {requested.DisplayNumber} ({DescribeBluRayTitle(requested)}), but libbluray edition " +
             $"{selector} (title {selector + 1}) loaded runtime={FormatDuration(actualDuration)}, chapters={actualChapterCount}";
-        LastPlaybackError = "The loaded Blu-ray content does not match the selected title. Playback was stopped.";
         await logger.ErrorAsync(
             $"Blu-ray title verification failed: {detail}. Playback was stopped rather than risk playing the wrong title.",
             cancellationToken: cancellationToken).ConfigureAwait(false);
@@ -478,11 +629,15 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             await logger.WarningAsync($"Could not stop the mismatched Blu-ray title: {ex.Message}", cancellationToken).ConfigureAwait(false);
         }
 
+        EndPlaybackRequest(preserveOutcome: true);
+        LastPlaybackError = "The loaded Blu-ray content does not match the selected title. Playback was stopped.";
+
         SetSnapshot(Snapshot with
         {
             State = PlaybackState.Stopped,
             Position = TimeSpan.Zero,
-            Duration = TimeSpan.Zero
+            Duration = TimeSpan.Zero,
+            BluRayRuntime = _bluRayObserver.Reset()
         });
     }
 
@@ -578,6 +733,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             throw new InvalidOperationException("The selected optical source is not a DVD.");
         if (!disc.IsReady)
             throw new InvalidOperationException("The DVD drive is not ready.");
+        RequireEngineForDvd();
 
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         long generation = -1;
@@ -593,7 +749,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _requestedDvdMetadataIndex = _activeDvdTitleIndex;
             _activeDvdPlaybackTitleNumber = -1;
             _dvdHostReconciliationPending = true;
-            LastPlaybackError = null;
 
             await StopInternalPlaybackAsync(cancellationToken).ConfigureAwait(false);
             generation = BeginDvdHostGeneration();
@@ -603,10 +758,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 Source = $"DVD disc • {device}",
                 Title = CleanDiscTitle(disc.DisplayName, device, "DVD Disc"),
                 Position = TimeSpan.Zero,
-                Duration = TimeSpan.Zero
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = BluRayRuntimeObservation.None
             });
 
             _dvdHost ??= _dvdHostFactory(logger);
+            _dvdHost.Engine = new DvdHostEngine(SharedEnginePath, _hardwareDecoding);
             await _dvdHost.StartAsync(
                 _videoWindowHandle,
                 disc,
@@ -619,6 +776,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         catch (Exception ex)
         {
             await AbandonDvdHostGenerationAsync(generation, ex).ConfigureAwait(false);
+            await ThrowIfEngineChangedAsync(ex).ConfigureAwait(false);
             throw;
         }
         finally
@@ -636,6 +794,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             throw new InvalidOperationException("The DVD drive is not ready.");
         if (titleIndex < 0)
             throw new ArgumentOutOfRangeException(nameof(titleIndex));
+        RequireEngineForDvd();
 
         await _discDiscoveryGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         long generation = -1;
@@ -670,7 +829,6 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             _activeDvdPlaybackTitleNumber = dvdTitleNumber;
             _dvdHostReconciliationPending = true;
             _activeDvdTitleIndex = titleIndex;
-            LastPlaybackError = null;
 
             await StopInternalPlaybackAsync(cancellationToken).ConfigureAwait(false);
             generation = BeginDvdHostGeneration();
@@ -680,10 +838,12 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 Source = $"DVD disc • {device} • title {dvdTitleNumber + 1}",
                 Title = $"{CleanDiscTitle(disc.DisplayName, device, "DVD Disc")} — Title {dvdTitleNumber + 1}",
                 Position = TimeSpan.Zero,
-                Duration = TimeSpan.Zero
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = BluRayRuntimeObservation.None
             });
 
             _dvdHost ??= _dvdHostFactory(logger);
+            _dvdHost.Engine = new DvdHostEngine(SharedEnginePath, _hardwareDecoding);
             await _dvdHost.StartAsync(
                 _videoWindowHandle,
                 disc,
@@ -699,6 +859,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         catch (Exception ex)
         {
             await AbandonDvdHostGenerationAsync(generation, ex).ConfigureAwait(false);
+            await ThrowIfEngineChangedAsync(ex).ConfigureAwait(false);
             throw;
         }
         finally
@@ -1021,6 +1182,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         };
         startInfo.ArgumentList.Add(device);
         startInfo.ArgumentList.Add("0");
+        startInfo.ArgumentList.Add(SharedEnginePath);
 
         await logger.InfoAsync($"Building full DVD title map for {device} before playback using the first authored title as the probe anchor.", cancellationToken).ConfigureAwait(false);
 
@@ -1376,7 +1538,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         if (Snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused or PlaybackState.Loading))
             return;
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _paused = !_paused;
             _library.SetProperty(context, "pause", _paused ? "yes" : "no");
@@ -1396,16 +1558,20 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             await LogPlaybackStoppedAsync(previous, cancellationToken).ConfigureAwait(false);
             return;
         }
+        if (!IsInitialized) return; // Without an engine nothing plays, and a caller that stops first can go on.
 
         await WithInitializedContextAsync(context =>
         {
             _library.Command(context, "stop");
+            EndPlaybackRequest();
+            ClearNetworkPause(context);
             _paused = false;
             SetSnapshot(Snapshot with
             {
                 State = PlaybackState.Stopped,
                 Position = TimeSpan.Zero,
-                Duration = TimeSpan.Zero
+                Duration = TimeSpan.Zero,
+                BluRayRuntime = _bluRayObserver.Reset()
             });
         }, cancellationToken).ConfigureAwait(false);
         await LogPlaybackStoppedAsync(previous, cancellationToken).ConfigureAwait(false);
@@ -1424,30 +1590,42 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             cancellationToken).ConfigureAwait(false);
     }
 
+    // libmpv reports success for a seek that a stream cannot perform.
+    private void ThrowIfNotSeekable()
+    {
+        if (Snapshot.Network is { CanSeek: false }) throw new InvalidOperationException("This stream does not support seeking.");
+    }
+
     public async Task SeekRelativeAsync(double seconds, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SeekRelativeAsync(seconds, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await WithInitializedContextAsync(context =>
-            _library.Command(context, "seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "relative+exact"),
-            cancellationToken).ConfigureAwait(false);
+        await RunPlayerCommandAsync(context =>
+        {
+            _bluRayObserver.OnDiscontinuity();
+            _library.Command(context, "seek", seconds.ToString("0.###", CultureInfo.InvariantCulture), "relative+exact");
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SeekAbsoluteAsync(double seconds, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SeekAbsoluteAsync(seconds, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await WithInitializedContextAsync(context =>
-            _library.Command(context, "seek", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture), "absolute+exact"),
-            cancellationToken).ConfigureAwait(false);
+        await RunPlayerCommandAsync(context =>
+        {
+            _bluRayObserver.OnDiscontinuity();
+            _library.Command(context, "seek", Math.Max(0, seconds).ToString("0.###", CultureInfo.InvariantCulture), "absolute+exact");
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SetMutedAsync(bool muted, CancellationToken cancellationToken = default)
@@ -1459,7 +1637,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             _library.SetProperty(context, "mute", muted ? "yes" : "no");
             SetSnapshot(Snapshot with { IsMuted = muted });
@@ -1477,7 +1655,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         }
         if (!IsInitialized) return;
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
             _library.SetProperty(context, "volume", volume.ToString("0.##", CultureInfo.InvariantCulture)),
             cancellationToken).ConfigureAwait(false);
     }
@@ -1582,7 +1760,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
         {
             var property = track.Kind switch
             {
@@ -1597,15 +1775,18 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
     public async Task SelectChapterAsync(int chapterIndex, CancellationToken cancellationToken = default)
     {
+        ThrowIfNotSeekable();
         if (_usingDvdHost && _dvdHost is { IsActive: true })
         {
             await _dvdHost.SelectChapterAsync(chapterIndex, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await WithInitializedContextAsync(context =>
-            _library.SetProperty(context, "chapter", Math.Max(0, chapterIndex).ToString(CultureInfo.InvariantCulture)),
-            cancellationToken).ConfigureAwait(false);
+        await RunPlayerCommandAsync(context =>
+        {
+            _bluRayObserver.OnDiscontinuity();
+            _library.SetProperty(context, "chapter", Math.Max(0, chapterIndex).ToString(CultureInfo.InvariantCulture));
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task LoadExternalSubtitleAsync(string path, CancellationToken cancellationToken = default)
@@ -1620,8 +1801,40 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context => _library.Command(context, "sub-add", fullPath, "select"), cancellationToken)
+        await RunPlayerCommandAsync(context => _library.Command(context, "sub-add", fullPath, "select"), cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    // The position before controls covered it. Null while subtitles are where they belong.
+    private string? _subtitlePosition;
+
+    public async Task SetSubtitleLiftAsync(double percent, CancellationToken cancellationToken = default)
+    {
+        if (_disposed) return;
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!IsInitialized) return;
+            if (!(percent > 0))
+            {
+                if (_subtitlePosition is { } original && _library.TrySetProperty(_context, "sub-pos", original)) _subtitlePosition = null;
+                return;
+            }
+
+            _subtitlePosition ??= _library.GetProperty(_context, "sub-pos");
+            if (!double.TryParse(_subtitlePosition, NumberStyles.Float, CultureInfo.InvariantCulture, out var from))
+            {
+                _subtitlePosition = null;
+                return;
+            }
+
+            var lifted = Math.Max(0, from - Math.Min(percent, 60));
+            _library.TrySetProperty(_context, "sub-pos", lifted.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async Task SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken = default)
@@ -1632,7 +1845,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
             return;
         }
 
-        await WithInitializedContextAsync(context =>
+        await RunPlayerCommandAsync(context =>
             _library.SetProperty(context, "sub-delay", seconds.ToString("0.###", CultureInfo.InvariantCulture)),
             cancellationToken).ConfigureAwait(false);
     }
@@ -1640,6 +1853,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
     private async Task PollPlaybackAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        (long LoadId, bool IsLibMmbd)? providerResult = null;
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
@@ -1651,15 +1865,40 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 }
 
                 List<MpvDiagnosticEvent> diagnosticEvents = [];
+                long? providerCheckLoad = null;
+                string? decoding = null;
+                var endedRequests = 0L;
                 await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
                     if (!IsInitialized) continue;
+                    endedRequests = _endedRequests;
 
-                    diagnosticEvents.AddRange(_library.DrainEvents(_context));
+                    // Events of an earlier file must not change the state of the newest request.
+                    // Without entry ids (unknown origin) the playback state falls back to event
+                    // order, but the Blu-ray observer accepts no such evidence.
+                    diagnosticEvents = _requests.Attribute(_library.DrainEvents(_context), ReadInsertedEntries);
 
-                    var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded");
-                    var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error");
+                    // A single drain can contain an error for one playlist item and a successful
+                    // start for the next. Keep all diagnostics but publish only the final item.
+                    var childStart = _requests.IsPlaylist
+                        ? diagnosticEvents.FindLastIndex(e => e.Kind == "start-file" && e.Origin == PlaybackEventOrigin.Current)
+                        : -1;
+                    if (childStart >= 0)
+                    {
+                        LastPlaybackError = null;
+                        for (var i = 0; i < childStart; i++)
+                            if (diagnosticEvents[i].Origin == PlaybackEventOrigin.Current)
+                                diagnosticEvents[i] = diagnosticEvents[i] with { Origin = PlaybackEventOrigin.Earlier };
+                    }
+
+                    var fileLoaded = diagnosticEvents.Any(item => item.Kind == "file-loaded" && item.Origin != PlaybackEventOrigin.Earlier);
+                    var failed = diagnosticEvents.LastOrDefault(item => item.Kind == "end-file" && item.Level == "error" && item.Origin != PlaybackEventOrigin.Earlier);
+
+                    // The cause is assigned here, under the gate, so that no new request can start
+                    // between attributing an error and assigning it.
+                    if (diagnosticEvents.LastOrDefault(IsCause) is { } cause)
+                        LastPlaybackError = cause.Message;
 
                     var position = ParseSeconds(_library.GetProperty(_context, "time-pos"));
                     var duration = ParseSeconds(_library.GetProperty(_context, "duration"));
@@ -1668,6 +1907,32 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                     var mute = _library.GetProperty(_context, "mute");
 
                     var playbackTitle = Snapshot.Title;
+                    var playbackSource = Snapshot.Source;
+                    if (_requests.IsPlaylist && (childStart >= 0 || fileLoaded))
+                    {
+                        var path = _library.GetProperty(_context, "path");
+                        var entry = childStart >= 0 ? diagnosticEvents[childStart].EntryId ?? 0 : _network?.State.Entry ?? 0;
+                        // The guard still knows a refused or failed entry when "path" is already empty.
+                        var remote = _networkGuard?.Find(entry)
+                            ?? (string.IsNullOrWhiteSpace(path) ? null : NetworkPolicy.Classify(path));
+                        if (remote is { IsRemote: true })
+                        {
+                            if (childStart >= 0 || _network is null)
+                                _network = new NetworkLoad(entry) { Refusal = remote.Refusal };
+                            playbackSource = NetworkMediaUrl.SourceLabel(remote.Address);
+                            playbackTitle = NetworkMediaUrl.Host(remote.Address);
+                        }
+                        else if (!string.IsNullOrWhiteSpace(path))
+                        {
+                            LeaveNetworkEntry();
+                            playbackSource = path;
+                            playbackTitle = Path.GetFileNameWithoutExtension(path);
+                        }
+                    }
+
+                    // libmpv's own text says nothing useful here, and the log lines around it cannot be attributed.
+                    if (failed is { Origin: PlaybackEventOrigin.Current } && _network is { } failedStream)
+                        LastPlaybackError = failedStream.Refusal ?? NetworkPolicy.DescribeFailure(failed.ErrorCode);
                     if (Snapshot.Source?.StartsWith(
                             "Blu-ray disc",
                             StringComparison.OrdinalIgnoreCase) == true)
@@ -1688,7 +1953,17 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         {
                             state = PlaybackState.Faulted;
                         }
-                        else if (Snapshot.State == PlaybackState.Loading && !fileLoaded)
+                        else if (Snapshot.State == PlaybackState.Faulted && childStart < 0 && !fileLoaded)
+                        {
+                            // Preserve the failure across idle polls. Only a new open, item or Stop ends it.
+                            state = PlaybackState.Faulted;
+                        }
+                        else if (Snapshot.State == PlaybackState.Stopped && !_requests.HasRequest)
+                        {
+                            // libmpv needs a moment to become idle after a stop.
+                            state = PlaybackState.Stopped;
+                        }
+                        else if ((Snapshot.State == PlaybackState.Loading || childStart >= 0) && !fileLoaded)
                         {
                             // Do not report Playing until mpv has completed the final file/title load.
                             state = PlaybackState.Loading;
@@ -1701,16 +1976,43 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                         }
                     }
 
+                    if (_network is not null)
+                        (state, position, duration) = UpdateNetworkStream(_context, state, position, duration);
+
+                    // A provider result counts only after everything libmpv reported up to now, so
+                    // an error or a lost history during the check still prevents a confirmation.
+                    foreach (var item in diagnosticEvents) _bluRayObserver.OnEvent(item);
+                    if (providerResult is { } result) _bluRayObserver.OnProviderCheck(result.LoadId, result.IsLibMmbd);
+                    providerResult = null;
+                    if (_bluRayObserver.Current.DiscKey is not null)
+                    {
+                        _bluRayObserver.OnSample(new BluRayPlaybackSample(
+                            Stopwatch.GetElapsedTime(0),
+                            position,
+                            state == PlaybackState.Playing,
+                            IsYes(_library.GetProperty(_context, "seeking")),
+                            IsYes(_library.GetProperty(_context, "paused-for-cache"))));
+                        if (_bluRayObserver.NeedsProviderCheck || _bluRayObserver.NeedsConfirmationCheck)
+                            providerCheckLoad = _bluRayObserver.Current.LoadId;
+                    }
+
                     var next = Snapshot with
                     {
                         State = state,
+                        Source = playbackSource,
                         Title = playbackTitle,
                         Position = position,
                         Duration = duration,
-                        IsMuted = string.Equals(mute, "yes", StringComparison.OrdinalIgnoreCase)
+                        IsMuted = string.Equals(mute, "yes", StringComparison.OrdinalIgnoreCase),
+                        DisplayAspect = DisplayAspect.Read(_library, _context),
+                        BluRayRuntime = _bluRayObserver.Current
                     };
 
-                    if (next != Snapshot) SetSnapshot(next);
+                    if (next with { Network = _network?.State } != Snapshot) SetSnapshot(next);
+
+                    if (fileLoaded) _decodingReport = DecodingReportDelay;
+                    if (_decodingReport > 0 && state == PlaybackState.Playing && --_decodingReport == 0)
+                        decoding = _library.GetProperty(_context, "hwdec-current");
 
                     if (fileLoaded && _bluRayVerificationPending)
                     {
@@ -1734,17 +2036,25 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
                 foreach (var item in diagnosticEvents)
                 {
-                    var message = $"mpv[{item.Prefix}/{item.Level}] {item.Message}";
+                    var message = $"mpv[{item.Prefix}/{item.Level}] {_networkRedactor.Redact(item.Message)}";
+                    var logOrigin = item.Kind == "log" ? DescribeOrigin(item, false) : string.Empty;
                     if (item.Level is "error" or "fatal")
                     {
-                        LastPlaybackError = item.Message;
-                        await logger.ErrorAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
+                        // A request that started while these lines are written makes them earlier.
+                        var superseded = endedRequests != Interlocked.Read(ref _endedRequests);
+                        await logger.ErrorAsync(message + DescribeOrigin(item, superseded), cancellationToken: cancellationToken).ConfigureAwait(false);
                     }
                     else if (item.Level is "warn" or "warning")
-                        await logger.WarningAsync(message, cancellationToken).ConfigureAwait(false);
+                        await logger.WarningAsync(message + logOrigin, cancellationToken).ConfigureAwait(false);
                     else
-                        await logger.InfoAsync(message, cancellationToken).ConfigureAwait(false);
+                        await logger.InfoAsync(message + logOrigin, cancellationToken).ConfigureAwait(false);
                 }
+
+                if (!string.IsNullOrEmpty(decoding)) // empty without a video track
+                    await logger.InfoAsync($"Video decoding: {(decoding == "no" ? "software" : $"hardware ({decoding})")}.", cancellationToken).ConfigureAwait(false);
+                if (providerCheckLoad is long loadId)
+                    providerResult = (loadId, await CheckLoadedProviderAsync(loadId, cancellationToken).ConfigureAwait(false));
+                await LogBluRayRuntimeAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1752,67 +2062,177 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         }
     }
 
+    /// <summary>
+    /// Applies what is known about the current network stream to one poll: the loading deadline,
+    /// buffering, the proven length and the end. libmpv has no reliable load timeout for these
+    /// streams, and with keep-open it reports an ended stream as an ordinary pause.
+    /// </summary>
+    private (PlaybackState State, TimeSpan Position, TimeSpan Duration) UpdateNetworkStream(
+        nint context, PlaybackState state, TimeSpan position, TimeSpan duration)
+    {
+        var stream = _network!;
+        if (state == PlaybackState.Loading)
+        {
+            if (Stopwatch.GetElapsedTime(stream.Started) < NetworkLoadLimit) return (state, TimeSpan.Zero, TimeSpan.Zero);
+            EndNetworkStream(context, stream, NetworkStreamEnding.None);
+            LastPlaybackError = NetworkPolicy.LoadTimedOut(NetworkLoadLimit);
+            return (PlaybackState.Faulted, TimeSpan.Zero, TimeSpan.Zero);
+        }
+
+        if (state is not (PlaybackState.Playing or PlaybackState.Paused)) return (state, TimeSpan.Zero, TimeSpan.Zero);
+
+        stream.Timeline.Observe(new NetworkSample(
+            duration.TotalSeconds,
+            ParseDouble(_library.GetProperty(context, "demuxer-cache-time")),
+            // A node property; its string form is JSON.
+            _library.GetProperty(context, "demuxer-cache-state")?.Contains("\"eof\":true", StringComparison.Ordinal) == true,
+            string.Equals(_library.GetProperty(context, "file-format"), "hls", StringComparison.OrdinalIgnoreCase)));
+        var isFixed = stream.Timeline.IsFixed;
+
+        if (IsYes(_library.GetProperty(context, "eof-reached")) && IsLastEntry(context))
+        {
+            EndNetworkStream(context, stream, !isFixed ? NetworkStreamEnding.Ended
+                : stream.Timeline.ReachedEnd(position.TotalSeconds, duration.TotalSeconds) ? NetworkStreamEnding.Finished
+                : NetworkStreamEnding.EndedEarly);
+            return (PlaybackState.Stopped, TimeSpan.Zero, TimeSpan.Zero);
+        }
+
+        var speed = ParseDouble(_library.GetProperty(context, "speed"));
+        stream.State = stream.State with
+        {
+            IsBuffering = IsYes(_library.GetProperty(context, "paused-for-cache")),
+            IsSeeking = IsYes(_library.GetProperty(context, "seeking")),
+            HasFixedDuration = isFixed,
+            CanSeek = isFixed && IsYes(_library.GetProperty(context, "seekable")),
+            PlaybackSpeed = speed > 0 ? speed : 1
+        };
+        return (state, position, isFixed ? duration : TimeSpan.Zero);
+    }
+
+    // Between two playlist entries the engine can report the end of the first one for a moment.
+    private bool IsLastEntry(nint context) =>
+        !_requests.IsPlaylist ||
+        ParseInt(_library.GetProperty(context, "playlist-playing-pos"), -1) == ParseInt(_library.GetProperty(context, "playlist/count")) - 1;
+
+    // The outcome still belongs to the request that opened the stream.
+    private void EndNetworkStream(nint context, NetworkLoad stream, NetworkStreamEnding ending)
+    {
+        _library.Command(context, "stop");
+        EndPlaybackRequest(preserveOutcome: true);
+        ClearNetworkPause(context);
+        _paused = false;
+        stream.State = new NetworkStreamState(stream.State.Entry) { Ending = ending };
+        _network = stream;
+    }
+
+    private void LeaveNetworkEntry()
+    {
+        if (_network is null) return;
+        _network = null;
+        _clearPause = true;
+    }
+
+    // Only an error proven to belong to the current request explains its failure. libmpv's report
+    // that log messages were dropped is never one.
+    private static bool IsCause(MpvDiagnosticEvent item) =>
+        item is { Level: "error" or "fatal", Origin: PlaybackEventOrigin.Current } && !BluRayRuntimeObserver.IsHistoryLoss(item);
+
+    // Tells a reader of the log which error lines are not confirmed causes of the current request.
+    private static string DescribeOrigin(MpvDiagnosticEvent item, bool superseded) =>
+        BluRayRuntimeObserver.IsHistoryLoss(item) ? " [log messages were lost, not a playback error]"
+        : superseded || item.Origin == PlaybackEventOrigin.Earlier ? " [not from the current request]"
+        : item.Origin == PlaybackEventOrigin.Unknown ? " [unattributed: may belong to another request]"
+        : string.Empty;
+
+    // The first insert id comes from an owned REDIRECT. Match the inserted slice in
+    // the native playlist instead of assuming IDs are consecutive or trusting the next start.
+    // The service is the only playlist writer and holds the playback gate here.
+    private IEnumerable<long> ReadInsertedEntries(long first, int length)
+    {
+        var count = ParseInt(_library.GetProperty(_context, "playlist/count"));
+        if (count < length) return [];
+        var ids = new List<long>();
+        for (int i = 0; i < count; i++)
+        {
+            if (!long.TryParse(_library.GetProperty(_context, $"playlist/{i}/id"), out var id) || id <= 0)
+                return [];
+            if (id == first || ids.Count > 0) ids.Add(id);
+            if (ids.Count == length) return ids;
+        }
+        return [];
+    }
+
+    // Identifies the loaded AACS provider outside the gate (it lists modules and hashes a small
+    // file). The next poll applies the result, and only if the same load is still current.
+    private async Task<bool> CheckLoadedProviderAsync(long loadId, CancellationToken cancellationToken)
+    {
+        var module = _loadedProvider();
+        await logger.InfoAsync($"Blu-ray runtime provider check (load {loadId}): {module.Detail}.", cancellationToken).ConfigureAwait(false);
+        return module.IsLibMmbd;
+    }
+
+    private async Task LogBluRayRuntimeAsync(CancellationToken cancellationToken)
+    {
+        var observation = Snapshot.BluRayRuntime;
+        if (observation == _loggedBluRayRuntime) return;
+        _loggedBluRayRuntime = observation;
+        var meaning = observation.State switch
+        {
+            BluRayRuntimeState.ProviderLoaded => "LibMMBD is loaded for this load; clean playback is not confirmed yet",
+            BluRayRuntimeState.PlaybackConfirmed =>
+                $"LibMMBD is loaded and {BluRayRuntimeObserver.ConfirmationThreshold.TotalSeconds:0} s of clean playback were observed; this disc and session only",
+            BluRayRuntimeState.LoadFailed => "the disc did not load",
+            BluRayRuntimeState.PlaybackErrors => "the playback engine reported errors for this load",
+            _ => null
+        };
+        if (meaning is not null)
+            await logger.InfoAsync($"Blu-ray runtime observation (load {observation.LoadId}): {observation.State}; {meaning}.", cancellationToken).ConfigureAwait(false);
+        if (observation.EvidenceIncomplete)
+            await logger.InfoAsync(
+                $"Blu-ray runtime observation (load {observation.LoadId}): evidence is incomplete because libmpv events or messages were lost or could not be attributed to this load. " +
+                (observation.State == BluRayRuntimeState.PlaybackConfirmed
+                    ? "The earlier confirmation stands, but later playback is not covered."
+                    : "This load will not be confirmed; a new load can be.") +
+                " The available evidence cannot establish the cause.", cancellationToken).ConfigureAwait(false);
+    }
+
+    // Values present before Parallax touched them (for example a user-supplied libaacs), so a
+    // later refresh that finds no usable provider restores them instead of clearing them.
+    private readonly string? _originalLibAacsPath = Environment.GetEnvironmentVariable("LIBAACS_PATH");
+    private readonly string? _originalLibBdPlusPath = Environment.GetEnvironmentVariable("LIBBDPLUS_PATH");
+    private LibMmbdProviderReport? _providerReport;
 
     private void ConfigureDiscDecryptionProvider()
     {
-        if (!string.IsNullOrWhiteSpace(_discDecryptionProvider))
-            return;
-
-        var candidates = new List<string>();
-        var configured = Environment.GetEnvironmentVariable("PARALLAX_STUDIO_LIBMMBD");
-        if (!string.IsNullOrWhiteSpace(configured))
-            candidates.Add(configured);
-
-        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        if (!string.IsNullOrWhiteSpace(programFilesX86))
-            candidates.Add(Path.Combine(programFilesX86, "MakeMKV", "libmmbd64.dll"));
-
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (!string.IsNullOrWhiteSpace(programFiles))
-            candidates.Add(Path.Combine(programFiles, "MakeMKV", "libmmbd64.dll"));
-
-        var libMmbd = candidates
-            .Select(Path.GetFullPath)
-            .FirstOrDefault(File.Exists);
-
-        if (libMmbd is null)
-        {
-            _discDecryptionProvider = "plain libaacs/libbdplus fallback";
-            return;
-        }
-
-        Environment.SetEnvironmentVariable("LIBAACS_PATH", libMmbd, EnvironmentVariableTarget.Process);
-        Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", libMmbd, EnvironmentVariableTarget.Process);
-
-        var runtimeDirectory = AppContext.BaseDirectory;
-        var runtimeAacs = Path.Combine(runtimeDirectory, "libaacs.dll");
-        var runtimeBdPlus = Path.Combine(runtimeDirectory, "libbdplus.dll");
-        var aliasesStaged = FilesMatch(libMmbd, runtimeAacs) && FilesMatch(libMmbd, runtimeBdPlus);
-        _discDecryptionProvider = aliasesStaged
-            ? $"MakeMKV LibMMBD active via staged libaacs.dll/libbdplus.dll ({libMmbd})"
-            : $"MakeMKV LibMMBD detected but runtime aliases are not staged ({libMmbd})";
+        if (_providerReport is null)
+            RefreshDiscDecryptionProvider();
     }
 
-    private static bool FilesMatch(string left, string right)
+    /// <summary>
+    /// Re-inspects the LibMMBD provider from static file evidence (never loading it or running
+    /// MakeMKV) and points libbluray at it only when it passes every static check. Called at the
+    /// start of each Blu-ray open so a provider installed, changed or removed while Parallax runs
+    /// is recognized without a restart; never called during ordinary playback.
+    /// </summary>
+    private void RefreshDiscDecryptionProvider()
     {
-        try
-        {
-            if (!File.Exists(left) || !File.Exists(right)) return false;
-            var leftInfo = new FileInfo(left);
-            var rightInfo = new FileInfo(right);
-            if (leftInfo.Length != rightInfo.Length) return false;
-            return File.ReadAllBytes(left).AsSpan().SequenceEqual(File.ReadAllBytes(right));
-        }
-        catch
-        {
-            return false;
-        }
+        var report = LibMmbdProviderInspector.Inspect(LibMmbdDiscoveryOptions.FromEnvironment());
+        // Unchanged rule: only a usable installed provider is offered through the variables.
+        var usable = report.InstalledProviderUsable;
+        Environment.SetEnvironmentVariable("LIBAACS_PATH", usable ? report.ProviderPath : _originalLibAacsPath, EnvironmentVariableTarget.Process);
+        Environment.SetEnvironmentVariable("LIBBDPLUS_PATH", usable ? report.ProviderPath : _originalLibBdPlusPath, EnvironmentVariableTarget.Process);
+        _providerReport = report;
+        _discDecryptionProvider = report.State == LibMmbdProviderState.Missing
+            ? "none identified (no MakeMKV LibMMBD provider found); libbluray may still find one itself"
+            : report.Summary;
     }
 
+    /// <summary>True only when a statically valid provider is present beside this
+    /// build. An installed provider elsewhere is not counted.</summary>
     public bool IsMakeMkvLibMmbdAvailable()
     {
         ConfigureDiscDecryptionProvider();
-        return _discDecryptionProvider?.StartsWith("MakeMKV LibMMBD", StringComparison.Ordinal) == true;
+        return _providerReport?.IsStaged == true;
     }
 
     public string DiscDecryptionProvider
@@ -1820,17 +2240,17 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         get
         {
             ConfigureDiscDecryptionProvider();
-            return _discDecryptionProvider ?? "plain libaacs/libbdplus fallback";
+            return _discDecryptionProvider ?? "none identified";
         }
     }
 
     private async Task LogNativeDiscLibrariesAsync(CancellationToken cancellationToken)
     {
         var baseDirectory = AppContext.BaseDirectory;
-        foreach (var file in new[] { "libmpv-2.dll", "libaacs.dll", "libbdplus.dll", "libdvdcss-2.dll" })
+        foreach (var file in new[] { "libaacs.dll", "libbdplus.dll", "libdvdcss-2.dll" })
         {
             var path = Path.Combine(baseDirectory, file);
-            await logger.InfoAsync($"Native library {file}: {(File.Exists(path) ? path : "not present in output directory")}", cancellationToken)
+            await logger.InfoAsync($"Optional user-managed library {file}: {(File.Exists(path) ? $"present at {path} (file check only)" : "not present beside this build")}", cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -1893,13 +2313,32 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         return TimeSpan.FromSeconds(seconds);
     }
 
+    /// <summary>
+    /// Ends the current libmpv request together with its cause of failure; called under _gate
+    /// before every new request and on stop. Later events of that request are Earlier, also when
+    /// libmpv refuses the new one.
+    /// </summary>
+    private void EndPlaybackRequest(bool preserveOutcome = false)
+    {
+        _requests.EndRequest();
+        LeaveNetworkEntry();
+        var generation = Interlocked.Increment(ref _endedRequests);
+        // A verification failure terminates native playback, but its explanation still
+        // belongs to the title that initiated it, not to a new presentation request.
+        if (!preserveOutcome) Interlocked.Exchange(ref _outcomeId, generation);
+        LastPlaybackError = null;
+    }
+
     private async Task StopInternalPlaybackAsync(CancellationToken cancellationToken)
     {
         if (!IsInitialized) return;
         await WithInitializedContextAsync(context =>
         {
             try { _library.Command(context, "stop"); } catch { }
+            EndPlaybackRequest();
+            ClearNetworkPause(context);
             _paused = false;
+            _bluRayObserver.Reset();
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -1918,6 +2357,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         {
             _dvdHostGeneration++;
             _minimumDvdSessionId = (_dvdHost?.SessionId ?? 0) + 1;
+            LastPlaybackError = null; // a failure of the replaced host is not this one's cause
             _usingDvdHost = true;
             return _dvdHostGeneration;
         }
@@ -2107,18 +2547,43 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
         _pollTask ??= PollPlaybackAsync(_pollCancellation.Token);
     }
 
-    private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken)
+    // These controls cannot submit or end a request. A refusal still reaches the caller,
+    // but only playback events should end an already playing/paused file in this case.
+    private Task RunPlayerCommandAsync(Action<nint> action, CancellationToken cancellationToken) =>
+        WithInitializedContextAsync(action, cancellationToken, playerCommand: true);
+
+    /// <summary>The engine file for the DVD processes: the loaded one, so that every process uses the same.</summary>
+    private string SharedEnginePath => _library.LoadedPath ?? _enginePath ?? string.Empty;
+
+    // DVDs play in their own process. Without an engine it could only fail with a less useful message.
+    private void RequireEngineForDvd()
+    {
+        if (_videoWindowHandle == nint.Zero && _engineError is { } reason) throw new PlaybackEngineUnavailableException(reason);
+    }
+
+    // The DVD host checks the engine file again and reports a refusal only in its own words. If the file
+    // changed since it was loaded here, that is the reason to show.
+    private async Task ThrowIfEngineChangedAsync(Exception failure)
+    {
+        if (failure is OperationCanceledException or OpticalTitleUnavailableException || _library.LoadedPath is not { } path) return;
+        if (await CheckEngineAsync(path, CancellationToken.None).ConfigureAwait(false) is { } reason)
+            throw new PlaybackEngineUnavailableException(reason, failure);
+    }
+
+    private async Task WithInitializedContextAsync(Action<nint> action, CancellationToken cancellationToken, bool playerCommand = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!IsInitialized) throw new InvalidOperationException("libmpv is not initialized yet.");
+            if (!IsInitialized) throw _engineError is { } reason ? new PlaybackEngineUnavailableException(reason) : new InvalidOperationException("libmpv is not initialized yet.");
             action(_context);
         }
         catch (Exception ex)
         {
-            SetSnapshot(Snapshot with { State = PlaybackState.Faulted });
+            if (!playerCommand || ex is not InvalidOperationException || !IsInitialized ||
+                Snapshot.State is not (PlaybackState.Playing or PlaybackState.Paused))
+                SetSnapshot(Snapshot with { State = PlaybackState.Faulted });
             await logger.ErrorAsync("libmpv operation failed.", ex, cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -2130,8 +2595,25 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
 
     private void SetSnapshot(PlaybackSnapshot snapshot)
     {
+        snapshot = snapshot with
+        {
+            RequestId = Interlocked.Read(ref _outcomeId),
+            Network = _network?.State,
+            FailureDetail = snapshot.State is PlaybackState.Stopped or PlaybackState.Faulted ? LastPlaybackError : null,
+            // A source that is still loading has no picture yet; the previous one must not lend it a shape.
+            DisplayAspect = snapshot.State is PlaybackState.Playing or PlaybackState.Paused ? snapshot.DisplayAspect : 0
+        };
         Snapshot = snapshot;
         StateChanged?.Invoke(this, new PlaybackStateChangedEventArgs(snapshot));
+    }
+
+    private void DestroyEngine()
+    {
+        _library.TerminateDestroy(_context);
+        _context = nint.Zero;
+        // The guard thread has left libmpv only when it ends. The library is unloaded after this.
+        _networkGuard?.Join(TimeSpan.FromSeconds(5));
+        _networkGuard = null;
     }
 
     public async ValueTask DisposeAsync()
@@ -2170,8 +2652,7 @@ public sealed class MpvPlaybackService(IAppLogger logger) : IPlaybackService
                 try { _library.Command(_context, "stop"); }
                 catch { /* Destruction below must proceed even if stop fails. */ }
 
-                _library.TerminateDestroy(_context);
-                _context = nint.Zero;
+                DestroyEngine();
             }
             _library.Dispose();
         }

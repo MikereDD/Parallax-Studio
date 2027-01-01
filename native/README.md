@@ -1,28 +1,11 @@
-# Native runtime dependencies
+# Local native folder
 
-The `native/` directory is the local source/development staging area for Parallax Studio's native playback dependencies. Native DLLs and bootstrap downloads are intentionally excluded from Git; the manifest and documentation remain tracked.
+Nothing in this folder is part of Parallax Studio. The repository contains no native library, no script downloads one into this folder, and no build copies one out of it. `.gitignore` keeps libraries placed here out of Git.
 
-Run:
+The folder has one use: the engine tests and the packaging gate read `native/libmpv-2.dll` when it exists. The tests use it only if it is the accepted file (see `../README.md`). `PARALLAX_STUDIO_LIBMPV` can name a file elsewhere instead.
 
-```powershell
-.\build.ps1 -Bootstrap -InstallBootstrapTools -Run
-```
+Up to `1.0-dev.5.15` a development bootstrap could download libaacs, libbdplus and libdvdcss into this folder, and builds copied them and an installed MakeMKV LibMMBD into their output. Both were removed (`PX-516`). Files left over from that time are not used by the build and are not deleted. Public packaging reads their checksums so that it can refuse them.
 
-The bootstrap reads `native-dependencies.json`, verifies downloaded artifacts, and stages the pinned x64 runtime set used by the build:
+Parallax Studio never included or downloaded AACS keys.
 
-- `libmpv-2.dll` — required playback backend
-- `libaacs.dll` — optional standard AACS provider
-- `libbdplus.dll` — optional standard BD+ provider
-- `libdvdcss-2.dll` — optional CSS DVD provider; currently pinned to libdvdcss 1.5.0
-
-No AACS keys are included or downloaded by Parallax Studio.
-
-## MakeMKV LibMMBD
-
-MakeMKV is not downloaded into this directory. When a local MakeMKV installation contains `libmmbd64.dll`, `build.ps1` stages that installed file into the **application build output**, not into this source `native/` folder.
-
-For the local protected Blu-ray path the build keeps standard providers as `libaacs.standard.dll` / `libbdplus.standard.dll` when available, then stages the local MakeMKV provider as `libmmbd64.dll` and as the runtime compatibility aliases `libaacs.dll` / `libbdplus.dll`. SHA-256 comparison verifies the aliases match the selected local provider.
-
-The source tree therefore remains free of MakeMKV binaries. Public packaging must separately review whether any locally staged third-party file can be redistributed.
-
-See `../docs/OPTICAL_MEDIA.md` and `../THIRD_PARTY.md` for the full boundary.
+See `../docs/OPTICAL_MEDIA.md`, `../docs/COMPLIANCE.md` and `../THIRD_PARTY.md` for the full boundary.
