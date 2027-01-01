@@ -2,13 +2,23 @@
 
 For installation and the first steps, see the [README](../README.md).
 
+## Layouts
+
+A layout decides where the controls are. Change it in **Settings**, **Layout**, or with the button at the top right, which shows the name of the other layout.
+
+- **Immersive** (default): video fills the window. Sources, playback, media information and playback options float over it when needed and fade when idle. Panels can be pinned.
+- **Basic**: a permanent side panel and transport around the video. The panel can be hidden, also automatically during playback.
+
+## Viewing modes
+
+A viewing mode is temporary and works from either layout. Leaving it returns to the layout you came from.
+
+- **Fullscreen** (`F`): the same floating controls in both layouts. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds, the previous maximized state and the layout are restored on exit.
+- **Mini Player** (`P`): a small picture that stays on top, for films, discs, streams and services, without interrupting playback.
+
 ## Features
 
-- **Immersive:** video fills the window. Sources, playback, media information and playback options float over it when needed and fade when idle. Panels can be pinned.
-- **Basic:** a permanent side panel and transport around the video. The panel can be hidden, also automatically during playback.
-- **Fullscreen:** the same floating controls in both layouts. Mouse movement, control timeout, cursor hiding, and Escape behavior are configurable; window bounds, the previous maximized state and the layout are restored on exit.
-- **Introductions:** a short card with poster, title, year and plot when a film or disc starts, from confirmed matches only.
-- **Mini Player:** a small picture that stays on top, for films, discs, streams and services, without interrupting playback (`P`).
+- **Introductions:** a short card with poster, title, year and plot when a film or disc starts, from confirmed matches only. It appears in the Immersive layout and in fullscreen.
 - **Streaming services:** add websites such as streaming providers under **My Services**. Each opens inside Parallax with its own separate browser profile, and you sign in on the provider's page.
 - **Now Playing v2:** a stronger title hierarchy, local artwork, playback progress, and compact source/video/audio badges. Media Details separates the available stream information from source, runtime, and chapter information, with loading feedback while optical metadata settles.
 - **Local playback:** open or drop a video, then select audio, subtitles, and chapters; load external subtitles and adjust subtitle delay.
@@ -59,7 +69,7 @@ Embedded cover extraction from media containers is still outside this pass. Disc
 
 Blu-ray playback uses libmpv/libbluray. Parallax can browse titles, identify likely main/bonus content, switch titles, and expose audio, subtitle, and chapter navigation. No build and no package contains or copies a provider for protected discs. AACS-protected Blu-ray playback is therefore not provided and not guaranteed. It can work on a machine where libbluray finds a compatible provider that the user installed; this has been observed on one machine (see [OPTICAL_MEDIA.md](OPTICAL_MEDIA.md)). Parallax still detects an installed MakeMKV and uses it for title discovery.
 
-Unprotected Blu-rays play in every build and never require MakeMKV or `KEYDB.cfg`. When a Blu-ray that looks protected (it has an `AACS` directory), or whose protection cannot be determined, is opened without a provider beside Parallax, Parallax still attempts playback and shows a dismissible in-app notice, **Blu-ray playback may be limited**, at most once per disc per session. The notice says whether a LibMMBD provider was not detected, cannot be used, or is installed. It does not predict whether the disc plays. It is updated when a provider is loaded or the disc fails to open, and offers an optional link to the official MakeMKV website. The notice is cleared once Parallax has identified LibMMBD in its own process and seen 10 seconds of clean playback of that disc. With a usable provider beside Parallax it appears only if the disc fails to open. Provider checks read files and the list of loaded modules only; they never load LibMMBD or start MakeMKV. DVDs, local files and streams never show the notice.
+Unprotected Blu-rays play in every build and never require MakeMKV or `KEYDB.cfg`. When a Blu-ray that looks protected (it has an `AACS` directory), or whose protection cannot be determined, is opened without a provider beside Parallax, Parallax still attempts playback and shows a dismissible in-app notice, **Blu-ray playback may be limited**, at most once per disc per session. The notice says whether a LibMMBD provider was not detected, cannot be used, or is installed. It does not predict whether the disc plays. It is updated when a provider is loaded or the disc fails to open, and offers a button that opens the official MakeMKV website. The notice is cleared once Parallax has identified LibMMBD in its own process and seen 10 seconds of clean playback of that disc. With a usable provider beside Parallax it appears only if the disc fails to open. Provider checks read files and the list of loaded modules only; they never load LibMMBD or start MakeMKV. DVDs, local files and streams never show the notice.
 
 ## DVD
 

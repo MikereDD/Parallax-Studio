@@ -319,7 +319,7 @@ Manual public-package check (owner-run, with your own discs): open an unprotecte
 - **A provider is available to libbluray:** the notice appears once and says a provider is installed, or not detected. The log identifies the loaded module. The notice closes by itself after about 10 seconds of playback.
 - **No provider is available:** use a clean, disposable Windows environment, not a machine where a provider was disabled. The notice appears once and says no provider was detected. The disc fails to open, the notice and status bar say so, and Parallax stays usable. After **Dismiss**, a retry of the same disc does not bring the notice back. A new session shows it again.
 
-**Learn about MakeMKV** opens <https://www.makemkv.com/> only when clicked.
+**Learn about MakeMKV** opens `https://www.makemkv.com/` only when clicked.
 
 ## Blu-ray regression
 

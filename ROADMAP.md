@@ -309,7 +309,7 @@ See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SU
 - [ ] Long-playback, repeated-open, disc, resume, and fullscreen soak tests
 - [ ] Upgrade-safe settings schema and reproducible version stamping
 - [ ] Third-party redistribution/license review for packaged native components (exclusions enforced in v1.0-dev.5.6; libmpv no longer packaged since v1.0-dev.5.13)
-- [ ] Final README screenshots. The user guide is in `docs/USER_GUIDE.md`
+- [x] README screenshots and user guide (`docs/USER_GUIDE.md`)
 - [ ] Application updater using the Typezer∅ Windows release standard
 
 ## Supplemental work items (owner direction, 2026-12-27)

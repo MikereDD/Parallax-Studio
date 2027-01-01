@@ -9,7 +9,9 @@
   Part of the <strong>Typezer∅ Studio Suite</strong>.
 </p>
 
-<!-- SCREENSHOT 1 (main picture): Immersive layout, controls visible, self-made or freely licensed film. docs/images/immersive.png -->
+<p align="center">
+  <img src="docs/images/immersive.jpg" width="900" alt="A film playing in the Immersive layout. The picture fills the window; the introduction card with poster and title and the playback controls float over it.">
+</p>
 
 > **Development preview.** Parallax Studio works, but it is not a stable 1.0 yet. It is tested on Windows 11 x64. Windows 10 and Windows on Arm are untested.
 
@@ -20,11 +22,38 @@
 - **DVD, Blu-ray and 4K UHD Blu-ray discs**, with a title browser. [Please read the note on discs](#discs).
 - **Network media:** open a direct HTTP or HTTPS file, an HLS stream or live audio by its address.
 - **Streaming websites:** add the sites you use. Each opens inside Parallax Studio with a browser profile of its own, and you sign in on the site itself.
-- **Three ways to watch:** *Immersive* fills the window with the picture, *Basic* keeps a side panel, and the *Mini Player* stays on top while you do something else.
+- **Two layouts:** *Immersive* and *Basic*, plus fullscreen and a *Mini Player*. [See them below](#layouts-and-viewing-modes).
 - **Artwork and film information** from images beside your files or, if you want, from TMDB.
 - **Six dark themes**, three text sizes and a reduced-motion setting.
 
-<!-- SCREENSHOTS 2 to 4: Basic layout, Mini Player, start screen. docs/images/basic.png, mini-player.png, start.png -->
+## Layouts and viewing modes
+
+A **layout** decides where the controls are. Choose one in Settings or with the button at the top right; playback continues.
+
+| Layout | What it looks like |
+|---|---|
+| **Immersive** (default) | The picture fills the window. Controls and panels float over it and fade when idle |
+| **Basic** | Controls stay around the picture, with a side panel for information, audio, subtitles and chapters |
+
+A **viewing mode** is temporary and works from either layout.
+
+| Viewing mode | What it looks like |
+|---|---|
+| **Fullscreen** (`F`) | The picture fills the screen, with floating controls in both layouts |
+| **Mini Player** (`P`) | A small window that can stay on top while you do something else |
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/basic.jpg" alt="The Basic layout: picture on the left, side panel with media details on the right, playback controls below."><br><sub>Basic layout</sub></td>
+    <td width="50%"><img src="docs/images/mini-player.jpg" alt="The Mini Player: a small window with the picture, pause button, position and volume."><br><sub>Mini Player</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/chapters.jpg" alt="The chapter list floating over the picture in the Immersive layout."><br><sub>Chapters in the Immersive layout</sub></td>
+    <td><img src="docs/images/start.png" alt="The start screen with the buttons Open video, Scan discs and Network stream."><br><sub>Start screen</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots of version 1.0-dev.5.16. The film and its poster were made for these pictures.</sub>
 
 ## Before you start
 
@@ -50,7 +79,7 @@ Only this exact engine file is accepted. Its SHA-256 is `59d68b9670699b30d2c3d47
 Disc playback depends on the disc, the drive and software that you install yourself. **Parallax Studio contains no decryption software and does not promise that a particular disc plays.**
 
 - Unprotected DVDs and Blu-rays need only the playback engine.
-- Parallax Studio can use an installed copy of MakeMKV to read title information and, for Blu-ray, its library. It does not include, download or copy MakeMKV.
+- Parallax Studio can use an installed copy of MakeMKV to read title information and, for Blu-ray, its library. It does not include, download or copy MakeMKV. For a disc that looks protected, a notice in the application offers a button that opens the MakeMKV website; nothing opens unless you click it.
 - 4K UHD Blu-ray was confirmed with **one disc and one drive**. Other discs and drives may not work, and HDR output was not checked.
 - Protected DVDs are not qualified. DVD menus are not supported.
 
@@ -83,11 +112,11 @@ Online artwork and film information are optional and off until you provide your 
 
 | | |
 |---|---|
-| [User guide](docs/USER_GUIDE.md) | Layouts, keyboard, engine, artwork, TMDB, your data |
+| [User guide](docs/USER_GUIDE.md) | Layouts and viewing modes, keyboard, engine, artwork, TMDB, your data |
 | [Building](docs/BUILDING.md) | Requirements, commands, source layout |
 | [Optical media](docs/OPTICAL_MEDIA.md) | How discs are played, and what is not promised |
 | [Third parties](THIRD_PARTY.md) | Components, licenses, what is not included |
-| [Compliance](docs/COMPLIANCE.md) | Distribution rules and open legal questions |
+| [Compliance](docs/COMPLIANCE.md) | Distribution rules, and legal questions that are still open |
 | [Roadmap](ROADMAP.md) and [changelog](CHANGELOG.md) | Plans and history |
 
 Questions and problems: [GitHub issues](https://github.com/MikereDD/Parallax-Studio/issues). Please remove titles, addresses and account names from logs first.

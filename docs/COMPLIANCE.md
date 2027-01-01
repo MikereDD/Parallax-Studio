@@ -14,7 +14,7 @@ State on 2026-12-31 (`PX-519`). This is a technical reading of license texts and
 ## Disposition
 
 - **Conditionally clear:** no unmet requirement was found, as long as the condition holds.
-- **Open:** a question that this project cannot answer itself. It is not an established violation.
+- **Open:** an unresolved uncertainty that this project cannot settle itself. It is **not an established violation**, and recording it here is not an admission of one. `L02` and `L05` are open.
 - **Unmet:** a requirement that applies and is not fulfilled.
 
 | Item | Source code | Portable package | Installer | Condition or open question |
@@ -39,7 +39,7 @@ What `PX-516` changed: the repository no longer downloads libaacs, libbdplus or 
 What stays open, for qualified legal advice before binaries are published:
 
 1. naming an engine build that contains libdvdcss, with its checksum and without a download link;
-2. telling libbluray where a LibMMBD is that the user installed, and the link to the MakeMKV website;
+2. telling libbluray where a LibMMBD is that the user installed, and the button in the application that opens the MakeMKV website. The documents name MakeMKV without a link;
 3. earlier public commits, which still contain the bootstrap. History is not rewritten.
 
 ### L05: TMDB (open)

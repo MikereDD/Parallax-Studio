@@ -3,6 +3,8 @@
 `PX-519`. Documents only; the application and the version are unchanged.
 
 - the README is rewritten for new users and states plainly what is not promised
+- it shows screenshots of `1.0-dev.5.16` with a film made for them, and separates the two layouts from the two viewing modes
+- documents name MakeMKV without linking to it; the button in the application is unchanged
 - the details moved to `docs/USER_GUIDE.md` and `docs/BUILDING.md`
 - the status of `PX-517` and of UHD Blu-ray playback (`PX-518`) is brought up to date
 
