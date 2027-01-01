@@ -1,6 +1,14 @@
+## Unreleased — Public documentation
+
+`PX-519`. Documents only; the application and the version are unchanged.
+
+- the README is rewritten for new users and states plainly what is not promised
+- the details moved to `docs/USER_GUIDE.md` and `docs/BUILDING.md`
+- the status of `PX-517` and of UHD Blu-ray playback (`PX-518`) is brought up to date
+
 ## 1.0-dev.5.16 — Framework-dependent packages
 
-`PX-517`, candidate for independent review. Also the first package with the corrections of `PX-516` below. Not signed. Public release remains **BLOCKED**; `L02` and `L05` are open. See `docs/COMPLIANCE.md`.
+`PX-517`, closed as **ACCEPT WITH LIMITS**. Also the first package with the corrections of `PX-516` below. Not signed. Public release remains **BLOCKED**; `L02` and `L05` are open. See `docs/COMPLIANCE.md`.
 
 Packages:
 

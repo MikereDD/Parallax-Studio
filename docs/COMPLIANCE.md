@@ -1,6 +1,6 @@
 # Distribution compliance
 
-State on 2026-12-31 (`PX-517`). This is a technical reading of license texts and US-centred sources by the project. It is **not legal advice**.
+State on 2026-12-31 (`PX-519`). This is a technical reading of license texts and US-centred sources by the project. It is **not legal advice**.
 
 **Public release is blocked.** Nothing in this document authorizes a publication or a package.
 
@@ -85,12 +85,13 @@ A self-contained package remains possible only if every condition in `L06` is me
 
 **Source code**
 
-1. A decision on the public GitHub repository, which still shows `1.0-dev.5.5.6` with the old bootstrap.
-2. Owner decision on the name in public metadata. This is a privacy question, not a license requirement.
+1. CD authorization. `L02` is open for source code too. The public repository still shows `1.0-dev.5.5.6` with the old bootstrap; updating it removes the bootstrap from the current files, not from the history, which is kept.
+
+The existing copyright notice and attribution stay as they are (owner decision).
 
 **Installer and portable package, in addition**
 
-3. Independent review, owner acceptance and integration of the framework-dependent packages (`L06`, `PX-517`).
-4. Qualified legal advice on `L02`, or a documented owner decision to accept the remaining risk.
-5. An answer from TMDB on `L05`, or a documented owner decision.
-6. Signing. No license examined requires it. Unsigned files cause Windows warnings, and the Typezer∅ release standard asks for a detached signature. Parallax Studio has no signing key or certificate yet.
+2. A new version. The accepted `1.0-dev.5.16` packages (`L06`, `PX-517`) contain the earlier README.
+3. Qualified legal advice on `L02`, or a documented owner decision to accept the remaining risk.
+4. An answer from TMDB on `L05`, or a documented owner decision.
+5. Signing. No license examined requires it. Unsigned files cause Windows warnings, and the Typezer∅ release standard asks for a detached signature. Parallax Studio has no signing key or certificate yet.

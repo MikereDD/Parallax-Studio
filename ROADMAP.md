@@ -4,7 +4,7 @@ Parallax Studio uses its own version line. Development builds remain under the `
 
 ## v1.0-dev.5.16 Framework-dependent packages (`PX-517`)
 
-Status: candidate for independent review. Review, acceptance and release status are recorded in the `PX-517` evidence. Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md); `L02` and `L05` are open.
+Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-517-CLOSURE-1bfab3d`), and accepted by the owner for private use (`PX-517-OA-1bfab3d`). Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md); `L02` and `L05` are open.
 
 - [x] Installer and portable package without the .NET runtime; the user installs the .NET 10 Desktop Runtime (x64)
 - [x] Gate, tests and verification refuse every runtime file, among them the six under Microsoft's own terms (`L06`)
@@ -29,8 +29,8 @@ Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-516-CLOSURE-e2582c8`
 - [x] Keep user-managed libraries through every build and clean command, with `scripts\Test-UserManagedLibraries.ps1`
 - [x] Correct messages that asked for a separate `libdvdcss-2.dll` or spoke of staging
 - [x] Name the Microsoft files that are not under the MIT license (`L06`)
-- [ ] Framework-dependent installer and portable package: continued as `PX-517`
-- [ ] Update the public GitHub repository, which still shows `1.0-dev.5.5.6` with the old bootstrap
+- [x] Framework-dependent installer and portable package (`PX-517`)
+- [ ] Update the public GitHub repository, which still shows `1.0-dev.5.5.6` with the old bootstrap. Prepared in `PX-519`
 - [ ] Legal advice on `L02` before binaries are published; an answer from TMDB or an owner decision on `L05`
 
 Limits:
@@ -89,7 +89,7 @@ Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-513-CLOSURE-26895a4`
 - [x] Run `packaging\Test-InstallerUninstallSafety.ps1` before the next package. It installs and upgrades test copies and covers the removal of legacy libmpv files. First run in `PX-515`, which found and corrected `F-515-01`
 - [x] One check with a real optical drive: in the owner acceptance (`PX-513-OA-26895a4`) a physical DVD and a physical protected Blu-ray played, on a development build with locally supplied disc components. This shows playback on that computer. Decryption of protected discs was not verified independently
 - [x] `F1` (Low): the packaging gate found a renamed libmpv only through the disc components inside it. Corrected in `PX-514`
-- [ ] `F2` (informational): Setup compares engine and license checksums in one combined list. Safe as it is
+- [x] `F2` (informational): Setup compared engine and license checksums in one combined list. Since `PX-517` each path has checksums of its own
 - [ ] Qualify each later libmpv version before accepting its SHA-256
 
 Retained limitations:
@@ -309,7 +309,7 @@ See SUP-3 under Supplemental work items. Version `1.0-dev.5.9` is consumed by SU
 - [ ] Long-playback, repeated-open, disc, resume, and fullscreen soak tests
 - [ ] Upgrade-safe settings schema and reproducible version stamping
 - [ ] Third-party redistribution/license review for packaged native components (exclusions enforced in v1.0-dev.5.6; libmpv no longer packaged since v1.0-dev.5.13)
-- [ ] Final README screenshots and user guide
+- [ ] Final README screenshots. The user guide is in `docs/USER_GUIDE.md`
 - [ ] Application updater using the Typezer∅ Windows release standard
 
 ## Supplemental work items (owner direction, 2026-12-27)
@@ -350,8 +350,10 @@ One physical UHD disc (*Akira*, 3840×2160 HEVC Main 10, PQ source, Japanese Dol
 - [ ] Actual audio output format (the first session opened a stereo output)
 - [ ] Actual HDR display output
 - [x] Reproducibility after application restart (one disc, one drive; owner-confirmed 2026-12-27)
-- [ ] Reproducibility across development and installed builds
+- [x] Reproducibility across development and installed builds: the same disc and drive with the installed `1.0-dev.5.16`, picture and sound confirmed by the owner on 2026-12-31 (`PX-518`)
 - [x] Runtime provider identification (staged LibMMBD module and MakeMKV backend process captured during playback)
+
+A second UHD disc could not be read by the drive, also outside Parallax Studio. Whether the disc or the drive was at fault is open. Two findings are deferred: an unreadable disc is reported as an AACS error (`F-518-01`), and closing Parallax Studio can hang while a disc read is stuck (`F-518-02`).
 
 Purchasing another optical drive is deferred until the existing hardware has been evaluated.
 

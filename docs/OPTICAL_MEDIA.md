@@ -87,7 +87,7 @@ Playback and title browsing are always attempted. `KEYDB.cfg` is optional: a use
 
 ## UHD Blu-ray status
 
-**Initial physical UHD playback demonstrated — formal validation pending.** On 2026-12-27 a 1.0-dev.5.7 development build with staged LibMMBD aliases played one physical UHD disc, and played it again after an application restart. The remaining checks are listed under SUP-2 in [ROADMAP.md](../ROADMAP.md). This result does not carry over to public builds, which do not stage a provider.
+**Initial physical UHD playback demonstrated — formal validation pending.** On 2026-12-27 a 1.0-dev.5.7 development build with staged LibMMBD aliases played one physical UHD disc, and played it again after an application restart. The remaining checks are listed under SUP-2 in [ROADMAP.md](../ROADMAP.md). On 2026-12-31 the installed `1.0-dev.5.16` played the same disc on the same drive, without a provider beside the application: libbluray loaded the library that MakeMKV had installed in the Windows system folder. This is one disc and one drive, not a promise for others.
 
 In 1.0-dev.5.7 the protected-disc notice appeared even though playback succeeded. That version accepted staged aliases only when they were byte-identical to the currently installed `libmmbd64.dll`. MakeMKV had been updated after the aliases were staged, so a working provider was reported as one the build could not activate. libbluray does not make that comparison: it loads whatever `libaacs.dll` is beside the application. 1.0-dev.5.8 judges the staged files on their own content instead.
 
