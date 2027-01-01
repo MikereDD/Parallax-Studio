@@ -2,6 +2,14 @@
 
 Parallax Studio uses its own version line. Development builds remain under the `v1.0-dev.x` series until the modern application reaches validated feature parity and stability suitable for `v1.0`.
 
+## v1.0-dev.5.17 Public preview preparation (`PX-519`)
+
+Status: prepared. Publication needs the final authorization of the owner. `L02` and `L05` are open; see [docs/COMPLIANCE.md](docs/COMPLIANCE.md).
+
+- [x] README, user guide, building guide and screenshots
+- [x] Dedicated release key `typezero-parallax-release-01` and detached signatures
+- [ ] Update the public GitHub repository and publish the release
+
 ## v1.0-dev.5.16 Framework-dependent packages (`PX-517`)
 
 Status: closed as **ACCEPT WITH LIMITS** on 2026-12-31 (`PX-517-CLOSURE-1bfab3d`), and accepted by the owner for private use (`PX-517-OA-1bfab3d`). Public release remains **BLOCKED** by the items in [docs/COMPLIANCE.md](docs/COMPLIANCE.md); `L02` and `L05` are open.

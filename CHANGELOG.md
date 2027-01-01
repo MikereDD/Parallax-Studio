@@ -1,6 +1,9 @@
-## Unreleased — Public documentation
+## 1.0-dev.5.17 — Public preview preparation
 
-`PX-519`. Documents only; the application and the version are unchanged.
+Documents (`PX-519`) and release signing. The application is unchanged except for the version number. `L02` and `L05` are open; see `docs/COMPLIANCE.md`.
+
+- release files get detached signatures with the new key `typezero-parallax-release-01`. The public key is in `docs/release-key`, its fingerprint in the README. There is no Windows publisher certificate
+- the README explains installation, the Windows warning and how to check the files
 
 - the README is rewritten for new users and states plainly what is not promised
 - it shows screenshots of `1.0-dev.5.16` with a film made for them, and separates the two layouts from the two viewing modes

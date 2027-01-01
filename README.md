@@ -66,13 +66,27 @@ Only this exact engine file is accepted. Its SHA-256 is `59d68b9670699b30d2c3d47
 
 ## Install
 
-**No packages have been published yet.** Until then, [build it from source](docs/BUILDING.md):
+Published versions are on the [releases page](https://github.com/MikereDD/Parallax-Studio/releases). If it is empty, nothing has been published yet; you can [build Parallax Studio from source](docs/BUILDING.md).
+
+- **Setup** (`ParallaxStudio-<version>-win-x64-Setup.exe`) installs for your user account without administrator rights. It upgrades an earlier version and keeps your settings.
+- **Portable** (`ParallaxStudio-<version>-win-x64-framework-dependent-portable.zip`): extract it **into a new, empty folder**, never over an older version, and run `ParallaxStudio.App.exe`.
+
+**Windows will probably warn you.** The files have no Windows publisher certificate, so SmartScreen can show an "unrecognized app" message, and Smart App Control can block them. Check the files before you decide to continue.
+
+### Check the files
+
+Each release has a list of checksums, `SHA256SUMS.txt`, and a signature (`.sig`) for every file. With OpenSSL and the [public key](docs/release-key/typezero-parallax-release-01.pem):
 
 ```powershell
-.\build.ps1 -Run
+Get-FileHash .\ParallaxStudio-<version>-win-x64-Setup.exe     # compare with SHA256SUMS.txt
+openssl dgst -sha256 -verify typezero-parallax-release-01.pem -signature SHA256SUMS.txt.sig SHA256SUMS.txt
 ```
 
-<!-- When packages are published, replace this section: Setup, portable ZIP into a NEW EMPTY folder, checksums, signature, Windows warning for unsigned files. -->
+The second command must answer `Verified OK`. The SHA-256 fingerprint of the key `typezero-parallax-release-01` is
+
+`20924ded5849d9e56838a87e565b77d461c04df57e5e59c84daf8dedc53dfb7a`
+
+The signature shows that the file comes from the holder of this key. It is not a Windows certificate and does not stop the warning.
 
 ## Discs
 

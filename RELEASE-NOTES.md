@@ -1,6 +1,8 @@
-# Parallax Studio 1.0-dev.5.16 — Release Notes
+# Parallax Studio 1.0-dev.5.17 — Release Notes
 
-Parallax Studio is a modern Windows video and optical-media player. This is a **private development build**. It is not digitally signed and not meant for distribution.
+Parallax Studio is a modern Windows video and optical-media player. This is a **development preview**, not a stable release. It is free and open source.
+
+The files have no Windows publisher certificate, so Windows can warn about them or block them. Each release has checksums and detached signatures; the [README](https://github.com/MikereDD/Parallax-Studio#check-the-files) explains how to check them.
 
 ## First: the .NET 10 Desktop Runtime
 
@@ -13,8 +15,8 @@ The ".NET Runtime" and the "ASP.NET Core Runtime" are not enough, and .NET 11 do
 
 ## Install
 
-- **Installer:** run `ParallaxStudio-1.0-dev.5.16-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights. Without the runtime it explains what is missing and changes nothing.
-- **Portable:** extract `ParallaxStudio-1.0-dev.5.16-win-x64-framework-dependent-portable.zip` **into a new, empty folder** and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
+- **Installer:** run `ParallaxStudio-1.0-dev.5.17-win-x64-Setup.exe`. It installs for the current user under `%LOCALAPPDATA%\Programs\Parallax Studio` and does not need administrator rights. Without the runtime it explains what is missing and changes nothing.
+- **Portable:** extract `ParallaxStudio-1.0-dev.5.17-win-x64-framework-dependent-portable.zip` **into a new, empty folder** and run `ParallaxStudio.App.exe`. Keep the `dvd-host` and `dvd-probe` folders next to the executable.
 
 > **Never extract the portable version over an older one.** Runtime files of a version up to 1.0-dev.5.15 would stay in the folder and prevent the start, also when the right runtime is installed. Your settings are not in that folder, so nothing is lost with a new one.
 
@@ -91,7 +93,11 @@ The suitability of these components and the right to use them are your responsib
 
 **Correction:** the release notes of versions up to 1.0-dev.5.12 said that libdvdcss was not included. No separate file was, but the libmpv in those packages contained libdvdcss code.
 
-## What is new in 1.0-dev.5.16
+## What is new in 1.0-dev.5.17
+
+Nothing in the application has changed except the version number. This version brings new documents, a README with screenshots, and signatures for the release files.
+
+## What was new in 1.0-dev.5.16
 
 - **The .NET runtime is no longer included** (see above). The packages are much smaller, and the runtime gets its security updates from Microsoft.
 - **Protected DVDs.** The message no longer asks for a separate `libdvdcss-2.dll`, which has no effect.

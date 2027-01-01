@@ -1,4 +1,6 @@
-# Parallax Studio v1.0-dev.5.16 Test Guide
+# Parallax Studio v1.0-dev.5.17 Test Guide
+
+`1.0-dev.5.17` differs from `1.0-dev.5.16` only in the version number and in documents, so the results below stay valid. The packages are built with `packaging\New-Release.ps1` and its checks.
 
 ## Framework-dependent packages (`PX-517`)
 

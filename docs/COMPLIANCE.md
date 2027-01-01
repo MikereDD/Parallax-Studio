@@ -1,6 +1,6 @@
 # Distribution compliance
 
-State on 2026-12-31 (`PX-519`). This is a technical reading of license texts and US-centred sources by the project. It is **not legal advice**.
+State on 2026-12-31 (`1.0-dev.5.17`). This is a technical reading of license texts and US-centred sources by the project. It is **not legal advice**.
 
 **Public release is blocked.** Nothing in this document authorizes a publication or a package.
 
@@ -91,7 +91,8 @@ The existing copyright notice and attribution stay as they are (owner decision).
 
 **Installer and portable package, in addition**
 
-2. A new version. The accepted `1.0-dev.5.16` packages (`L06`, `PX-517`) contain the earlier README.
-3. Qualified legal advice on `L02`, or a documented owner decision to accept the remaining risk.
-4. An answer from TMDB on `L05`, or a documented owner decision.
-5. Signing. No license examined requires it. Unsigned files cause Windows warnings, and the Typezer∅ release standard asks for a detached signature. Parallax Studio has no signing key or certificate yet.
+2. Qualified legal advice on `L02`, or a documented owner decision to accept the remaining risk.
+3. An answer from TMDB on `L05`, or a documented owner decision.
+4. Final authorization by the owner.
+
+Release files carry detached signatures with the key `typezero-parallax-release-01`, as the Typezer∅ release standard asks. No license examined requires signing. There is no Windows publisher certificate, so Windows can warn about the files.

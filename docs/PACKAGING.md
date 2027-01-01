@@ -253,4 +253,4 @@ The items in [COMPLIANCE.md](COMPLIANCE.md) are an **open release prerequisite**
 ## Not yet implemented
 
 - A signed update manifest and in-app updater (Cadence Studio's model) is a future milestone.
-- Code signing of the installer and executables.
+- Windows code signing (Authenticode) of the installer and executables. The release files get detached signatures instead: after all checks, the owner signs Setup, the ZIP and `SHA256SUMS.txt` with `typezero-parallax-release-01`. This happens outside the repository, and the private key never enters it.
